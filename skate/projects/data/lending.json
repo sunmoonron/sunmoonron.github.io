@@ -1,16 +1,240 @@
 {
- "generatedAt": "2026-11-27T19:25:44.049Z",
- "checkedAt": "2026-11-27T19:25:44.049Z",
+ "generatedAt": "2026-11-29T21:33:22.835Z",
+ "checkedAt": "2026-11-29T21:33:22.835Z",
  "van": {
   "name": "Skate Lending Library",
   "by": "City of Toronto, with Desjardins",
   "url": "https://www.toronto.ca/explore-enjoy/parks-recreation/program-activities/ice-snow-activities/public-leisure-skating/skate-lending-library/",
   "lends": "skates, helmets and skating aids",
   "terms": "Free for all ages. No reservation: find the van at the rink.",
-  "status": "none",
+  "status": "scheduled",
   "startsOn": null,
   "modified": null,
-  "stops": []
+  "asOf": "2026-11-27",
+  "stops": [
+   {
+    "date": "2026-12-04",
+    "from": "16:00",
+    "to": "20:00",
+    "id": null,
+    "place": "Dieppe Outdoor Rink",
+    "address": "455 Cosburn Ave",
+    "lat": 43.692003116,
+    "lng": -79.336028262,
+    "rink": "327"
+   },
+   {
+    "date": "2026-12-05",
+    "from": "12:00",
+    "to": "18:00",
+    "id": null,
+    "place": "College Park",
+    "address": "420 Yonge St",
+    "lat": 43.659913518,
+    "lng": -79.383825156,
+    "rink": "223"
+   },
+   {
+    "date": "2026-12-06",
+    "from": "14:30",
+    "to": "16:00",
+    "id": null,
+    "place": "Heron Park Community Centre",
+    "address": "292 Manse Rd",
+    "lat": 43.768855609,
+    "lng": -79.176938353,
+    "rink": "633"
+   },
+   {
+    "date": "2026-12-11",
+    "from": "18:00",
+    "to": "20:30",
+    "id": null,
+    "place": "Coca-Cola Coliseum",
+    "address": "19 Nunavut Rd",
+    "lat": 43.657042458,
+    "lng": -79.433600905,
+    "note": "Free Holiday Leisure Skate at Coca-Cola Coliseum",
+    "rink": "87"
+   },
+   {
+    "date": "2026-12-12",
+    "from": "10:00",
+    "to": "13:00",
+    "id": null,
+    "place": "Colonel Samuel Smith Park",
+    "address": "65 Colonel Samuel Smith Park Dr",
+    "lat": 43.593518003,
+    "lng": -79.515361496,
+    "rink": "466"
+   },
+   {
+    "date": "2026-12-12",
+    "from": "16:00",
+    "to": "18:00",
+    "id": null,
+    "place": "Malvern Recreation Centre",
+    "address": "30 Sewells Rd",
+    "lat": 43.808567708,
+    "lng": -79.216386233,
+    "rink": "702"
+   },
+   {
+    "date": "2026-12-13",
+    "from": "12:00",
+    "to": "18:00",
+    "id": null,
+    "place": "Giovanni Caboto Outdoor Rink at Earlscourt Park",
+    "address": "1367 St Clair Ave W",
+    "lat": 43.675653453,
+    "lng": -79.451656855,
+    "rink": "514"
+   },
+   {
+    "date": "2026-12-14",
+    "from": "18:00",
+    "to": "21:00",
+    "id": null,
+    "place": "High Park Outdoor Rink",
+    "address": "1873 Bloor St W",
+    "lat": 43.653569557,
+    "lng": -79.464086679,
+    "rink": "77"
+   },
+   {
+    "date": "2026-12-18",
+    "from": "18:00",
+    "to": "20:30",
+    "id": null,
+    "place": "Coca-Cola Coliseum",
+    "address": "19 Nunavut Rd",
+    "lat": 43.657042458,
+    "lng": -79.433600905,
+    "note": "Free Holiday Leisure Skate at Coca-Cola Coliseum",
+    "rink": "87"
+   },
+   {
+    "date": "2026-12-19",
+    "from": "12:00",
+    "to": "18:00",
+    "id": null,
+    "place": "Sherbourne Common",
+    "address": "5 Lower Sherbourne St",
+    "lat": 43.645864157,
+    "lng": -79.365526601,
+    "rink": "1860"
+   },
+   {
+    "date": "2026-12-20",
+    "from": "12:00",
+    "to": "18:00",
+    "id": null,
+    "place": "Trinity-Bellwoods Outdoor Rink",
+    "address": "790 Queen St W",
+    "lat": 43.645468123,
+    "lng": -79.413884193,
+    "rink": "241"
+   },
+   {
+    "date": "2026-12-21",
+    "from": "10:00",
+    "to": "16:00",
+    "id": null,
+    "place": "North Toronto Memorial Outdoor Rink",
+    "address": "200 Eglinton Ave W",
+    "lat": 43.706105834,
+    "lng": -79.40462301,
+    "rink": "189"
+   },
+   {
+    "date": "2026-12-22",
+    "from": "10:00",
+    "to": "16:00",
+    "id": null,
+    "place": "Dennis Flynn Park",
+    "address": "370 The West Mall",
+    "lat": 43.641588485,
+    "lng": -79.566149754,
+    "rink": "2642"
+   },
+   {
+    "date": "2026-12-23",
+    "from": "10:00",
+    "to": "16:00",
+    "id": null,
+    "place": "Greenwood Park",
+    "address": "150 Greenwood Ave",
+    "lat": 43.669638096,
+    "lng": -79.328165388,
+    "rink": "70"
+   },
+   {
+    "date": "2026-12-24",
+    "from": "10:00",
+    "to": "14:00",
+    "id": null,
+    "place": "Colonel Samuel Smith Park",
+    "address": "3145 Lake Shore Blvd W",
+    "lat": 43.59809522,
+    "lng": -79.515281063,
+    "rink": "466"
+   },
+   {
+    "date": "2026-12-26",
+    "from": "10:00",
+    "to": "16:00",
+    "id": null,
+    "place": "McCowan District Park",
+    "address": "150 McCowan Rd",
+    "lat": 43.734524334,
+    "lng": -79.237467809,
+    "rink": "1500"
+   },
+   {
+    "date": "2026-12-27",
+    "from": "10:00",
+    "to": "16:00",
+    "id": null,
+    "place": "Regent Park Athletic Grounds",
+    "address": "480 Shuter St",
+    "lat": 43.658661281,
+    "lng": -79.359412464,
+    "rink": "419"
+   },
+   {
+    "date": "2026-12-28",
+    "from": "10:00",
+    "to": "16:00",
+    "id": null,
+    "place": "Malvern Recreation Centre",
+    "address": "30 Sewells Rd",
+    "lat": 43.808567708,
+    "lng": -79.216386233,
+    "rink": "702"
+   },
+   {
+    "date": "2026-12-29",
+    "from": "10:00",
+    "to": "16:00",
+    "id": null,
+    "place": "High Park Outdoor Rink",
+    "address": "1873 Bloor St W",
+    "lat": 43.653569557,
+    "lng": -79.464086679,
+    "rink": "77"
+   },
+   {
+    "date": "2026-12-30",
+    "from": "10:00",
+    "to": "16:00",
+    "id": null,
+    "place": "Rennie Park Outdoor Rink",
+    "address": "1 Rennie Ter",
+    "lat": 43.64507276,
+    "lng": -79.47464087,
+    "rink": "181"
+   }
+  ]
  },
  "also": [
   {
