@@ -1352,6 +1352,7 @@ window.SkateApp = (() => {
         list.innerHTML = html;
         list.dataset.firstDay = items.length ? P.dateStr(items[0]).slice(0, 10) : '';
         spyDay();
+        topButton();                    // a new list starts wherever the panel stands
         nameMovedTip();                 // v3.30, for one week
         Render.showMore(filtered.length - items.length);
     };
@@ -3133,7 +3134,12 @@ window.SkateApp = (() => {
         SkateSettings.set('heartHintDone', true);
         SkateUI.toast('Tip: tap ♡ on a session to save it. Saved sessions come back up top.', 'info', 7000);
     }
-    document.addEventListener('scroll', () => { if (!spyRaf) spyRaf = requestAnimationFrame(() => { spyDay(); maybeHeartTip(); }); }, { capture: true, passive: true });
+    /** v3.31: "↑ Top" shows once the schedule has been scrolled about a screen (a jump down to the outdoor rinks, a long day); never on the map, which does not scroll. */
+    function topButton() {
+        const b = $('btn-top'), panel = $('programs-panel');
+        if (b && panel) b.classList.toggle('hidden', S.mapMode || panel.scrollTop < Math.max(480, panel.clientHeight * 0.9));
+    }
+    document.addEventListener('scroll', () => { if (!spyRaf) spyRaf = requestAnimationFrame(() => { spyDay(); maybeHeartTip(); topButton(); }); }, { capture: true, passive: true });
 
     /** Sessions per day under every filter but the day ones: what the date picker marks and counts. */
     function sessionsByDay() {
@@ -3543,6 +3549,7 @@ window.SkateApp = (() => {
         S.mapMode = on;
         panel.classList.toggle('map-on', on);
         mapChrome();
+        topButton();
         $('map-view').classList.toggle('hidden', !on);
         if (on) { panel.scrollTop = 0; askShown = null; Sheet.fit('peek'); }
         else { clearTimeout(spotTipTimer); if (window.SkateBird && SkateBird.pointing) SkateBird.hush(); }
@@ -4618,6 +4625,12 @@ window.SkateApp = (() => {
         window.addEventListener('resize', pillsEdge);
         $('btn-refresh').onclick = () => Actions.refreshPrograms();
         $('btn-free').onclick = () => Actions.setFlag('free', S.paidVisible);
+        // v3.31: back to the top of the schedule (gliding there unless the device asks for less motion)
+        $('btn-top').onclick = () => {
+            const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            $('programs-panel').scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' });
+            $('btn-top').classList.add('hidden');             // it has done its job: gone at once, not when the glide ends
+        };
 
         // ---- Pills (the city pill opens a picker; its x clears to every city) ----
         delegate($('active-filters'), [

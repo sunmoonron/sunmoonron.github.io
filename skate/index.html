@@ -17,7 +17,7 @@
     <meta name="apple-mobile-web-app-title" content="TO Skating">
     <link rel="stylesheet" href="assets/css/style.css?v=11">
     <link rel="stylesheet" href="assets/css/style-additions.css?v=4">
-    <link rel="stylesheet" href="assets/css/style-v3.css?v=80">
+    <link rel="stylesheet" href="assets/css/style-v3.css?v=81">
 </head>
 <body>
     <div class="app" id="app">
@@ -168,6 +168,9 @@
                 <ul class="program-list" id="program-list"><li class="loading">Loading...</li></ul>
                 <div class="show-more" id="show-more"></div>
                 <p class="list-foot"><button class="flink" id="devchat-link">Something wrong or missing? Message the dev</button></p>
+                <!-- v3.31: back to the top, once the list has been scrolled a screen or more (after "Outdoor rinks ↓", a long day).
+                     The dock has no height of its own and rides the panel's lower edge; the button stands on it. -->
+                <div class="to-top-dock"><button class="to-top hidden" id="btn-top" type="button" title="Back to the top of the list" aria-label="Back to the top of the list">↑ Top</button></div>
             </div>
 
             <!-- Guides Panel -->
@@ -519,7 +522,7 @@
          app.js loads it on demand (COMMUNITY_SCRIPTS) the first time a
          community section, invite link or the feedback sheet needs it, and
          the service worker keeps it cache-first from then on. -->
-    <script src="projects/js/config.js?v=87"></script>
+    <script src="projects/js/config.js?v=88"></script>
     <script src="projects/js/settings.js?v=10"></script>
     <script src="projects/js/favorites.js?v=1"></script>
     <script src="projects/js/api.js?v=22"></script>
@@ -533,7 +536,7 @@
     <script src="projects/js/calendar2.js?v=9"></script>
     <script src="projects/js/map.js?v=14"></script>
     <script src="projects/js/tour.js?v=6"></script>
-    <script src="projects/js/app.js?v=94"></script>
+    <script src="projects/js/app.js?v=95"></script>
     <script src="projects/js/bird.js?v=7"></script>
     <script src="projects/js/refresh.js?v=5"></script>
     <script>

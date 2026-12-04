@@ -2467,3 +2467,18 @@ a.where-link.jay-points { color: var(--tap); text-decoration: underline; }
 .where-star.jay-points { color: var(--paid); }
 /* a line of words at the top of a menu (the one-week note that a rink's name is now its page) */
 .popover-note { margin: 0; padding: 8px 10px 6px; font-size: 13px; line-height: 1.4; color: var(--text); }
+
+/* ===================== v3.31: back to the top ===================== */
+/* "↑ Top" at the lower right of the schedule once it has been scrolled a screen or more. The dock has no height: it
+   rides the panel's lower edge (sticky) and the button stands on it. No transform holds it in place: a pressed button
+   shrinks by a transform of its own, which would drop it (the search box's ✕ did that once). */
+.to-top-dock { position: sticky; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 6; height: 0; display: flex; justify-content: flex-end; align-items: flex-end; pointer-events: none; }
+.to-top {
+    pointer-events: auto; flex: none; min-height: 42px; padding: 0 16px; margin: 0 2px 0 0;
+    border: 1px solid color-mix(in srgb, var(--acc-programs) 45%, var(--border)); border-radius: 21px;
+    background: var(--bg-white); color: var(--tap); font-size: 14px; font-weight: 700; white-space: nowrap;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .22); cursor: pointer;
+}
+.to-top.hidden { display: none; }
+.to-top:hover, .to-top:focus-visible { border-color: var(--acc-programs); }
+body.dark-mode .to-top { background: #1b2530; box-shadow: 0 4px 16px rgba(0, 0, 0, .55); }

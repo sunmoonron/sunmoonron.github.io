@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.30',
+    version: '3.31',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -46,6 +46,11 @@ window.SkateConfig = {
         key: 'c8bf4b0e42568811edf18e40188746bf0c9fe2f5f2805736fe50ac8a893933e8'
     },
     changelog: [
+        {
+            v: '3.31', date: '2026-12-04', items: [
+                'A "↑ Top" button appears at the lower right once you have scrolled the schedule a screen or more. After a jump down to the outdoor rinks you are one tap from the top again.'
+            ]
+        },
         {
             v: '3.30', date: '2026-12-04', items: [
                 'For a week, visitors who knew the old cards are told once that a rink\'s name now opens its official page (the "toronto.ca" chip moved there) and that Directions has its own button. The blue jay says it on the first rink in view, and a first tap on a name offers both the page and Directions.'
