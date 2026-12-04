@@ -2414,7 +2414,7 @@ body.dark-mode .cal-tab.active { color: #0d141b; }
 .where-name { display: flex; align-items: flex-start; min-width: 0; }
 .where-name .where-link { min-width: 0; }
 .where-star {
-    flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin: -6px -3px -6px -8px; padding: 0;
+    flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin: -6px -4px -6px -7px; padding: 0;   /* v3.29: the ☆'s left point under the title's first letter, to the pixel */
     border: 0; border-radius: 9px; background: none; font-size: 16px; line-height: 1; color: var(--text-muted); cursor: pointer;
 }
 .where-star:hover, .where-star:focus-visible { color: var(--paid); background: color-mix(in srgb, var(--paid) 13%, transparent); }
@@ -2434,7 +2434,14 @@ body.dark-mode .cal-tab.active { color: #0d141b; }
 /* with a mouse there is no phone in the hand: show the number itself */
 .go-btn .call-num { display: none; }
 @media (hover: hover) and (pointer: fine) { .go-btn .call-word { display: none; } .go-btn .call-num { display: inline; } }
-.program-go .dist { color: var(--text-muted); }
+/* v3.29: how far it is, inside the Directions button (it had a place of its own on the line, and on a narrow phone a line of its own) */
+.go-btn .go-dist { font-weight: 500; white-space: pre; }
+
+/* v3.29: while a phone's Map view has the header put away, the blue jay perches in the search row, between the address
+   box and Filters (app.js moves it there and back). Its line opens under it; kept on the screen, its square corner
+   turns to the side the bird is on. */
+.search-row .jay { align-self: center; margin: 0 -4px; }
+.jay-say.from-right { border-radius: 14px 4px 14px 14px; }
 .program-go .where-note { background: none; border: none; padding: 0 2px; font-size: 14px; line-height: 1; cursor: pointer; }
 
 /* The Map view on a phone: the day line steps aside (the day is in Filters, and a chosen day has its pill), and so does

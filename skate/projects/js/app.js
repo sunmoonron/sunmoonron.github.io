@@ -789,6 +789,10 @@ window.SkateApp = (() => {
             if (kind === OTHER_KEY) paintOther(plain);
             wrap.appendChild(plain);
         });
+        // v3.29: "Within N km" stands beside the city it narrows (both say where). It was the last pill of all, off the
+        // edge of a phone's one row, so a distance in force could not be seen without sliding the row.
+        const radiusPill = wrap.querySelector('.pill.radius');
+        if (radiusPill) cityPill.after(radiusPill);
         const n = pills.length + (S.rinkScope === 'mine' && mine ? 1 : 0) + (S.cities.length ? 1 : 0) + (S.ice !== 'all' ? 1 : 0);
         $('filters-count').textContent = String(n);
         $('filters-count').classList.toggle('hidden', !n);
@@ -1735,7 +1739,10 @@ window.SkateApp = (() => {
         }
 
         const km = SkateGeo.distanceForProgram(p);
-        const dist = km != null ? `<span class="dist">${SkateGeo.fmtKm(km)} away</span>` : '';
+        // v3.29: how far it is rides inside the Directions button ("Directions · 2.3 km"), and the row of buttons runs under
+        // the card's header, across its whole width. Beside the time column it had half a phone's width: the distance,
+        // or Call, fell onto a line of its own.
+        const dist = km != null ? `<span class="go-dist"> · ${SkateGeo.fmtKm(km)}</span>` : '';
         const note = CFG.locationNotes[String(p['Location ID'] ?? '')];
         const noteBtn = note ? `<button class="loc-note where-note" data-note="${escapeHtml(note)}" title="${escapeHtml(note)}" aria-label="Rink note">📝</button>` : '';
 
@@ -1767,7 +1774,7 @@ window.SkateApp = (() => {
             : '';
         const tel = phoneOf(rinkRec);
         const goHtml = location
-            ? `<div class="program-go"><a class="go-btn dir" href="${mapsUrl(location, city)}" target="_blank" rel="noopener" title="Directions in Google Maps"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Directions</a>${tel ? `<a class="go-btn call" href="${tel.href}" title="Call ${escapeHtml(location)}: ${escapeHtml(tel.text)}" aria-label="Call ${escapeHtml(location)}, ${escapeHtml(tel.text)}"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg><span class="call-word">Call</span><span class="call-num">${escapeHtml(tel.text)}</span></a>` : ''}${noteBtn}${dist}</div>`
+            ? `<div class="program-go"><a class="go-btn dir" href="${mapsUrl(location, city)}" target="_blank" rel="noopener" title="Directions in Google Maps"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Directions${dist}</a>${tel ? `<a class="go-btn call" href="${tel.href}" title="Call ${escapeHtml(location)}: ${escapeHtml(tel.text)}" aria-label="Call ${escapeHtml(location)}, ${escapeHtml(tel.text)}"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg><span class="call-word">Call</span><span class="call-num">${escapeHtml(tel.text)}</span></a>` : ''}${noteBtn}</div>`
             : '';
         // One-time nudge on the first card: people miss that the heart saves.
         const hint = (idx === 0 && S.heartHint)
@@ -1780,13 +1787,13 @@ window.SkateApp = (() => {
                     <div class="program-main">
                         <div class="program-title">${escapeHtml(activity)}</div>
                         <div class="program-where"><span class="where-name">${starBtn}${whereHtml}</span>${cityTag}</div>
-                        ${goHtml}
                     </div>
                     <div class="program-meta">
                         <div class="program-time">${fmtClock(time)}${endTime ? '–' + fmtClock(endTime) : ''}</div>
                         ${statusChip}
                     </div>
                 </div>
+                ${goHtml}
                 ${alertHtml}${unverifiedHtml}
                 <div class="program-footer">
                     <div class="program-badges">${P.tagFor(p)}${P.ageBadge(p)}${isOutdoor(p) ? '<span class="ice-badge" title="Outdoor ice. It can close in warm, wet or very cold weather.">Outdoor</span>' : ''}${price}${padsBadge}${factsBadge}${lendBadge}${spotsBadge}</div>
@@ -3312,7 +3319,7 @@ window.SkateApp = (() => {
         const line = 'Tap a ☆ beside a rink to add it to My rinks. This pill then shows only your rinks.';
         const stars = S.calMode && !S.mapMode ? [] : [...document.querySelectorAll(S.mapMode ? '#rinks-list .btn-small.star' : '#program-list .where-star')];
         const star = stars.find(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.top > 70 && r.bottom < innerHeight - 8; });
-        if (star && window.SkateBird && typeof SkateBird.point === 'function' && SkateBird.point(star, line)) return;
+        if (star && window.SkateBird && typeof SkateBird.point === 'function' && SkateBird.point(star, line, { direct: true })) return;   // v3.29: straight to the ☆, no swoop
         SkateUI.toast(line, 'info', 6000);
     };
 
@@ -3466,11 +3473,21 @@ window.SkateApp = (() => {
      * the address box with its one tip: until that tip has been given, or a spot is set (then it never comes).
      * Decided as the map opens, not while it is being used: a header that vanished mid-use would shift the map.
      */
+    const phoneWidth = () => window.matchMedia('(max-width: 640px)');     // the width at which the stylesheet puts the header away
     function mapChrome() {
         const on = S.mapMode && $('programs-panel').classList.contains('active');
+        const tight = on && (!!SkateSettings.get('mapTipDone') || !!SkateGeo.getUserLocation());
         document.body.classList.toggle('map-mode', on);
-        document.body.classList.toggle('map-tight', on && (!!SkateSettings.get('mapTipDone') || !!SkateGeo.getUserLocation()));
+        document.body.classList.toggle('map-tight', tight);
+        // v3.29: the blue jay does not vanish with the header. While the header is away it perches in the search row,
+        // between the address box and Filters, and goes back to its twig beside the title when the header returns.
+        const jay = $('jay'), row = document.querySelector('#programs-panel .search-row'), brand = document.querySelector('.top-brand');
+        if (!jay || !row || !brand) return;
+        const away = tight && phoneWidth().matches;
+        if (away && jay.parentElement !== row) row.insertBefore(jay, $('btn-filters'));
+        else if (!away && jay.parentElement !== brand) brand.insertBefore(jay, brand.firstChild);
     }
+    try { phoneWidth().addEventListener('change', () => mapChrome()); } catch (e) { /* an old browser without it: the bird moves the next time the map opens */ }
 
     function setMapMode(on, { render = true, keepScroll = true } = {}) {
         on = !!on;

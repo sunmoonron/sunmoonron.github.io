@@ -121,6 +121,80 @@ test.describe('the My rinks pill', () => {
     });
 });
 
+// v3.29: straight to the star. The swoop (out, down the page, up again) belongs to the map's address tip, where it
+// shows something on the way; to reach a ☆ on the first card it was a detour.
+test.describe('asked where the stars are, the blue jay', () => {
+    test('flies straight to a ☆: it never dips below where it lands', async ({ page, app }) => {
+        await app.open();
+        const star = page.locator('#program-list .where-star').first();
+        const box = await star.boundingBox();
+        await page.evaluate(() => {
+            window.__track = [];
+            window.__tracker = setInterval(() => {
+                const f = document.querySelector('.jay-flyer');
+                if (!f || f.classList.contains('hidden')) return;
+                const r = f.getBoundingClientRect();
+                window.__track.push([Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]);
+            }, 30);
+        });
+        await page.locator('#active-filters .pill[data-pill="mine"]').click();
+        await expect(page.locator('.jay-say')).toBeVisible({ timeout: 9000 });
+        await expect(page.locator('.jay-say')).toContainText('Tap a ☆ beside a rink');
+        const track = await page.evaluate(() => { clearInterval(window.__tracker); return window.__track; });
+        expect(track.length).toBeGreaterThan(5);
+        // it stands on the star's top edge when it lands, and at no point of the flight is it lower than that
+        expect(Math.max(...track.map(p => p[1]))).toBeLessThanOrEqual(box.y + 6);
+        const end = track[track.length - 1];
+        expect(Math.abs(end[0] - (box.x + 22))).toBeLessThan(24);
+        expect(end[1]).toBeGreaterThan(box.y - 40);
+        await expect(star).toHaveClass(/jay-points/);
+        await page.keyboard.press('Escape');                                              // a key sends it home
+        await expect(page.locator('.jay-say')).toBeHidden();
+        await app.noErrors();
+    });
+});
+
+test.describe('with a spot set', () => {
+    const HOME = { lat: 43.654, lng: -79.380, label: 'Alpha St', ts: 1 };      // on top of Alpha Arena
+    test.use({ settings: { userLoc: HOME, radius: 20 } });
+
+    test('how far the rink is rides inside its Directions button, and the buttons share one line across the card', async ({ page, app }) => {
+        app.data['rinks.json'].rinks.find(r => r.locationid === '100').phone = '416-555-0100';
+        await app.open();
+        const alpha = card(page, 'Alpha Arena');
+        await expect(alpha.locator('.go-btn.dir')).toHaveText(/^Directions · \S.*(m|km)$/);
+        await expect(alpha.locator('.go-btn.dir .go-dist')).toHaveCount(1);
+        await expect(page.locator('.program-item .dist')).toHaveCount(0);                 // no distance standing by itself
+        await expect(alpha.locator('.go-btn.call')).toBeVisible();
+        const row = await alpha.evaluate(c => {
+            const g = c.querySelector('.program-go'), head = c.querySelector('.program-header').getBoundingClientRect(), b = g.getBoundingClientRect();
+            const mids = [...g.children].map(k => { const r = k.getBoundingClientRect(); return r.top + r.height / 2; });
+            return { oneLine: Math.max(...mids) - Math.min(...mids) <= 3, underHeader: b.top >= head.bottom - 1, tall: Math.round(b.height), inCard: b.right <= c.getBoundingClientRect().right + 0.5 };
+        });
+        expect(row).toMatchObject({ oneLine: true, underHeader: true, inCard: true });
+        expect(row.tall).toBeLessThan(36);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+        await app.noErrors();
+    });
+
+    test('the distance pill stands right after the city pill, in view without sliding the row', async ({ page, app }) => {
+        await app.open();
+        expect(await page.locator('#active-filters .pill').evaluateAll(els => els.slice(0, 3).map(e => e.dataset.pill))).toEqual(['mine', 'cities', 'radius']);
+        const pill = page.locator('#active-filters .pill.radius');
+        await expect(pill).toContainText('Within 20 km');
+        await expect(pill).toBeInViewport({ ratio: 1 });
+        // it is still the same pill: its menu changes the distance, its x clears it
+        await pill.click();
+        await expect(page.locator('#popover .popover-title')).toHaveText('How far from your spot');
+        await page.locator('#popover .popover-item', { hasText: 'Within 5 km' }).click();
+        await expect(page.locator('#active-filters .pill.radius')).toContainText('Within 5 km');
+        expect(await page.locator('#active-filters .pill').evaluateAll(els => els.slice(0, 3).map(e => e.dataset.pill))).toEqual(['mine', 'cities', 'radius']);
+        await page.locator('#active-filters .pill.radius .pill-x').click();
+        await expect(page.locator('#active-filters .pill.radius')).toHaveCount(0);
+        await app.noErrors();
+    });
+});
+
 test.describe('room for the list and the map on a phone', () => {
     test('the pills are one row that slides sideways on a phone, with a fade while more are off the edge; they wrap on a desktop', async ({ page, app }) => {
         await app.open();
@@ -165,8 +239,28 @@ test.describe('room for the list and the map on a phone', () => {
             await expect(page.locator('#btn-rinks')).toBeVisible();                       // the switch, the search and the pills stay
             await expect(page.locator('#rinks-search')).toBeVisible();
             await expect(page.locator('#active-filters .pill.city')).toBeVisible();
+            // v3.29: the blue jay does not vanish with the header: it perches between the address box and Filters
+            const perch = await page.evaluate(() => {
+                const jay = document.getElementById('jay'), j = jay.getBoundingClientRect(), s = document.querySelector('.rinks-search-box').getBoundingClientRect(), f = document.getElementById('btn-filters').getBoundingClientRect();
+                return { inRow: jay.parentElement.classList.contains('search-row'), between: j.left >= s.right - 1 && j.right <= f.left + 1, level: Math.abs((j.top + j.height / 2) - (s.top + s.height / 2)) < 4, whole: j.width >= 36 && j.top >= 0 && j.right <= window.innerWidth, boxWide: Math.round(s.width) };
+            });
+            expect(perch).toMatchObject({ inRow: true, between: true, level: true, whole: true });
+            expect(perch.boxWide).toBeGreaterThan(180);                                   // the address box keeps room to type in
+            await expect(page.locator('#jay .jay-svg')).toBeVisible();
+            // from there its menu and its line stay on the screen (it used to sit at the left edge: both opened to the right)
+            await page.click('#jay');
+            await page.locator('#popover .popover-item', { hasText: 'How cold is it?' }).click();
+            const line = page.locator('.jay-say');
+            await expect(line).toBeVisible();
+            const lb = await line.boundingBox();
+            expect(lb.x).toBeGreaterThanOrEqual(8);
+            expect(lb.x + lb.width).toBeLessThanOrEqual(page.viewportSize().width - 7);
+            expect(lb.width).toBeGreaterThan(200);                                        // at its own width, not squeezed against the edge
+            await line.click();
+            await expect(line).toBeHidden();
         } else {
             expect(await chrome()).toEqual({ barShown: true, dayShown: true });
+            expect(await page.evaluate(() => document.getElementById('jay').parentElement.className)).toBe('top-brand');   // a wide screen keeps its header, and the bird its twig
         }
         // far out the pins are small dots; the canvas says how far out it is
         const zoom = await page.locator('#map-canvas').getAttribute('data-zoom');
@@ -176,6 +270,8 @@ test.describe('room for the list and the map on a phone', () => {
         await page.click('#btn-list');
         await expect(page.locator('body')).not.toHaveClass(/map-mode/);
         expect(await chrome()).toEqual({ barShown: true, dayShown: true });
+        // and the bird is back on its twig, first thing in the header
+        expect(await page.evaluate(() => { const jay = document.getElementById('jay'); return jay.parentElement.className === 'top-brand' && jay.parentElement.firstElementChild === jay; })).toBe(true);
         await app.noErrors();
     });
 

@@ -137,14 +137,20 @@ window.SkateBird = (() => {
         bubble.textContent = text;
         const r = btn.getBoundingClientRect();
         bubble.style.top = `${Math.round(r.bottom + 8)}px`;
-        bubble.style.left = `${Math.max(8, Math.round(r.left))}px`;
+        // v3.29: perched toward the right (beside the address box) its line ran off the screen, or was squeezed into the
+        // strip left of the edge. It is laid out from the left edge first, at the width its words want, then put under
+        // the bird as far as the screen allows; its square corner moves to the side the bird is on.
+        bubble.style.left = '8px';
         bubble.classList.remove('hidden');
+        const fits = Math.max(8, Math.min(Math.round(r.left), innerWidth - bubble.offsetWidth - 8));
+        bubble.style.left = `${fits}px`;
+        bubble.classList.toggle('from-right', fits < Math.round(r.left) - 20);
         hideTimer = setTimeout(hush, Math.min(12000, 4000 + text.length * 55));
     }
     let pointing = null;     // v3.24: what it is pointing out right now ({ end() }), if anything
     function hush() {
         clearTimeout(hideTimer);
-        if (bubble) { bubble.classList.add('hidden'); bubble.classList.remove('beside'); bubble.style.maxWidth = ''; }
+        if (bubble) { bubble.classList.add('hidden'); bubble.classList.remove('beside', 'from-right'); bubble.style.maxWidth = ''; }
         if (pointing) { const p = pointing; pointing = null; p.end(); }      // the line is gone: it stops pointing and goes home
     }
 
@@ -351,7 +357,10 @@ window.SkateBird = (() => {
         mood();
         if (!free()) return false;
         const w = window.SkateWeather && SkateWeather.current, feels = w ? Number(w.feels != null ? w.feels : w.temp) : NaN;
-        const pool = ['visit', 'visit', 'lap', 'hops', 'preen', 'look', 'sing', ...(Number.isFinite(feels) && feels <= -10 ? ['shiver', 'shiver'] : [])].filter(a => a !== lastAct);
+        // v3.29: its flights are laid out along the page's top bar. Perched anywhere else (beside the address box, while a
+        // phone's Map view has the bar put away) it keeps to what it can do on the spot.
+        const roams = !!btn.closest('.top-bar');
+        const pool = [...(roams ? ['visit', 'visit', 'lap'] : []), 'hops', 'preen', 'look', 'sing', ...(Number.isFinite(feels) && feels <= -10 ? ['shiver', 'shiver'] : [])].filter(a => a !== lastAct);
         const pick = Object.prototype.hasOwnProperty.call(ACTS, name) ? name : pool[Math.floor(Math.random() * pool.length)];
         lastAct = pick;
         busy = true;
@@ -490,10 +499,17 @@ window.SkateBird = (() => {
                 : { x: r.left + Math.min(r.width * 0.62, 240), y: r.bottom + Math.min(innerHeight * 0.34, 300) };
             const via = { x: Math.max(perch.x + 90, Math.min(innerWidth - SIZE - 16, wish.x)), y: Math.max(r.bottom + 50, Math.min(innerHeight - SIZE - 24, wish.y)) };
             const leg = (a, b) => Math.max(820, Math.min(1350, Math.hypot(b.x - a.x, b.y - a.y) * 2.6 + 380));
-            await fly(from, via, 0, { cx: Math.min(innerWidth - SIZE - 6, via.x + 34), cy: Math.max(2, from.y + 6), ms: leg(from, via) });
-            if (me.ended) return;
-            await fly(via, perch, 0, { cx: perch.x + (via.x - perch.x) * 0.5, cy: Math.max(2, perch.y - 8), ms: leg(via, perch) });
-            if (me.ended) return;
+            if (opts.direct) {
+                // v3.29: straight there in one shallow arc, as it flies anywhere else. The swoop is for the map, where
+                // it has something to show on the way; down the page and back up to reach a ☆ was a detour.
+                await fly(from, perch, Math.max(6, Math.min(40, Math.min(from.y, perch.y) - 3)), { ms: leg(from, perch) });
+                if (me.ended) return;
+            } else {
+                await fly(from, via, 0, { cx: Math.min(innerWidth - SIZE - 6, via.x + 34), cy: Math.max(2, from.y + 6), ms: leg(from, via) });
+                if (me.ended) return;
+                await fly(via, perch, 0, { cx: perch.x + (via.x - perch.x) * 0.5, cy: Math.max(2, perch.y - 8), ms: leg(via, perch) });
+                if (me.ended) return;
+            }
             f.classList.remove('left');                                                  // it turns to face the line it is about to say
             f.classList.add('on-card', 'peek');
             await wait(420);

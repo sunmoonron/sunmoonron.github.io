@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.28',
+    version: '3.29',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -46,6 +46,15 @@ window.SkateConfig = {
         key: 'c8bf4b0e42568811edf18e40188746bf0c9fe2f5f2805736fe50ac8a893933e8'
     },
     changelog: [
+        {
+            v: '3.29', date: '2026-12-04', items: [
+                'On a session card, how far the rink is now sits inside the Directions button ("Directions · 2.3 km"), and Directions and Call share one line across the card. On a phone the distance, or Call, used to fall onto a line of its own.',
+                'The "Within N km" pill now stands right after the city pill, so on a phone you can see a distance is in force without sliding the pills.',
+                'In the Map view on a phone the blue jay no longer vanishes with the page header: it perches between the address box and Filters.',
+                'Asked where the stars are (the My rinks pill, before you have starred a rink), the blue jay flies straight to one. It used to swoop down the page and back up first.',
+                'The ☆ on a card lines up with the first letter of the session\'s title.'
+            ]
+        },
         {
             v: '3.28', date: '2026-12-04', items: [
                 'Session cards, as testers asked: the rink\'s name now opens its official page (it used to open Google Maps, and the page hid behind a small chip). Under the name there is a Directions button and, where the City lists a phone number, a Call button. A "Call to confirm" notice carries the number too. The City lists numbers for most of its arenas, for few outdoor rinks, and none outside Toronto yet.',
