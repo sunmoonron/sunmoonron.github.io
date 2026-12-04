@@ -2482,3 +2482,11 @@ a.where-link.jay-points { color: var(--tap); text-decoration: underline; }
 .to-top.hidden { display: none; }
 .to-top:hover, .to-top:focus-visible { border-color: var(--acc-programs); }
 body.dark-mode .to-top { background: #1b2530; box-shadow: 0 4px 16px rgba(0, 0, 0, .55); }
+
+/* ===================== v3.32: a DM count while Chats is off ===================== */
+/* On the ⋮ button (there is no Chats tab to carry it then); the same red as the menu's own badges. */
+.top-bar .btn-kebab .kebab-badge {
+    position: absolute; top: -3px; right: -7px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px;
+    background: var(--alert-red, #d9534f); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; pointer-events: none;
+}
+.top-bar .btn-kebab .kebab-badge.hidden { display: none; }

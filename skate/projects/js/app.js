@@ -1856,6 +1856,7 @@ window.SkateApp = (() => {
         const totalUnread = (chatState.totalGroupUnread || 0) + (chatState.totalDmUnread || 0);
         $('chats-badge').textContent = totalUnread;
         $('chats-badge').classList.toggle('hidden', !totalUnread);
+        Render.dmBadges();              // v3.32: the same count where there is no Chats tab to carry it
         Render.conversations(chatState);
         Render.activeChat(chatState);
         Render.discoverRooms(chatState);
@@ -3817,6 +3818,85 @@ window.SkateApp = (() => {
     /** Just the signing library (the City-refresh doorbell signs a throwaway note). */
     const ensureNostrTools = () => window.NostrTools ? Promise.resolve() : loadScript(COMMUNITY_SCRIPTS[0]);
 
+    /* ---------- v3.32: a DM count while the Chats section is off ----------
+     * With Chats off nothing of the chat is loaded and no relay is connected, so a DM, or the dev's reply to a feedback
+     * message, sat unseen until Chats was opened again. Now a count shows on the ⋮ button, as "Chats (n new)" in its
+     * menu (which switches Chats on and opens them), on the Feedback line for the dev's replies, and beside the Chats
+     * switch in Settings.
+     * The rule (decided with the user, 2026-12-04; Settings says it in words): the check runs only on a device that
+     * holds a chat key (the person has opened chat here before) and only while Allow DMs is on. It is one read-only
+     * question to the site's own relay, on arriving and then every CFG.dmPeek.everyMin minutes while the page is in
+     * view (projects/js/dmpeek.js: fetched only then). Allow DMs off, or no key: no connection at all, as before.
+     * With the chat itself up (a section is on) the same count comes from the chat's own state and nothing is asked.
+     */
+    const DM_PEEK_SCRIPT = 'projects/js/dmpeek.js?v=1';
+    let dmPeeked = null, dmPeekAt = 0, dmPeekBusy = false;
+    const devInboxKey = () => CFG.devPubkey || CFG.ownerPubkey || '';
+    /** The chat key on this device, if any: one read of localStorage. */
+    function chatKeyHere() {
+        try {
+            const id = JSON.parse(localStorage.getItem('skate_identity_v1') || 'null');
+            return id && /^[0-9a-f]{64}$/.test(id.pk || '') && /^[0-9a-f]{64}$/.test(id.sk || '') ? id : null;
+        } catch { return null; }
+    }
+    /** May the relay be asked? Not while the chat is up (it counts for itself), not without a key, not with Allow DMs off (the dev's own inbox apart: it exists to receive). */
+    function dmPeekWanted() {
+        if (chatBooted || communityBootPromise || !CFG.dmPeek || !CFG.dmPeek.relay) return false;
+        const id = chatKeyHere();
+        return !!id && (SkateSettings.get('dmsAllowed') !== false || id.pk === devInboxKey());
+    }
+    async function dmPeekRun() {
+        if (dmPeekBusy || !dmPeekWanted() || document.visibilityState !== 'visible' || navigator.onLine === false) return;
+        dmPeekBusy = true;
+        dmPeekAt = Date.now();
+        try {
+            await loadScript(DM_PEEK_SCRIPT);
+            const res = await window.SkateDmPeek.count({ relay: CFG.dmPeek.relay, dev: devInboxKey(), tools: ensureNostrTools });
+            if (res && dmPeekWanted()) { dmPeeked = res; Render.dmBadges(); }      // (null = the relay could not be asked: what was shown stays)
+        } catch (e) { /* no count this round */ }
+        dmPeekBusy = false;
+    }
+    /** New DMs right now: { chats, dev, from } from the chat's own state when it is up, else from the last look at the relay. */
+    function dmCounts() {
+        if (chatBooted && window.SkateChat) {
+            const st = SkateChat.getState(), dev = devInboxKey(), mine = SkateChat.getIdentity().pk;
+            const unread = (t) => (t && t.messages ? t.messages.filter(m => !m.mine && !m.deleted && m.ts > (t.lastReadTs || 0)).length : 0);
+            const total = st.totalDmUnread || 0;
+            const devN = mine === dev ? total : Math.min(total, unread((st.dmThreads || {})[dev]));
+            const from = Object.entries(st.dmThreads || {}).filter(([pk, t]) => pk !== dev && unread(t) > 0).map(([pk]) => pk);
+            return { chats: total - devN, dev: devN, from, ownerUp: mine === dev };
+        }
+        return dmPeeked && dmPeekWanted() ? { chats: dmPeeked.chats, dev: dmPeeked.dev, from: dmPeeked.from, ownerUp: false } : { chats: 0, dev: 0, from: [], ownerUp: false };
+    }
+    /** The count on the ⋮ button, the "Chats" line of its menu, the Feedback line and the Chats switch in Settings. */
+    Render.dmBadges = function () {
+        const c = dmCounts(), hidden = SkateSettings.get('showChats') === false;
+        // with Chats on its own tab carries the badge: the ⋮ button and its menu line are for when there is no tab to look at
+        const n = hidden ? c.chats + c.dev : 0;
+        const badge = $('more-badge');
+        badge.textContent = n > 99 ? '99+' : String(n);
+        badge.classList.toggle('hidden', !n);
+        $('btn-more').setAttribute('aria-label', `More: feedback, refresh, settings${n ? `. ${n} new message${n === 1 ? '' : 's'}` : ''}`);
+        const line = $('btn-dms');
+        line.classList.toggle('hidden', !(hidden && c.chats));
+        $('dms-badge').textContent = `${c.chats > 99 ? '99+' : c.chats} new`;
+        if (!c.ownerUp) {                                 // (on the dev's own device, with the chat up, devchat.js keeps this badge itself)
+            const fb = $('feedback-badge');
+            fb.textContent = String(c.dev);
+            fb.classList.toggle('hidden', !c.dev);
+        }
+        const sw = document.querySelector('#settings-sections button[data-vis="showChats"]');
+        if (sw) sw.textContent = `Chats${hidden && c.chats + c.dev ? ` (${c.chats + c.dev})` : ''}`;
+    };
+    /** "Chats (n new)" in the ⋮ menu: the section comes on (it says so, and how to hide it again) and the messages open. */
+    Actions.openNewDms = async function () {
+        const c = dmCounts();
+        if (c.from.length === 1) return Actions.jumpToConversation('dm', c.from[0]);
+        Actions.ensureSectionVisible('showChats');
+        try { await Actions.bootCommunity(); } catch { return; }
+        Actions.switchView('chats');
+    };
+
     /* ---------- Members' entrance (v3.11) ----------
      * projects/js/gate.js is fetched only for the #hq link, or on a device that
      * has been let in before. An ordinary visit never downloads it and never
@@ -3862,7 +3942,9 @@ window.SkateApp = (() => {
     /**
      * Boot the community stack (code → relays → chat → guides) once, and only
      * when a community section is on (or a deep link asks for it). A
-     * schedule-only visit downloads none of it and opens zero websockets.
+     * schedule-only visit downloads none of it and opens zero websockets
+     * (v3.32: but for the DM check on a device that holds a chat key and has
+     * Allow DMs on: one read-only question to the site's own relay, see dmPeekRun).
      */
     let communityBootPromise = null, guidesHooked = false;
     const chatsViewOnScreen = () => S.chatOpen && document.querySelector('.view-panel.active')?.id === 'chats-panel';
@@ -3935,6 +4017,9 @@ window.SkateApp = (() => {
         chatBooted = false;
         communityBootPromise = null;
         S.communityState = 'ready';
+        dmPeeked = null;                // v3.32: the chat is down again: the count goes, and the relay is asked afresh
+        Render.dmBadges();
+        setTimeout(dmPeekRun, 1500);
         $('chats-badge').classList.add('hidden');
         Render.netbar(1);
         Render.chatLoading();
@@ -4625,6 +4710,7 @@ window.SkateApp = (() => {
         window.addEventListener('resize', pillsEdge);
         $('btn-refresh').onclick = () => Actions.refreshPrograms();
         $('btn-free').onclick = () => Actions.setFlag('free', S.paidVisible);
+        $('btn-dms').onclick = () => Actions.openNewDms();                     // v3.32: "Chats (n new)" in the ⋮ menu
         // v3.31: back to the top of the schedule (gliding there unless the device asks for less motion)
         $('btn-top').onclick = () => {
             const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -5302,7 +5388,15 @@ window.SkateApp = (() => {
         // Community stack (chat + guides + relays) boots only when a
         // community section is visible; deep links await it via route paths.
         if (communityWanted()) await Actions.bootCommunity();
-        SkateSettings.onChange(() => { Render.programs(); if (chatBooted) Render.chatUI(SkateChat.getState()); });
+        SkateSettings.onChange(() => { Render.programs(); if (chatBooted) Render.chatUI(SkateChat.getState()); else Render.dmBadges(); });
+        // v3.32: is a DM waiting while Chats is off? Asked a moment after arriving (the schedule goes first), then every
+        // few minutes while the page is in view, and on coming back to it after that long.
+        if (CFG.dmPeek) {
+            const every = Math.max(1, Number(CFG.dmPeek.everyMin) || 10) * 60000;
+            setTimeout(dmPeekRun, 4000);
+            setInterval(dmPeekRun, every);
+            document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - dmPeekAt > every) dmPeekRun(); });
+        }
 
         Actions.route();
         window.addEventListener('hashchange', Actions.route);

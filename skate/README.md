@@ -87,7 +87,12 @@ devchat, guides, profanity-list) has no script tags: `app.js`
 (`COMMUNITY_SCRIPTS`) injects it the first time a community section,
 an invite link or the feedback sheet needs it, so schedule-only visits
 never download it, and switching both sections off closes the relay
-sockets again. The `?v=` query params are the cache-busting mechanism —
+sockets again. One exception since v3.32, stated in Settings: on a device
+that already holds a chat key, and only while Allow DMs is on,
+`projects/js/dmpeek.js` asks the site's own relay (no other) on arriving
+and every ten minutes whether a DM is waiting: one read-only REQ, nothing
+published, the count worked out on the device. A device with no chat key
+still opens no socket at all. The `?v=` query params are the cache-busting mechanism —
 bump them when you change a file, **including the lazy list in app.js**:
 the service worker serves any `?v=` URL cache-first, so an unbumped
 change never reaches returning visitors.
