@@ -3136,9 +3136,24 @@ window.SkateApp = (() => {
         SkateUI.toast('Tip: tap ♡ on a session to save it. Saved sessions come back up top.', 'info', 7000);
     }
     /** v3.31: "↑ Top" shows once the schedule has been scrolled about a screen (a jump down to the outdoor rinks, a long day); never on the map, which does not scroll. */
+    let topLifted = false;                // "Top" was tapped: when the list arrives, the bird on its twig gives a little hop
     function topButton() {
         const b = $('btn-top'), panel = $('programs-panel');
-        if (b && panel) b.classList.toggle('hidden', S.mapMode || panel.scrollTop < Math.max(480, panel.clientHeight * 0.9));
+        if (!b || !panel) return;
+        const show = !S.mapMode && panel.scrollTop >= Math.max(480, panel.clientHeight * 0.9);
+        if (show) {
+            // v3.33: the button is the blue jay itself: the site's own drawing goes in the first time it shows
+            const jay = b.querySelector('.tt-jay');
+            if (jay && !jay.firstChild) jay.innerHTML = (window.SkateBird && SkateBird.SVG) || '<span class="tt-arrow">↑</span>';
+        } else if (!b.classList.contains('hidden') && b.classList.contains('go') && panel.scrollTop > 4) {
+            return;                       // tapped and on its way up: it stays until its bird has flown (the click's timer puts it away)
+        }
+        if (!show) b.classList.remove('go');
+        b.classList.toggle('hidden', !show);
+        if (topLifted && panel.scrollTop < 4) {
+            topLifted = false;
+            if (window.SkateBird && typeof SkateBird.cheer === 'function') SkateBird.cheer();
+        }
     }
     document.addEventListener('scroll', () => { if (!spyRaf) spyRaf = requestAnimationFrame(() => { spyDay(); maybeHeartTip(); topButton(); }); }, { capture: true, passive: true });
 
@@ -4711,11 +4726,15 @@ window.SkateApp = (() => {
         $('btn-refresh').onclick = () => Actions.refreshPrograms();
         $('btn-free').onclick = () => Actions.setFlag('free', S.paidVisible);
         $('btn-dms').onclick = () => Actions.openNewDms();                     // v3.32: "Chats (n new)" in the ⋮ menu
-        // v3.31: back to the top of the schedule (gliding there unless the device asks for less motion)
+        // v3.31: back to the top of the schedule (gliding there unless the device asks for less motion).
+        // v3.33: the bird on the button flies up off its chip of ice as the list goes; then the button is put away.
         $('btn-top').onclick = () => {
-            const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const b = $('btn-top'), calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            topLifted = true;
             $('programs-panel').scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' });
-            $('btn-top').classList.add('hidden');             // it has done its job: gone at once, not when the glide ends
+            if (calm) { b.classList.add('hidden'); return; }
+            b.classList.add('go');
+            setTimeout(() => { b.classList.add('hidden'); b.classList.remove('go'); }, 540);
         };
 
         // ---- Pills (the city pill opens a picker; its x clears to every city) ----

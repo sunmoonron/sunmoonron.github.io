@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.32',
+    version: '3.33',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -46,6 +46,11 @@ window.SkateConfig = {
         key: 'c8bf4b0e42568811edf18e40188746bf0c9fe2f5f2805736fe50ac8a893933e8'
     },
     changelog: [
+        {
+            v: '3.33', date: '2026-12-04', items: [
+                'The "Top" button is no longer an arrow in a pill. It is the blue jay heading up on a six-sided chip of ice. Tap it and the bird flies off the chip while the list goes back to the top, where the jay on its twig gives a little hop.'
+            ]
+        },
         {
             v: '3.32', date: '2026-12-04', items: [
                 'A DM no longer goes unseen while Chats is switched off. If you have used chat on this device and Allow DMs is on, a count appears on the ⋮ button, with a "Chats" line in its menu that switches Chats on and opens the messages. A reply from the dev to your feedback shows on the Feedback line.',

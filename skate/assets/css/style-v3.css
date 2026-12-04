@@ -2468,20 +2468,53 @@ a.where-link.jay-points { color: var(--tap); text-decoration: underline; }
 /* a line of words at the top of a menu (the one-week note that a rink's name is now its page) */
 .popover-note { margin: 0; padding: 8px 10px 6px; font-size: 13px; line-height: 1.4; color: var(--text); }
 
-/* ===================== v3.31: back to the top ===================== */
-/* "↑ Top" at the lower right of the schedule once it has been scrolled a screen or more. The dock has no height: it
-   rides the panel's lower edge (sticky) and the button stands on it. No transform holds it in place: a pressed button
-   shrinks by a transform of its own, which would drop it (the search box's ✕ did that once). */
+/* ===================== v3.31: back to the top; v3.33: the blue jay on a chip of ice ===================== */
+/* The dock has no height: it rides the schedule's lower edge (sticky) and the button stands on it. No transform holds
+   the button in place: a pressed button shrinks by a transform of its own, which would drop it (the search box's ✕
+   did that once). */
 .to-top-dock { position: sticky; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 6; height: 0; display: flex; justify-content: flex-end; align-items: flex-end; pointer-events: none; }
+/* v3.33: it was "↑ Top" in a rounded pill, one more bubble among many. Now it is the site's own bird heading up, wing
+   raised, on a six-sided chip of ice (a crystal's shape, point up), with the word small beneath it. No pill, no arrow. */
 .to-top {
-    pointer-events: auto; flex: none; min-height: 42px; padding: 0 16px; margin: 0 2px 0 0;
-    border: 1px solid color-mix(in srgb, var(--acc-programs) 45%, var(--border)); border-radius: 21px;
-    background: var(--bg-white); color: var(--tap); font-size: 14px; font-weight: 700; white-space: nowrap;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, .22); cursor: pointer;
+    pointer-events: auto; flex: none; position: relative; width: 58px; height: 66px; padding: 0; margin: 0 2px 0 0;
+    border: 0; border-radius: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+    color: color-mix(in srgb, var(--acc-programs) 52%, #000);
+    filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .3));
 }
 .to-top.hidden { display: none; }
-.to-top:hover, .to-top:focus-visible { border-color: var(--acc-programs); }
-body.dark-mode .to-top { background: #1b2530; box-shadow: 0 4px 16px rgba(0, 0, 0, .55); }
+/* the chip: a rim of deeper ice, then the face, lit from the upper left like a facet catching the light */
+.to-top .tt-ice, .to-top .tt-ice::before { position: absolute; clip-path: polygon(50% 0, 100% 24%, 100% 76%, 50% 100%, 0 76%, 0 24%); }
+.to-top .tt-ice { inset: 0; background: color-mix(in srgb, var(--acc-programs) 70%, #fff); }
+.to-top .tt-ice::before {
+    content: ''; inset: 1.5px;
+    background:
+        linear-gradient(128deg, rgba(255, 255, 255, .95) 0%, rgba(255, 255, 255, .95) 23%, transparent 23.5%),
+        linear-gradient(168deg, #eef9ff 0%, #dcf0fb 46%, #bfe1f5 100%);
+}
+body.dark-mode .to-top { color: var(--acc-programs); filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .6)); }
+body.dark-mode .to-top .tt-ice { background: #4a86aa; }
+body.dark-mode .to-top .tt-ice::before {
+    background:
+        linear-gradient(128deg, rgba(150, 205, 245, .16) 0%, rgba(150, 205, 245, .16) 23%, transparent 23.5%),
+        linear-gradient(168deg, #2a4156 0%, #1d3042 50%, #15232f 100%);
+}
+/* the bird: the drawing from the header, off its twig, legs tucked, wing out, turned to climb for the chip's point */
+.to-top .tt-jay { position: absolute; left: 5px; top: 3px; width: 42px; height: 42px; transform: rotate(-33deg); pointer-events: none; }
+.to-top .tt-jay .jay-svg { width: 100%; height: 100%; }
+.to-top .tt-jay .jay-twig, .to-top .tt-jay .jay-legs { display: none; }
+.to-top .tt-jay .jay-wing { transform: rotate(-56deg) scaleY(1.06); }
+.to-top .tt-jay .tt-arrow { display: block; font-size: 24px; font-weight: 800; line-height: 36px; text-align: center; transform: rotate(40deg); }   /* (only if the bird's drawing never loaded) */
+.to-top .tt-word { position: absolute; left: 0; right: 0; bottom: 9px; font-size: 9.5px; font-weight: 800; letter-spacing: .14em; text-indent: .14em; text-transform: uppercase; text-align: center; line-height: 1; pointer-events: none; }
+.to-top:focus-visible { outline: 2px solid var(--acc-programs); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+    /* it is flying, so now and then it beats its wing twice (then holds it out again); under a pointer it keeps
+       beating; tapped, it flies up and off the chip while the list goes to the top */
+    .to-top .tt-jay .jay-wing { animation: tt-beat 4.4s ease-in-out infinite; }
+    .to-top:hover .tt-jay .jay-wing, .to-top.go .tt-jay .jay-wing { animation: jay-flap .16s steps(2, jump-none) infinite alternate; }
+    .to-top.go .tt-jay { animation: tt-lift .52s cubic-bezier(.3, .1, .3, 1) forwards; }
+}
+@keyframes tt-beat { 0%, 6%, 12%, 100% { transform: rotate(-56deg) scaleY(1.06); } 3%, 9% { transform: rotate(18deg) scaleY(.84); } }
+@keyframes tt-lift { to { transform: translate(-4px, -96px) rotate(-33deg) scale(.9); opacity: 0; } }
 
 /* ===================== v3.32: a DM count while Chats is off ===================== */
 /* On the ⋮ button (there is no Chats tab to carry it then); the same red as the menu's own badges. */
