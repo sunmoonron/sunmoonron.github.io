@@ -67,6 +67,50 @@ test.describe('back to the top', () => {
         await app.noErrors();
     });
 
+    // v3.34: two wing beats every few seconds were over before anyone saw them. While the schedule is being scrolled,
+    // either way, the bird flaps; a moment after the scrolling stops it holds its wing out again.
+    test('its bird beats its wings for as long as the schedule is scrolled, up or down, and rests when it stops', async ({ page, app }) => {
+        longList(app);
+        await app.open();
+        await page.evaluate(() => { document.getElementById('programs-panel').scrollTop = 2400; });
+        await expect(page.locator('#btn-top')).toBeVisible();
+        await page.waitForTimeout(700);                                                   // that scroll is over: at rest
+        const wing = () => page.evaluate(() => { const b = document.getElementById('btn-top'); return [b.classList.contains('flap'), getComputedStyle(b.querySelector('.jay-wing')).animationName]; });
+        expect(await wing()).toEqual([false, 'tt-beat']);
+        for (const step of [60, -60]) {                                                   // down, then up
+            const seen = await page.evaluate(async (dy) => {
+                const p = document.getElementById('programs-panel'), b = document.getElementById('btn-top');
+                const state = () => [b.classList.contains('flap'), getComputedStyle(b.querySelector('.jay-wing')).animationName];
+                const during = [];
+                for (let i = 0; i < 6; i++) {                                             // half a second of scrolling
+                    p.scrollTop += dy;
+                    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));   // a scroll is announced with the next frame
+                    during.push(state());
+                    await new Promise(r => setTimeout(r, 70));
+                    during.push(state());                                                 // still beating between two scrolls
+                }
+                await new Promise(r => setTimeout(r, 800));
+                return { during, after: state() };
+            }, step);
+            // (a headless browser may announce the first scroll after a pause a few frames late: from the moment it does, every look finds it beating)
+            const began = seen.during.findIndex(s => s[0] === true);
+            expect(began, `it starts beating early in a scroll of ${step}: ${JSON.stringify(seen.during)}`).toBeGreaterThanOrEqual(0);
+            expect(began).toBeLessThanOrEqual(4);
+            expect(seen.during.slice(began).every(s => s[0] === true && s[1] === 'jay-flap'), `beating all through a scroll of ${step}: ${JSON.stringify(seen.during)}`).toBe(true);
+            expect(seen.after).toEqual([false, 'tt-beat']);
+        }
+        // the pills sliding sideways are not the schedule scrolling
+        await page.evaluate(() => { const w = document.getElementById('active-filters'); w.scrollLeft += 40; w.dispatchEvent(new Event('scroll')); });
+        await page.waitForTimeout(120);
+        expect((await wing())[0]).toBe(false);
+        // "reduce motion": no flapping at all
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.evaluate(() => { document.getElementById('programs-panel').scrollTop += 60; });
+        await page.waitForTimeout(120);
+        expect((await wing())[1]).toBe('none');
+        await app.noErrors();
+    });
+
     test('the keyboard can use it, a calendar has it too, and the map (which does not scroll) never shows it', async ({ page, app }) => {
         longList(app);
         await app.open();

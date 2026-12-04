@@ -3155,7 +3155,19 @@ window.SkateApp = (() => {
             if (window.SkateBird && typeof SkateBird.cheer === 'function') SkateBird.cheer();
         }
     }
-    document.addEventListener('scroll', () => { if (!spyRaf) spyRaf = requestAnimationFrame(() => { spyDay(); maybeHeartTip(); topButton(); }); }, { capture: true, passive: true });
+    // v3.34: the jay on the "Top" button beats its wings for as long as the schedule is being scrolled, up or down, and
+    // holds them out again a moment after it stops (style-v3.css: .to-top.flap). The two beats it gave every few
+    // seconds were over before anyone saw them.
+    let flapTimer = 0;
+    function topFlap(e) {
+        if (e.target !== $('programs-panel')) return;         // the schedule itself: not the pills sliding sideways, not a list inside a sheet
+        const b = $('btn-top');
+        if (!b) return;
+        b.classList.add('flap');
+        clearTimeout(flapTimer);
+        flapTimer = setTimeout(() => b.classList.remove('flap'), 380);
+    }
+    document.addEventListener('scroll', (e) => { topFlap(e); if (!spyRaf) spyRaf = requestAnimationFrame(() => { spyDay(); maybeHeartTip(); topButton(); }); }, { capture: true, passive: true });
 
     /** Sessions per day under every filter but the day ones: what the date picker marks and counts. */
     function sessionsByDay() {

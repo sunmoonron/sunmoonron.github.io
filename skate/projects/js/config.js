@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.33',
+    version: '3.34',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -46,6 +46,11 @@ window.SkateConfig = {
         key: 'c8bf4b0e42568811edf18e40188746bf0c9fe2f5f2805736fe50ac8a893933e8'
     },
     changelog: [
+        {
+            v: '3.34', date: '2026-12-04', items: [
+                'The blue jay on the Top button beats its wings for as long as you scroll, up or down, and holds them out again when you stop.'
+            ]
+        },
         {
             v: '3.33', date: '2026-12-04', items: [
                 'The "Top" button is no longer an arrow in a pill. It is the blue jay heading up on a six-sided chip of ice. Tap it and the bird flies off the chip while the list goes back to the top, where the jay on its twig gives a little hop.'
