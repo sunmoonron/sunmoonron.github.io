@@ -40,6 +40,7 @@ minutes), from the working tree as it stands, uncommitted work included:
 ```bash
 skate/tests/tools/remote-test.sh                           # everything
 skate/tests/tools/remote-test.sh skate/tests/top.spec.js   # any `playwright test` arguments pass through
+skate/tests/tools/remote-test.sh live                      # the check of the published site, from the server
 ```
 
 It copies the tree to `~/skate-tests` on the server (ssh name `dell7920`, or

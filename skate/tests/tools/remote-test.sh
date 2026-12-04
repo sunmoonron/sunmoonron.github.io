@@ -6,6 +6,7 @@
 #
 #   skate/tests/tools/remote-test.sh                          the whole suite
 #   skate/tests/tools/remote-test.sh skate/tests/top.spec.js  one file (any `playwright test` arguments pass through)
+#   skate/tests/tools/remote-test.sh live                     the check of the published site (tools/live-smoke.js), from the server
 #
 # What it does: copies the working tree as it is right now (uncommitted work included) to a folder in the
 # server's home, and runs `npx playwright test` there inside skate/tests/tools/shell.nix. It stops with the
@@ -34,14 +35,27 @@ rsync -az --delete \
     --exclude '/demo-night-qr.pdf' --exclude '/open-data-submissions-*.md' \
     ./ "$HOST:$DIR/"
 
+# Packages are installed once and again only when package-lock.json changes.
+deps='if [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then npm ci --no-audit --no-fund --silent; fi'
+
+# `live`: look at the published site from the server. A laptop's own web traffic can pass through things the visitors'
+# does not (a debugging proxy left running made the 10 MB schedule stall here, with the site itself healthy).
+if [ "${1:-}" = "live" ]; then
+    exec ssh "$HOST" "cd '$DIR' && nix-shell skate/tests/tools/shell.nix --run \"
+        set -o pipefail
+        $deps
+        node skate/tests/tools/live-smoke.js 2>&1 | sed -u '/Skipping host requirements validation/d'
+    \""
+fi
+
 args=""
 for a in "$@"; do args+=" $(printf '%q' "$a")"; done
 
-# Packages are installed once and again only when package-lock.json changes. `nice`: the server's own jobs go first.
-# One dot a test, then the failures in full (pass --reporter=line or =list to see every title). The line Playwright
-# prints at each browser start about host requirements is dropped: on NixOS that check is switched off on purpose.
+# `nice`: the server's own jobs go first. One dot a test, then the failures in full (pass --reporter=line or =list to
+# see every title). The line Playwright prints at each browser start about host requirements is dropped: on NixOS that
+# check is switched off on purpose.
 ssh "$HOST" "cd '$DIR' && nix-shell skate/tests/tools/shell.nix --run \"
     set -o pipefail
-    if [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then npm ci --no-audit --no-fund --silent; fi
+    $deps
     nice -n 10 npx playwright test --workers=$WORKERS --reporter=dot$args 2>&1 | sed -u '/Skipping host requirements validation/d'
 \""
