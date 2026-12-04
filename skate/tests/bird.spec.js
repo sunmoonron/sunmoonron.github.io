@@ -161,8 +161,8 @@ test.describe('lifelike', () => {
         expect(parseFloat(await v('--jay-head'))).toBeLessThan(0);
         // left alone, the numbers keep changing: record every change for a few seconds
         await page.evaluate(() => { window.__moves = new Set(); new MutationObserver(() => window.__moves.add(document.getElementById('jay').getAttribute('style'))).observe(document.getElementById('jay'), { attributes: true, attributeFilter: ['style'] }); });
-        await page.waitForTimeout(6000);
-        expect(await page.evaluate(() => window.__moves.size)).toBeGreaterThanOrEqual(3);
+        // (its moves come at irregular gaps on purpose: three within six seconds is likely, not certain. Wait for the third.)
+        await expect.poll(() => page.evaluate(() => window.__moves.size), { timeout: 20000 }).toBeGreaterThanOrEqual(3);
         await app.noErrors();
     });
 

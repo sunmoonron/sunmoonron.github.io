@@ -30,6 +30,31 @@ npm run test:headed              # watch it on desktop-light
 npm run test:report              # open the last HTML report
 ```
 
+### The whole suite, off the laptop
+
+`npm test` starts eight browsers at once. On a laptop that drove the load
+average to 190 for six minutes: the machine crawled and its Wi-Fi dropped. The
+whole suite runs on the home server instead (48 cores, about two and a half
+minutes), from the working tree as it stands, uncommitted work included:
+
+```bash
+skate/tests/tools/remote-test.sh                           # everything
+skate/tests/tools/remote-test.sh skate/tests/top.spec.js   # any `playwright test` arguments pass through
+```
+
+It copies the tree to `~/skate-tests` on the server (ssh name `dell7920`, or
+`SKATE_TEST_HOST`) and runs Playwright there inside `tools/shell.nix`: the same
+Chromium build as here (nixpkgs has to carry the Playwright version that
+`package-lock.json` pins; the shell says so when they drift apart), with Inter
+standing in for the system font. Nothing outside that folder is touched and
+nothing is pushed. On the laptop, keep to a file or two with `--workers=2`,
+and to the picture tests, which only mean something on a Mac and skip
+themselves elsewhere:
+
+```bash
+npx playwright test skate/tests/visual.spec.js --workers=2
+```
+
 Visual baselines live in `__screenshots__/<project>/visual.spec.js/`. They are
 compared at 2 % pixel tolerance with animations disabled. After a change that
 is *meant* to move pixels (the CSS consolidation, a redesign), look at the

@@ -455,7 +455,8 @@ window.SkateBird = (() => {
      * control (v3.25: by way of a swoop down the page and back up, `opts.via` naming the low point) and
      * only then says one line beside itself, above the control (never over it); the control gets a
      * soft ring. At the first tap or key, or after a few seconds, the line goes and it flies home.
-     * `opts.onShown` is called when the line is actually up (a tap mid-flight means it never was).
+     * `opts.onShown` is called when the line is actually up (a tap mid-flight means it never was);
+     * `opts.onEnd` when the pointing is over, however it ended (v3.35).
      * With "Sit still" or reduce motion it stays on its perch and only the line and the ring show.
      * → true when it did.
      */
@@ -527,6 +528,8 @@ window.SkateBird = (() => {
                 el.classList.remove('jay-points');
                 halt();                                                                  // cut short mid-swoop: it turns for home from where it is
                 if (!atHome && flyer && !busy) home();
+                // v3.35: any scroll or resize anywhere ends a pointing, even before its line is up: the caller hears of it and may ask again
+                if (typeof opts.onEnd === 'function') { try { opts.onEnd(); } catch (e) { /* the caller's own business */ } }
             }
         };
         if (moves) flyIn(); else show();

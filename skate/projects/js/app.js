@@ -731,7 +731,7 @@ window.SkateApp = (() => {
      * Until v3.28 a rink's name opened Google Maps and a small "toronto.ca" chip opened its page; now the name is the
      * page and Directions is a button. A returning visitor is told once, two ways and nothing added to the screen:
      *  - the blue jay flies to the first rink name in view and says it (it counts as told once the line has been up
-     *    2.5 seconds; cut short, it tries again on the next visit);
+     *    2.5 seconds; cut short, it tries twice more when things are quiet, then again on the next visit);
      *  - whoever taps a name before having read that gets the same line with both ways on (the page, Directions)
      *    in place of a page they did not expect.
      * A new visitor never sees either (init marks them told). After the date none of this runs: it can all be deleted,
@@ -739,24 +739,39 @@ window.SkateApp = (() => {
      */
     const NAME_MOVED_LINE = 'New: a rink\'s name now opens its official page. Directions has its own button.';
     const nameMovedDue = () => !SkateSettings.get('nameMovedTold') && !!CFG.nameMoved && SkateTime.todayKey() <= CFG.nameMoved.until;
-    let nameMovedTried = false, nameMovedOn = false;
+    let nameMovedTries = 0, nameMovedTimer = 0, nameMovedArmed = false, nameMovedOn = false;
     const nameInView = () => [...document.querySelectorAll('#program-list a.where-link')].find(a => { const r = a.getBoundingClientRect(); return r.width > 0 && r.top > 90 && r.bottom < innerHeight - 40; });
-    function nameMovedTip() {
-        // the list was drawn again while the bird stands on a name (data that arrived late, the minute turning over):
-        // the name under it is a new element, and gets the mark of being pointed at again
-        if (nameMovedOn) {
-            if (window.SkateBird && SkateBird.pointing) { const again = nameInView(); if (again) again.classList.add('jay-points'); }
-            else nameMovedOn = false;
-        }
-        if (nameMovedTried || !nameMovedDue() || S.mapMode || S.calMode) return;
-        nameMovedTried = true;                                   // once a visit
-        setTimeout(() => {
-            if (!nameMovedDue() || S.mapMode || S.calMode || !window.SkateBird || typeof SkateBird.point !== 'function') return;
+    /**
+     * Have the bird say it, `delay` ms from now. v3.35: three tries a visit, not one. The bird drops what it is saying on
+     * any scroll or resize anywhere, even while still on its way: a stray one as the page settled, or a visitor who
+     * starts scrolling at once (most do), meant the notice was never seen that visit. Cut short before it was read, it
+     * is asked again a few seconds later; and while the visitor is scrolling it waits for them to stop (nameMovedWait).
+     */
+    function nameMovedSoon(delay) {
+        clearTimeout(nameMovedTimer);
+        nameMovedArmed = false;
+        if (!nameMovedDue() || nameMovedTries >= 3) return;
+        nameMovedArmed = true;
+        nameMovedTimer = setTimeout(() => {
+            nameMovedArmed = false;
+            if (!nameMovedDue() || S.mapMode || S.calMode || !window.SkateBird || typeof SkateBird.point !== 'function' || SkateBird.pointing) return;
             const link = nameInView();
-            if (!link) return;
-            nameMovedOn = !!SkateBird.point(link, NAME_MOVED_LINE, { direct: true, ms: 12000, onShown: () => setTimeout(() => { if (SkateBird.pointing) SkateSettings.note('nameMovedTold', true); }, 2500) });   // (noted, not set: a set redraws the list under the bird)
-        }, 1400);
+            if (!link) return;                                   // no name to stand on just now: the next list drawn, or the next pause in scrolling, asks again
+            nameMovedTries++;
+            nameMovedOn = !!SkateBird.point(link, NAME_MOVED_LINE, {
+                direct: true, ms: 12000,
+                onShown: () => setTimeout(() => { if (SkateBird.pointing) SkateSettings.note('nameMovedTold', true); }, 2500),   // (noted, not set: a set redraws the list under the bird)
+                onEnd: () => { nameMovedOn = false; nameMovedSoon(4000); }
+            });
+        }, delay);
     }
+    /** After each drawing of the list: the name under the bird is a new element and gets its mark again; or the first telling gets under way. */
+    function nameMovedTip() {
+        if (nameMovedOn && window.SkateBird && SkateBird.pointing) { const again = nameInView(); if (again) again.classList.add('jay-points'); return; }
+        if (!nameMovedArmed && !nameMovedTries && !S.mapMode && !S.calMode) nameMovedSoon(1400);
+    }
+    /** The schedule is being scrolled: a telling that is waiting its turn waits until the scrolling stops. */
+    function nameMovedWait() { if (nameMovedArmed) nameMovedSoon(2500); }
     /** A tap on a rink's name while the visitor has not been told yet: say it, and offer both ways on. Told, or the week over: the link is a link. */
     function nameMovedTap(a, e) {
         if (!nameMovedDue() || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -3161,6 +3176,7 @@ window.SkateApp = (() => {
     let flapTimer = 0;
     function topFlap(e) {
         if (e.target !== $('programs-panel')) return;         // the schedule itself: not the pills sliding sideways, not a list inside a sheet
+        nameMovedWait();                                      // v3.35, for one week: see nameMovedSoon
         const b = $('btn-top');
         if (!b) return;
         b.classList.add('flap');

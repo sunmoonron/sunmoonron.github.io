@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.34',
+    version: '3.35',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -46,6 +46,11 @@ window.SkateConfig = {
         key: 'c8bf4b0e42568811edf18e40188746bf0c9fe2f5f2805736fe50ac8a893933e8'
     },
     changelog: [
+        {
+            v: '3.35', date: '2026-12-04', items: [
+                'The one-week note that a rink\'s name now opens its official page was easy to miss: the blue jay drops what it is saying the moment anything scrolls, and it had one try a visit. It now waits until you stop scrolling and tries up to three times.'
+            ]
+        },
         {
             v: '3.34', date: '2026-12-04', items: [
                 'The blue jay on the Top button beats its wings for as long as you scroll, up or down, and holds them out again when you stop.'

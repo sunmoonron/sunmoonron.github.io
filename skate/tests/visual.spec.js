@@ -3,6 +3,10 @@
 // after a change that is MEANT to move pixels (e.g. the CSS consolidation).
 const { test, expect } = require('./fixtures');
 
+// The baselines are a Mac's rendering (its fonts, its antialiasing). On the home server, where the rest of the
+// suite runs (skate/tests/tools/remote-test.sh), the same page is drawn with other fonts: these four are for a Mac.
+test.skip(process.platform !== 'darwin', 'picture baselines were made on a Mac: compare them there');
+
 test.describe('visual', () => {
     test('schedule', async ({ page, app }) => {
         await app.open();

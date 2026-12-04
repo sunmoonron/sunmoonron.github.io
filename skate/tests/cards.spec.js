@@ -343,12 +343,34 @@ test.describe('the rink name changed its job: a returning visitor is told once',
             await app.noErrors();
         });
 
-        test('cut short before it could be read, it is kept for the next visit', async ({ page, app }) => {
+        // v3.35: the bird drops what it is saying on any scroll or resize, even before its line is up. Once was the only try
+        // a visit had, so a stray scroll as the page settled, or a visitor who scrolls at once, never saw the notice.
+        test('cut short before it could be read, it asks again when things are quiet: three tries a visit, then the next visit', async ({ page, app }) => {
             await app.open();
-            await expect(page.locator('.jay-say')).toHaveText(LINE, { timeout: 9000 });
-            await page.keyboard.press('Escape');                                                              // at once
-            await page.waitForTimeout(3000);
-            expect(await told(page)).toBe(false);
+            const say = page.locator('.jay-say');
+            for (const nth of ['first', 'second', 'third']) {
+                await expect(say, `the ${nth} try`).toBeVisible({ timeout: 12000 });                          // (showing: its words stay in it while it is hidden)
+                await expect(say).toHaveText(LINE);
+                await page.keyboard.press('Escape');                                                          // at once: nobody read that
+                await expect(say).toBeHidden();
+                expect(await told(page)).toBe(false);
+            }
+            await page.waitForTimeout(6500);
+            await expect(say).toBeHidden();                                                                   // no fourth: enough for one visit
+            expect(await told(page)).toBe(false);                                                             // never read: the next visit starts over
+            await app.noErrors();
+        });
+
+        test('a scroll that ends it before its line is up does not lose it: it comes once the scrolling has stopped', async ({ page, app }) => {
+            await app.open();
+            await expect(page.locator('#jay')).toHaveClass(/\baway\b/, { timeout: 6000 });                    // it has taken off for the first name
+            await page.evaluate(() => { document.getElementById('programs-panel').scrollTop = 40; });         // the visitor scrolls: it drops what it was about to say
+            await page.waitForTimeout(400);
+            await expect(page.locator('.jay-say')).toBeHidden();
+            await expect(page.locator('.jay-say')).toBeVisible({ timeout: 12000 });                           // and says it when the scrolling has been over a moment
+            await expect(page.locator('.jay-say')).toHaveText(LINE);
+            await expect(page.locator('#program-list a.where-link.jay-points')).toHaveCount(1);
+            await expect.poll(() => told(page), { timeout: 6000 }).toBe(true);
             await app.noErrors();
         });
 

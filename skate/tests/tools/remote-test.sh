@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Run the browser tests on the home server instead of on this laptop.
+#
+# The full suite is about a thousand browser tests. On a laptop, eight workers at once drove the load average
+# to 190: the machine crawled and its Wi-Fi dropped for the six minutes it took. The server has 48 idle cores.
+#
+#   skate/tests/tools/remote-test.sh                          the whole suite
+#   skate/tests/tools/remote-test.sh skate/tests/top.spec.js  one file (any `playwright test` arguments pass through)
+#
+# What it does: copies the working tree as it is right now (uncommitted work included) to a folder in the
+# server's home, and runs `npx playwright test` there inside skate/tests/tools/shell.nix. It stops with the
+# suite's own exit code. Nothing on the server outside that folder is touched, and nothing is pushed anywhere.
+#
+# Not run there: skate/tests/visual.spec.js compares pictures made on a Mac (it skips itself elsewhere).
+# After a change to how things look, run that one here: `npx playwright test skate/tests/visual.spec.js --workers=2`.
+#
+#   SKATE_TEST_HOST     ssh name of the server            (default: dell7920)
+#   SKATE_TEST_DIR      folder in its home                (default: skate-tests)
+#   SKATE_TEST_WORKERS  browsers at once                  (default: 16: the server has other work to do)
+set -euo pipefail
+
+HOST="${SKATE_TEST_HOST:-dell7920}"
+DIR="${SKATE_TEST_DIR:-skate-tests}"
+WORKERS="${SKATE_TEST_WORKERS:-16}"
+
+cd "$(git rev-parse --show-toplevel)"
+
+# The tree as it stands, minus what the tests do not need (history, installed packages, old results) and
+# minus the untracked personal files that sit in the repo's root. Files gone here are removed from the copy too,
+# or a deleted spec would keep running there.
+rsync -az --delete \
+    --exclude '/.git/' --exclude '/node_modules/' --exclude '/test-results/' --exclude '/playwright-report/' \
+    --exclude '/.claude/' --exclude '.DS_Store' \
+    --exclude '/demo-night-qr.pdf' --exclude '/open-data-submissions-*.md' \
+    ./ "$HOST:$DIR/"
+
+args=""
+for a in "$@"; do args+=" $(printf '%q' "$a")"; done
+
+# Packages are installed once and again only when package-lock.json changes. `nice`: the server's own jobs go first.
+# One dot a test, then the failures in full (pass --reporter=line or =list to see every title). The line Playwright
+# prints at each browser start about host requirements is dropped: on NixOS that check is switched off on purpose.
+ssh "$HOST" "cd '$DIR' && nix-shell skate/tests/tools/shell.nix --run \"
+    set -o pipefail
+    if [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then npm ci --no-audit --no-fund --silent; fi
+    nice -n 10 npx playwright test --workers=$WORKERS --reporter=dot$args 2>&1 | sed -u '/Skipping host requirements validation/d'
+\""
