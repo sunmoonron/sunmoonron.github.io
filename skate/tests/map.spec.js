@@ -13,7 +13,7 @@ const openMap = async (page, app) => {
 test.describe('the map is a view', () => {
     test('List, Calendar and Map are one switch, and the map sits under the list\'s own pills', async ({ page, app }) => {
         await app.open();
-        await expect(page.locator('#view-seg button')).toHaveText(['List', 'Calendar', '▾', 'Map']);
+        await expect(page.locator('#view-seg button')).toHaveText(['List', 'Calendar', 'Map']);
         await page.click('#btn-rinks');
         await expect(page.locator('#map-view')).toBeVisible();
         for (const [id, on] of [['btn-list', 'false'], ['btn-cal', 'false'], ['btn-rinks', 'true']]) await expect(page.locator(`#${id}`)).toHaveAttribute('aria-pressed', on);
@@ -47,8 +47,17 @@ test.describe('the map is a view', () => {
         await expect(pin(page, 'Alpha Arena')).not.toHaveClass(/\boff\b/);
         await expect(pin(page, 'Beta Park Rink')).toHaveClass(/\boutdoor\b/);            // a pin is the colour of its ice
 
-        await page.click('#db-when');                                                    // the day bar is the list's own
-        await page.locator('#popover .popover-item', { hasText: 'Tomorrow' }).click();
+        if (await page.locator('#db-when').isVisible()) {
+            await page.click('#db-when');                                                // the day bar is the list's own
+            await page.locator('#popover .popover-item', { hasText: 'Tomorrow' }).click();
+        } else {
+            // v3.28: a phone's Map view gives the day line's row to the map. The day is in Filters, and it shows as a pill.
+            await page.click('#btn-filters');
+            await page.click('#filters-body .fchip[data-day="tomorrow"]');
+            await page.keyboard.press('Escape');
+            await expect(page.locator('#filters-modal')).toBeHidden();
+            await expect(page.locator('#active-filters .pill[data-pill="day"]')).toContainText('Tomorrow');
+        }
         await expect(page.locator('#db-when')).toHaveText('Tomorrow');
         await expect(alpha).toHaveText('None match');
         await expect(alpha).toBeDisabled();
@@ -251,12 +260,14 @@ test.describe('the rink list over the map', () => {
             await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         };
         const second = await page.locator('#rinks-list .rink-row').nth(1).boundingBox();
-        await swipe(second.x + 60, second.y + 10, second.y - 220);                        // up, starting on a rink
+        // v3.28: the map is taller on a phone now, so the sheet has farther to go: the swipes pass the halfway point
+        // between two stops by a clear margin (they used to stop a few pixels short of it and lean on their speed)
+        await swipe(second.x + 60, second.y + 10, second.y - 340);                        // up, starting on a rink
         await expect(view).toHaveAttribute('data-stop', 'full');
         await settled();
         await expect(page.locator('.leaflet-popup-content')).toHaveCount(0);               // the swipe did not also tap that rink
         const head = await page.locator('#rinks-count').boundingBox();
-        await swipe(head.x + 10, head.y + 8, head.y + 260);                               // down, by the header
+        await swipe(head.x + 10, head.y + 8, head.y + 380);                               // down, by the header
         await expect(view).not.toHaveAttribute('data-stop', 'full');
         await settled();
         await page.locator('#sheet-grip').press('ArrowDown');                             // wherever the swipe let go: down to the strip,

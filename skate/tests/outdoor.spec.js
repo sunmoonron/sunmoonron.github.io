@@ -33,9 +33,13 @@ test('outdoor sessions carry a tag; a day lists indoor first, then its outdoor r
     expect(items.slice(cut + 1).every(k => k === 'out')).toBe(true);
     expect(items.slice(cut + 1).length).toBeGreaterThanOrEqual(2);
     await expect(page.locator('.program-item', { hasText: 'Alpha Arena' }).first().locator('.ice-badge')).toHaveCount(0);
-    // the day's header has one line that brings the outdoor rinks into view
+    // the day's header has one chip that brings the outdoor rinks into view (v3.28: a blue button, not a line of grey text)
     const line = page.locator(`#program-list .day-out[data-out-day="${D}"]`);
     await expect(line).toHaveText(/^Outdoor rinks: \d+ sessions? ↓$/);
+    const look = await line.evaluate(e => { const cs = getComputedStyle(e), c = cs.color.match(/[\d.]+/g).map(Number); return { size: parseFloat(cs.fontSize), tall: e.getBoundingClientRect().height, blue: c[2] > c[0], framed: parseFloat(cs.borderTopWidth) >= 1 }; });
+    expect(look.size).toBeGreaterThanOrEqual(13);
+    expect(look.tall).toBeGreaterThanOrEqual(30);
+    expect(look.blue && look.framed).toBe(true);
     await line.click();
     const y = await page.locator(`#program-list .out-head[data-day="${D}"]`).evaluate(e => e.getBoundingClientRect().top);
     expect(y).toBeGreaterThanOrEqual(0);

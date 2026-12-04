@@ -278,10 +278,7 @@ window.SkateCalendar2 = (() => {
 
         container.innerHTML = '';
         container.appendChild(dayStrip(weekStartKey, counts, dayKey, todayKey));
-        const byBtn = (id, text) => el('button', { class: `c2-by-${id}` + (by === id ? ' active' : ''), dataset: { cal2By: id }, 'aria-pressed': by === id ? 'true' : 'false' }, [text]);
-        container.appendChild(el('div', { class: 'c2-by', role: 'group', 'aria-label': 'Group sessions' }, [
-            byBtn('time', 'By time of day'), byBtn('rink', 'By rink'), byBtn('distance', 'By distance')
-        ]));
+        // v3.28: by time, by rink or by distance is chosen on the tabs under the List | Calendar | Map switch (the app draws them)
         if (by === 'distance' && opts.hasLocation) container.appendChild(radiusRow(opts));
         const label = longDate(dayKey);
         const { types, states } = collect(onDay, opts);

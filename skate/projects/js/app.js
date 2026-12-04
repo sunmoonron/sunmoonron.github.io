@@ -527,6 +527,7 @@ window.SkateApp = (() => {
         $$('.view-tab').forEach(t => t.classList.toggle('active', t.dataset.view === view));
         $$('.view-panel').forEach(p => p.classList.remove('active'));
         $(view + '-panel').classList.add('active');
+        mapChrome();          // Guides and Chats keep the page header whatever the schedule was showing
     };
 
     /* ---------- Section visibility (Settings → Sections) ---------- */
@@ -726,9 +727,23 @@ window.SkateApp = (() => {
         return rest.length ? `${first} + ${rest.length}` : first;
     }
 
+    /** v3.28: on a phone the pills are one row that slides sideways; a fade on the right edge says there are more that way. */
+    function pillsEdge() {
+        const w = $('active-filters');
+        if (w) w.classList.toggle('more', w.scrollWidth - w.clientWidth - w.scrollLeft > 6);
+    }
+
     Render.pills = function () {
         const wrap = $('active-filters');
         wrap.innerHTML = '';
+        // v3.28: My rinks leads the pills and is there before any rink is starred (it was third, and only once you had one,
+        // so nobody found it). A standing toggle, not a removable pill: regulars flip it daily. Empty, it shows how to add one.
+        const mine = (SkateSettings.get('myRinks') || []).length;
+        const mineOn = S.rinkScope === 'mine' && mine > 0;
+        wrap.appendChild(el('button', {
+            class: 'pill toggle' + (mineOn ? ' active' : '') + (mine ? '' : ' none'), dataset: { pill: 'mine' }, 'aria-pressed': mineOn ? 'true' : 'false',
+            title: !mine ? 'Star the rinks you go to. Tap to see how.' : mineOn ? 'Showing only your rinks. Tap for every rink.' : 'Tap to show only your rinks'
+        }, [`${mineOn ? '★' : '☆'} My rinks${mine ? ` (${mine})` : ''}`]));
         // Standing city picker: always there. Tap = choose cities, x = every city.
         const cityPill = el('button', {
             class: 'pill city' + (S.cities.length ? ' on' : ''), dataset: { pill: 'cities' },
@@ -743,15 +758,6 @@ window.SkateApp = (() => {
         }, [el('span', { class: 'pill-label' }, [S.ice === 'indoor' ? 'Indoor' : S.ice === 'outdoor' ? 'Outdoor' : 'Indoor + Outdoor']), el('span', { class: 'pill-caret', 'aria-hidden': 'true' }, ['▾'])]);
         if (S.ice !== 'all') icePill.appendChild(el('span', { class: 'pill-x', role: 'button', 'aria-label': 'Show indoor and outdoor', title: 'Show indoor and outdoor' }, ['✕']));
         wrap.appendChild(icePill);
-        const mine = (SkateSettings.get('myRinks') || []).length;
-        if (mine) {
-            // a standing toggle, not a removable pill: regulars flip it daily
-            const on = S.rinkScope === 'mine';
-            wrap.appendChild(el('button', {
-                class: 'pill toggle' + (on ? ' active' : ''), dataset: { pill: 'mine' },
-                title: on ? 'Showing only your rinks. Tap for every rink.' : 'Tap to show only your rinks'
-            }, [`${on ? '★' : '☆'} My rinks (${mine})`]));
-        }
         const pills = activeFilterPills();
         pills.forEach(pl => {
             // v3.16: a kind's pill wears its colour from the cards; Other blends the kinds it holds
@@ -795,11 +801,18 @@ window.SkateApp = (() => {
         $('btn-cal').setAttribute('aria-pressed', onCal ? 'true' : 'false');
         $('btn-rinks').classList.toggle('active', S.mapMode);
         $('btn-rinks').setAttribute('aria-pressed', S.mapMode ? 'true' : 'false');
-        // v3.12: which calendar the button opens, as a colour (the ▾ beside it switches)
+        // v3.12: which calendar the button opens, as a colour. v3.28: with a calendar on, all four are tabs under the switch.
         const ct = calType();
         $('view-seg').dataset.cal = ct;
-        $('btn-cal').title = `Calendar: ${(CFG.calTypes.find(t => t.id === ct) || {}).label || 'week grid'}. The ▾ switches calendars.`;
-        $('btn-cal-type').classList.toggle('active', onCal);
+        $('btn-cal').title = `Calendar: ${(CFG.calTypes.find(t => t.id === ct) || {}).label || 'week grid'}`;
+        const tabs = $('cal-tabs');
+        tabs.classList.toggle('hidden', !onCal);
+        const tabSig = onCal ? ct : '';
+        if (tabs.dataset.sig !== tabSig) {
+            tabs.dataset.sig = tabSig;
+            tabs.innerHTML = onCal ? CFG.calTypes.map(t => `<button type="button" class="cal-tab cal-tab-${t.id}${t.id === ct ? ' active' : ''}" data-cal-type="${t.id}" aria-pressed="${t.id === ct ? 'true' : 'false'}" title="${escapeHtml(t.label)}">${escapeHtml(t.short || t.label)}</button>`).join('') : '';
+        }
+        pillsEdge();
         $('btn-free').setAttribute('aria-checked', S.paidVisible ? 'false' : 'true');
         $('btn-free').title = S.paidVisible ? 'Showing everything with prices. Tap for free sessions only.' : 'Showing free sessions only. Tap to show paid ones too.';
     };
@@ -1273,12 +1286,16 @@ window.SkateApp = (() => {
                 const rel = d === todayKey ? 'Today' : d === tomorrowKey ? 'Tomorrow' : '';
                 // v3.11: where skates can be borrowed free that day
                 const free = d ? lendOn(d) : [];
+                // v3.28: one chip however many places lend that day (the first, then "+N more"): it never stacks
+                const freeAll = free.map(f => f.place + (f.hours ? ' ' + f.hours : '')).join(', ');
                 const freeLine = free.length
-                    ? `<button type="button" class="day-lend" data-lending="1" title="Where to borrow skates free that day">⛸ Free skates: ${escapeHtml(free.slice(0, 2).map(f => f.place + (f.hours ? ' ' + f.hours : '')).join(' · '))}${free.length > 2 ? ` +${free.length - 2}` : ''}</button>` : '';
+                    ? `<button type="button" class="day-lend" data-lending="1" title="Where to borrow skates free that day: ${escapeHtml(freeAll)}" aria-label="Free skates to borrow: ${escapeHtml(freeAll)}. Opens the list."><span class="dj-main">⛸ Free skates${free[0].hours ? ' ' + escapeHtml(free[0].hours) : ''}<span class="dj-place"> · ${escapeHtml(free[0].place)}</span></span>${free.length > 1 ? `<span class="dj-more">+${free.length - 1} more</span>` : ''}</button>` : '';
                 // v3.16: the first day's name is on the bar above the list (its free-skates line stays)
                 const first = i === 0;
-                const outLine = nOut ? `<button type="button" class="day-out" data-out-day="${escapeHtml(d)}" title="This day's outdoor rinks are listed after its indoor sessions">Outdoor rinks: ${nOut} session${nOut === 1 ? '' : 's'} ↓</button>` : '';
-                html += `<li class="day-head${d === todayKey ? ' today' : ''}${first ? ' first' : ''}${first && !freeLine && !outLine ? ' bare' : ''}" data-day="${escapeHtml(d)}"><span class="dh-text">${rel ? `<strong>${rel}</strong> · ` : ''}${escapeHtml(dt)}</span>${freeLine}${outLine}</li>`;
+                // v3.28: a blue chip, not a grey line: it is a button (it jumps down to that day's outdoor rinks)
+                const outLine = nOut ? `<button type="button" class="day-out" data-out-day="${escapeHtml(d)}" title="This day's outdoor rinks are listed after its indoor sessions. Tap to jump there.">Outdoor rinks: ${nOut}<span class="dj-long"> session${nOut === 1 ? '' : 's'}</span> ↓</button>` : '';
+                const jumps = freeLine || outLine ? `<span class="day-jumps${freeLine && outLine ? ' two' : ''}">${freeLine}${outLine}</span>` : '';
+                html += `<li class="day-head${d === todayKey ? ' today' : ''}${first ? ' first' : ''}${first && !jumps ? ' bare' : ''}" data-day="${escapeHtml(d)}"><span class="dh-text">${rel ? `<strong>${rel}</strong> · ` : ''}${escapeHtml(dt)}</span>${jumps}</li>`;
             }
             if (nOut && !outHead && isOutdoor(p)) { outHead = true; html += `<li class="out-head" data-day="${escapeHtml(d)}">Outdoor rinks · ${nOut} session${nOut === 1 ? '' : 's'}</li>`; }
             html += Render.programRow(p, i, chatState, now);
@@ -1602,6 +1619,18 @@ window.SkateApp = (() => {
         Render.calLegend(res, 'planner');
     };
 
+    /**
+     * v3.28: a rink's phone number, where the City lists one (rinks.json `phone`, from its Parks and Recreation
+     * Facilities list: most arenas, few outdoor rinks, no other towns yet). → { text: '416-396-4037', href: 'tel:+14163964037' } or null.
+     */
+    function phoneOf(rink) {
+        const raw = rink && typeof rink.phone === 'string' ? rink.phone.trim() : '';
+        const digits = raw.replace(/\D/g, '');
+        if (digits.length !== 10 && !(digits.length === 11 && digits[0] === '1')) return null;
+        const ten = digits.slice(-10);
+        return { text: `${ten.slice(0, 3)}-${ten.slice(3, 6)}-${ten.slice(6)}`, href: `tel:+1${ten}` };
+    }
+
     Render.programRow = function (p, idx, chatState, now) {
         const pid = P.id(p);
         const activity = P.activity(p) || 'Unknown';
@@ -1627,7 +1656,7 @@ window.SkateApp = (() => {
         const alert = SkateAlerts.forProgram(p);
         const off = officialUrl(p);
         const site = officialSite(p);
-        const verify = off ? ` <a class="verify-link" href="${escapeHtml(off)}" target="_blank" rel="noopener">Check ${escapeHtml(site)} ↗</a>` : '';
+        let verify = off ? ` <a class="verify-link" href="${escapeHtml(off)}" target="_blank" rel="noopener">Check ${escapeHtml(site)} ↗</a>` : '';
         let alertHtml = '';
         if (alert && alert.live) {
             alertHtml = `<div class="alert-banner closed live-flag"><strong>${escapeHtml(alert.reason)}.</strong> ${escapeHtml(alert.text)}${verify}</div>`;
@@ -1638,6 +1667,9 @@ window.SkateApp = (() => {
             alertHtml = `<details class="alert-banner note fold"><summary><strong>${escapeHtml(alert.lead || 'Heads-up')}</strong></summary><div class="fold-body">${escapeHtml(alert.text)}${verify}</div></details>`;
         } else if (alert) {
             const closed = alert.level === 'closed';
+            // v3.28: a notice that says "call to confirm" carries the number to call, when the City lists one for the rink
+            const askTel = alert.kind === 'unconfirmed' ? phoneOf(SkateGeo.rinkByLocation(P.locKey(p))) : null;
+            if (askTel) verify += ` <a class="verify-link" href="${askTel.href}">Call ${escapeHtml(askTel.text)}</a>`;
             const lead = alert.lead || (closed ? 'Likely cancelled, rink alert'
                 : alert.padOnly ? 'One pad is closed here. This session may be affected'
                 : 'Service alert at this rink');
@@ -1703,7 +1735,7 @@ window.SkateApp = (() => {
         }
 
         const km = SkateGeo.distanceForProgram(p);
-        const dist = km != null ? `<span class="dist">${SkateGeo.fmtKm(km)}</span>` : '';
+        const dist = km != null ? `<span class="dist">${SkateGeo.fmtKm(km)} away</span>` : '';
         const note = CFG.locationNotes[String(p['Location ID'] ?? '')];
         const noteBtn = note ? `<button class="loc-note where-note" data-note="${escapeHtml(note)}" title="${escapeHtml(note)}" aria-label="Rink note">📝</button>` : '';
 
@@ -1720,14 +1752,22 @@ window.SkateApp = (() => {
 
         const city = P.city(p);
         const cityTag = city !== 'Toronto' ? `<span class="city-tag">${escapeHtml(city)}</span>` : '';
-        // Rink line: the name is the directions link (📍 … ↗) and the ℹ️ beside
-        // it opens the official page, so a card is two lines, not four.
-        const aka = akaOf(P.locKey(p)).first;   // v3.12: "College Park (Barbara Ann Scott Ice Trail)"
-        const whereHtml = location
-            ? `<a class="where-link" href="${mapsUrl(location, city)}" target="_blank" rel="noopener" title="Directions in Google Maps"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>${escapeHtml(location)}${aka ? ` <span class="where-aka">(${escapeHtml(aka)})</span>` : ''} ↗</a>`
+        // v3.28, as testers asked: the rink's name opens its official page (it opened Google Maps, and the page hid behind a
+        // small "toronto.ca" chip). Under it, in the chip's place: Directions, and Call where the City lists a number.
+        // A ☆ before the name adds the rink to My rinks (it was two taps deep, under ⋯).
+        const rinkKey = P.locKey(p);
+        const aka = akaOf(rinkKey).first;   // v3.12: "College Park (Barbara Ann Scott Ice Trail)"
+        const nameHtml = `${escapeHtml(location)}${aka ? ` <span class="where-aka">(${escapeHtml(aka)})</span>` : ''}`;
+        const whereHtml = !location ? ''
+            : off ? `<a class="where-link" href="${escapeHtml(off)}" target="_blank" rel="noopener" title="Official page on ${escapeHtml(site)}: the schedule the staff go by. Verify there before you go.">${nameHtml} ↗</a>`
+            : `<span class="where-link plain">${nameHtml}</span>`;
+        const isMine = !!rinkKey && (SkateSettings.get('myRinks') || []).includes(rinkKey);
+        const starBtn = location && rinkKey
+            ? `<button type="button" class="where-star${isMine ? ' on' : ''}" data-rink-star="${escapeHtml(rinkKey)}" aria-pressed="${isMine ? 'true' : 'false'}" title="${isMine ? 'One of your rinks. Tap to remove it.' : 'Add this rink to My rinks'}" aria-label="${isMine ? `Remove ${escapeHtml(location)} from My rinks` : `Add ${escapeHtml(location)} to My rinks`}">${isMine ? '★' : '☆'}</button>`
             : '';
-        const infoLink = off
-            ? `<a class="where-info" href="${escapeHtml(off)}" target="_blank" rel="noopener" title="Official page on ${escapeHtml(site)}: the schedule the staff go by. Verify there before you go."><span class="where-info-site">${escapeHtml(site)}</span><svg class=\"where-glyph\" viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"6.4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\"/><path d=\"M1.6 8h12.8M8 1.6c2.3 2.1 2.3 10.7 0 12.8M8 1.6c-2.3 2.1-2.3 10.7 0 12.8M2.8 4.6h10.4M2.8 11.4h10.4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.1\"/></svg></a>`
+        const tel = phoneOf(rinkRec);
+        const goHtml = location
+            ? `<div class="program-go"><a class="go-btn dir" href="${mapsUrl(location, city)}" target="_blank" rel="noopener" title="Directions in Google Maps"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Directions</a>${tel ? `<a class="go-btn call" href="${tel.href}" title="Call ${escapeHtml(location)}: ${escapeHtml(tel.text)}" aria-label="Call ${escapeHtml(location)}, ${escapeHtml(tel.text)}"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg><span class="call-word">Call</span><span class="call-num">${escapeHtml(tel.text)}</span></a>` : ''}${noteBtn}${dist}</div>`
             : '';
         // One-time nudge on the first card: people miss that the heart saves.
         const hint = (idx === 0 && S.heartHint)
@@ -1739,7 +1779,8 @@ window.SkateApp = (() => {
                 <div class="program-header">
                     <div class="program-main">
                         <div class="program-title">${escapeHtml(activity)}</div>
-                        <div class="program-where">${whereHtml}${infoLink}${noteBtn}${cityTag}${dist}</div>
+                        <div class="program-where"><span class="where-name">${starBtn}${whereHtml}</span>${cityTag}</div>
+                        ${goHtml}
                     </div>
                     <div class="program-meta">
                         <div class="program-time">${fmtClock(time)}${endTime ? '–' + fmtClock(endTime) : ''}</div>
@@ -2662,10 +2703,6 @@ window.SkateApp = (() => {
         },
 
         /** v3.12: the ▾ beside Calendar. Four calendars, each with its own colour. */
-        calTypes() {
-            const cur = S.calMode ? calType() : null;
-            return CFG.calTypes.map(t => ({ label: `${cur === t.id ? '✓ ' : '\u2007\u2007 '}${t.label}`, cls: `cal-t cal-t-${t.id}`, onClick: () => Actions.setCalType(t.id) }));
-        },
 
         /** v3.12: the Within N km pill. */
         /** v3.19: the standing indoor/outdoor pill. */
@@ -3191,7 +3228,7 @@ window.SkateApp = (() => {
         if (S.mapMode) return setMapMode(false);   // v3.23: List and Calendar are also the way out of the Map view
         Render.programs();
     };
-    /** v3.12: pick a calendar from the ▾ beside Calendar (and show it). 'week' is the grid; the rest are the day planner's views. */
+    /** v3.12: pick a calendar (and show it): v3.28, from the tabs under the switch. 'week' is the grid; the rest are the day planner's views. */
     Actions.setCalType = function (type) {
         if (!CFG.calTypes.some(t => t.id === type)) return;
         SkateSettings.set('cal2', type !== 'week');
@@ -3205,13 +3242,6 @@ window.SkateApp = (() => {
     /** Calendar 2.0: pick a day on the strip. */
     Actions.cal2SetDay = function (day) {
         S.cal2Day = day;
-        Render.calendar();
-    };
-
-    /** Calendar 2.0: group by time of day or by rink (remembered). */
-    Actions.cal2SetBy = function (by) {
-        S.cal2By = by === 'rink' || by === 'distance' ? by : 'time';
-        SkateSettings.set('cal2By', S.cal2By);
         Render.calendar();
     };
 
@@ -3272,6 +3302,18 @@ window.SkateApp = (() => {
         if (!mine.size && S.rinkScope === 'mine') { S.rinkScope = 'all'; SkateSettings.set('rinkScope', 'all'); }
         if (S.mapMode) SkateMap.refresh();     // the pin's ring and its popup; the list follows with the filters below
         Actions.applyFilters(true);
+    };
+    /**
+     * v3.28: the My rinks pill before any rink is starred. It shows where the stars are: the blue jay lands on the
+     * first ☆ in view (a card's in the list, a row's on the map) and says the line; where no star is in view
+     * (a calendar, or a list scrolled away) the line comes up as a notice instead.
+     */
+    Actions.myRinksHelp = function () {
+        const line = 'Tap a ☆ beside a rink to add it to My rinks. This pill then shows only your rinks.';
+        const stars = S.calMode && !S.mapMode ? [] : [...document.querySelectorAll(S.mapMode ? '#rinks-list .btn-small.star' : '#program-list .where-star')];
+        const star = stars.find(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.top > 70 && r.bottom < innerHeight - 8; });
+        if (star && window.SkateBird && typeof SkateBird.point === 'function' && SkateBird.point(star, line)) return;
+        SkateUI.toast(line, 'info', 6000);
     };
 
     /* ---------- Rinks & map ---------- */
@@ -3418,6 +3460,18 @@ window.SkateApp = (() => {
      * back where it was left. `render: false` when the caller is about to run the filters anyway.
      */
     let listScrollKept = 0;
+    /**
+     * v3.28: on a phone the Map view takes the page header and the day line off the screen (style-v3.css: body.map-mode
+     * hides the day line, body.map-tight the header). The header stays while the blue jay may still fly from it to
+     * the address box with its one tip: until that tip has been given, or a spot is set (then it never comes).
+     * Decided as the map opens, not while it is being used: a header that vanished mid-use would shift the map.
+     */
+    function mapChrome() {
+        const on = S.mapMode && $('programs-panel').classList.contains('active');
+        document.body.classList.toggle('map-mode', on);
+        document.body.classList.toggle('map-tight', on && (!!SkateSettings.get('mapTipDone') || !!SkateGeo.getUserLocation()));
+    }
+
     function setMapMode(on, { render = true, keepScroll = true } = {}) {
         on = !!on;
         if (on === S.mapMode) return;
@@ -3425,6 +3479,7 @@ window.SkateApp = (() => {
         if (on) listScrollKept = panel.scrollTop;
         S.mapMode = on;
         panel.classList.toggle('map-on', on);
+        mapChrome();
         $('map-view').classList.toggle('hidden', !on);
         if (on) { panel.scrollTop = 0; askShown = null; Sheet.fit('peek'); }
         else { clearTimeout(spotTipTimer); if (window.SkateBird && SkateBird.pointing) SkateBird.hush(); }
@@ -4495,7 +4550,9 @@ window.SkateApp = (() => {
         $('btn-rinks').onclick = () => { if (!S.mapMode) Actions.openRinks(); };
         $('btn-list').onclick = () => Actions.setCalMode(false);
         $('btn-cal').onclick = () => Actions.setCalMode(true);
-        $('btn-cal-type').onclick = (e) => { e.stopPropagation(); Popover.open($('btn-cal-type'), Menus.calTypes(), 'Which calendar'); };
+        delegate($('cal-tabs'), [['[data-cal-type]', (b) => Actions.setCalType(b.dataset.calType)]]);
+        $('active-filters').addEventListener('scroll', pillsEdge, { passive: true });
+        window.addEventListener('resize', pillsEdge);
         $('btn-refresh').onclick = () => Actions.refreshPrograms();
         $('btn-free').onclick = () => Actions.setFlag('free', S.paidVisible);
 
@@ -4509,6 +4566,7 @@ window.SkateApp = (() => {
             ['.pill.type', (b, e) => { e.stopPropagation(); const cat = b.dataset.pill.slice(5); Popover.open(b, cat === OTHER_KEY ? Menus.otherTypes() : Menus.subTypes(cat), cat === OTHER_KEY ? 'Other kinds' : subMenuTitle(cat)); }],
             ['.pill.radius .pill-x', (x, e) => { e.stopPropagation(); Actions.setRadius(null); }],
             ['.pill.radius', (b, e) => { e.stopPropagation(); Popover.open(b, Menus.radius(), 'How far from your spot'); }],
+            ['.pill.toggle.none', (b, e) => { e.stopPropagation(); Actions.myRinksHelp(); }],
             ['.pill', (b) => Actions.removePill(b.dataset.pill)]
         ]);
 
@@ -4583,7 +4641,6 @@ window.SkateApp = (() => {
         $('btn-cal-next').onclick = () => calStep(1);
         $('btn-cal-today').onclick = () => { S.calWeekOffset = 0; S.cal2Day = SkateTime.todayKey(); Render.calendar(); };
         delegate($('calendar-view'), [
-            ['[data-cal2-by]', (b) => Actions.cal2SetBy(b.dataset.cal2By)],
             ['[data-cal2-radius]', (b) => Actions.setRadius(b.dataset.cal2Radius ? Number(b.dataset.cal2Radius) : null)],
             ['[data-cal2-locate]', async (b) => {
                 b.disabled = true; b.textContent = 'Locating…';
@@ -4606,6 +4663,13 @@ window.SkateApp = (() => {
         delegate($('program-list'), [
             ['.loc-note', (n, e) => { e.stopPropagation(); SkateUI.toast(n.dataset.note, 'info', 6000); }],
             ['.day-out', (b) => Actions.jumpOutdoor(b.dataset.outDay)],
+            ['[data-rink-star]', (b, e) => {
+                e.stopPropagation();
+                const key = b.dataset.rinkStar, was = (SkateSettings.get('myRinks') || []).includes(key);
+                const name = (SkateGeo.rinkByLocation(key) || {}).name || 'That rink';
+                Actions.toggleMyRink(key);
+                SkateUI.toast(was ? `${name} removed from your rinks` : `${name} added to your rinks. The My rinks pill shows only yours.`, 'success', was ? 2200 : 3600);
+            }],
             ['.heart-hint-x', (b, e) => { e.stopPropagation(); SkateSettings.set('heartHintDone', true); Render.programs(); }],
             ['button[data-act]', (btn) => {
                 const p = S.filtered[parseInt(btn.dataset.idx)];

@@ -70,7 +70,7 @@ test.describe('places', () => {
         app.data['rinks.json'].rinks.find(r => r.locationid === 'ext-harbourfront').seasonal = { state: 'ok' };
         await page.reload();
         await page.waitForSelector('.program-item');
-        await expect(page.locator('.day-lend').first()).toContainText('Free skates: Harbourfront Centre rink');
+        await expect(page.locator('.day-lend').first()).toContainText('Free skates · Harbourfront Centre rink');
         await page.click('#btn-rinks');
         await expect(rinkRow(page, 'Harbourfront Centre Rink')).toContainText('Free skates to borrow');
         await expect(rinkRow(page, 'Harbourfront Centre Rink').locator('.rink-season')).toHaveCount(0);

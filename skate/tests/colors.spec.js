@@ -24,7 +24,7 @@ test.describe('colours', () => {
         const worst = await page.evaluate((fn) => {
             const ratio = new Function(`return (${fn})`)();
             const out = {};
-            for (const sel of ['.program-item .tag', '.program-item .age-badge', '.program-item .program-title', '.program-item .price-badge', '.program-item .where-link', '#active-filters .pill:not(.k-mix)', '#day-bar .db-btn']) {
+            for (const sel of ['.program-item .tag', '.program-item .age-badge', '.program-item .program-title', '.program-item .price-badge', '.program-item .where-link', '.program-item .go-btn', '.day-jumps .day-out', '#active-filters .pill:not(.k-mix)', '#day-bar .db-btn']) {
                 const els = [...document.querySelectorAll(sel)].filter(e => e.offsetParent);
                 if (els.length) out[sel] = Math.min(...els.map(ratio));
             }
@@ -38,8 +38,8 @@ test.describe('colours', () => {
         // v3.17.1: the title is the card's one coloured anchor, in the icy blue (readable: checked above)
         const title = await page.locator('.program-item .program-title').first().evaluate(e => getComputedStyle(e).color.match(/\d+/g).map(Number));
         expect(title[2]).toBeGreaterThan(title[0] + 40);
-        expect(await page.locator('.program-item .where-link').first().textContent()).not.toContain('📍');
-        await expect(page.locator('.program-item .where-link svg.pin').first()).toBeVisible();
+        expect(await page.locator('.program-item .go-btn.dir').first().textContent()).not.toContain('📍');
+        await expect(page.locator('.program-item .go-btn.dir svg.pin').first()).toBeVisible();
         await app.noErrors();
     });
 });

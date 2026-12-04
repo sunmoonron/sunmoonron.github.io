@@ -1429,6 +1429,56 @@ function rinkSeasonal(cfg, s, venueKeyName = null) {
     return out;
 }
 
+/* ---------- v3.28: a rink's phone number, as the City publishes it ---------- */
+const FACILITIES_PACKAGE = 'parks-and-recreation-facilities';   // one row per City location, with PHONE where it has a front desk
+/**
+ * "416-396-4037", "416 396-4037", "(416) 396-4037" → "416-396-4037". Anything that is not one plain ten-digit number
+ * gives '': "None", a number that needs an extension (a Call button could not dial it), two numbers in one field.
+ */
+function cleanPhone(v) {
+    const t = String(v ?? '').trim();
+    if (!t || /ext|x\s*\d/i.test(t)) return '';
+    const m = /^(?:\+?1[\s.-]?)?\(?(\d{3})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})$/.exec(t);
+    return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
+}
+/** The City's facilities rows → { '<LOCATIONID>': '416-396-4037' }, only for the locations that list a number. Pure. */
+function phonesByLocation(records) {
+    const out = {};
+    (records || []).forEach(r => {
+        const id = String(r.LOCATIONID ?? '').trim(), phone = cleanPhone(r.PHONE);
+        if (id && id !== 'None' && phone && !out[id]) out[id] = phone;
+    });
+    return out;
+}
+/** Put `phone` on the City rinks that have one (a rink folded from two City ids takes either id's number). Pure. */
+function applyPhones(rinks, phones) {
+    let n = 0;
+    (rinks || []).forEach(r => {
+        delete r.phone;
+        if (r.source !== 'city') return;
+        const phone = [r.locationid, ...(r.alsoIds || [])].map(id => phones[String(id)]).find(Boolean);
+        if (phone) { r.phone = phone; n++; }
+    });
+    return n;
+}
+/** Read the numbers for this run's rinks. The list must not fail for want of them: a failed read keeps the last list's numbers. */
+async function addPhones(rinks) {
+    let phones;
+    try {
+        const pkg = await fetchJSON(`${BASE_URL}/package_show?id=${FACILITIES_PACKAGE}`);
+        const res = pkg.success && pkg.result.resources.find(r => r.datastore_active);
+        if (!res) throw new Error('no datastore resource');
+        phones = phonesByLocation(await fetchAllRecords(res.id, 'City facilities (phone numbers)'));
+    } catch (e) {
+        console.warn(`   ☎️ phone numbers not read (${e.message}): keeping the ones in the last rink list`);
+        phones = {};
+        try { (JSON.parse(fs.readFileSync(path.join(OUTPUT_DIR, 'rinks.json'), 'utf8')).rinks || []).forEach(r => { if (r.phone) phones[String(r.locationid)] = r.phone; }); } catch { /* no earlier list */ }
+    }
+    const n = applyPhones(rinks, phones);
+    console.log(`   ☎️ ${n} rink${n === 1 ? '' : 's'} with a phone number from the City`);
+    return n;
+}
+
 async function fetchRinkInventory(programs = [], external = null) {
     const byLocation = {};
     // v3.12: how a seasonal source's last read went, for the rink list ("opens Dec 12", "closed for the season")
@@ -1604,6 +1654,7 @@ async function fetchRinkInventory(programs = [], external = null) {
     const before = Object.keys(byLocation).length;
     const folded = foldTwinRinks(Object.values(byLocation), programs);
     if (folded.length !== before) console.log(`   🧩 ${before - folded.length} rink${before - folded.length === 1 ? '' : 's'} the City lists twice folded into the entry its sessions use`);
+    await addPhones(folded);
     return folded.sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -5684,5 +5735,6 @@ module.exports = { parseLendingPage, parseLendingFeed, lendingCalendarId, lendin
     calendarPictures, checkCalendarReading, fetchCalendarImage, CANLAN_PROGRAMS,
     toRanges, dateRangeIn, datesIn, agesFromLabel, parseDayGridText, parseAuroraPage, fetchAurora, listedDates, parseWhitbyPage, parseUoftPage, expandWeekly,
     seasonPhase, readSource, sourceMeta, venueRecords, manualRecords, runReader, foldTwinRinks, markSuperseded, sentenceFrom, rinkSeasonal, RINK_AKA, RINK_TWINS,
-    verifyReading, readAlerts, fetchAlerts, readerKey, readerWants, readerUserMessage, readerCreds, readerTiers, readerErrorKind, readerScrub, READER_SCHEMA, READER_VERSION, inferKinds, inOutdoorLull };
+    verifyReading, readAlerts, fetchAlerts, readerKey, readerWants, readerUserMessage, readerCreds, readerTiers, readerErrorKind, readerScrub, READER_SCHEMA, READER_VERSION, inferKinds, inOutdoorLull,
+    cleanPhone, phonesByLocation, applyPhones, addPhones };
 

@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.27',
+    version: '3.28',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -46,6 +46,17 @@ window.SkateConfig = {
         key: 'c8bf4b0e42568811edf18e40188746bf0c9fe2f5f2805736fe50ac8a893933e8'
     },
     changelog: [
+        {
+            v: '3.28', date: '2026-12-04', items: [
+                'Session cards, as testers asked: the rink\'s name now opens its official page (it used to open Google Maps, and the page hid behind a small chip). Under the name there is a Directions button and, where the City lists a phone number, a Call button. A "Call to confirm" notice carries the number too. The City lists numbers for most of its arenas, for few outdoor rinks, and none outside Toronto yet.',
+                'My rinks is easier to find. A ☆ before every rink\'s name adds it with one tap, and the My rinks pill now leads the pills, even before you have starred a rink.',
+                'On a phone the pills are one row that slides sideways, instead of two or three rows.',
+                '"Outdoor rinks" under the day is now a blue button, and the free-skates line sits beside it instead of above it. A day with several places to borrow skates shows the first one and "+N more".',
+                'The four calendars (week, by time, by rink, by distance) are tabs under the List, Calendar, Map switch while a calendar is on. They used to sit behind a small ▾.',
+                'The map on a phone: the page header and the day line step aside in the Map view, so the map is about 100 px taller (the day is still in Filters, and a chosen day shows as a pill). Zoomed out, the pins are small dots that grow as you zoom in.',
+                'Fixed: an error that could leave the map blank when your spot or the distance was changed while the list was showing.'
+            ]
+        },
         {
             v: '3.27', date: '2026-11-28', items: [
                 'An alert shows the same way in every view. The day calendars used to put "In 1h 17m" or "On now" where the alert belonged, so a rink the list warned about looked fine there. They now say both, the week calendar tags warnings too, and on the map a rink\'s dot wears a small badge: amber for an alert, red when its sessions are likely cancelled.',
@@ -573,10 +584,10 @@ window.SkateConfig = {
         { sel: '#btn-filters',           title: 'Filters',               text: 'Leisure, figure and hockey with their age groups, a day, cities, your rinks and the order. Your picks are remembered on this device.', sec: 6 },
         { sel: '#active-filters',        title: 'Your active filters',   text: 'Each pill is one filter. Tap the x to remove it. Tap the city pill to pick other cities.', sec: 5 },
         { sel: '#btn-rinks',             title: 'The map',               text: 'Every rink on a map, with the same filters as the list. Set your spot to see what is within 2, 5 or 10 km, and star the rinks that are yours.', sec: 6 },
-        { sel: '#view-seg',              title: 'List or calendar',      text: 'The same sessions as a list or a week grid. In the grid, tap a day chip to jump to that day and any block for details.', sec: 5 },
+        { sel: '#view-seg',              title: 'List, calendar, map',     text: 'The same sessions as a list, a calendar or a map. With Calendar on, four tabs appear under it: the week, or one day by time, by rink or by distance.', sec: 5 },
         { sel: '#btn-free',              title: 'Free only',             text: 'All shows everything with its price. Slide it to Free to keep only the free sessions.', sec: 4 },
         { sel: '#day-bar',               title: 'Day and dates',         text: 'Tap the day for another day, or the date for a calendar: one day, or a range. The count at its right end has the data options.', sec: 6 },
-        { sel: '#program-list .program-item', title: 'A session',        text: 'Time, rink, ages and price. Tap the rink name for directions; the small globe beside it opens the official rink page, the one the staff go by. The heart saves the session.', sec: 7 },
+        { sel: '#program-list .program-item', title: 'A session',        text: 'Time, rink, ages and price. The rink\'s name opens its official page, the one the staff go by. Directions is under it, with Call where the City lists a number. The star adds the rink to My rinks; the heart saves the session.', sec: 7 },
         { sel: '#program-list .btn-copy', title: 'More',                 text: 'Copy the details, add the session to your calendar, share it into a chat, or add this rink to your rinks.', sec: 5 },
         { sel: '#weather-chip',          title: 'Dress for it',          text: 'Live temperature. Tap it to pick a spot, from Scarborough to Mississauga.', sec: 4 },
         { sel: '#btn-more',              title: 'More',                  text: 'Feedback, Refresh, and Settings: theme, time format, sharing, the community sections and privacy. Enjoy the ice.', sec: 4 }
@@ -771,12 +782,12 @@ window.SkateConfig = {
 
     // v3.12: "Within N km" (a radius around your spot) and the bands of the by-distance calendar
     radiusOptions: [2, 5, 10, 20],
-    // v3.12: the calendars behind the ▾ beside Calendar. Each has its own colour (style-v3.css).
+    // v3.12: the four calendars. Each has its own colour (style-v3.css). v3.28: they are tabs under the switch (`short`).
     calTypes: [
-        { id: 'week',     label: 'Week grid' },
-        { id: 'time',     label: 'Day, by time of day' },
-        { id: 'rink',     label: 'Day, by rink' },
-        { id: 'distance', label: 'Day, by distance' }
+        { id: 'week',     label: 'Week grid',           short: 'Week' },
+        { id: 'time',     label: 'Day, by time of day', short: 'By time' },
+        { id: 'rink',     label: 'Day, by rink',        short: 'By rink' },
+        { id: 'distance', label: 'Day, by distance',    short: 'By distance' }
     ],
 
     // Per-program action buttons, in render order. Share lives inside the

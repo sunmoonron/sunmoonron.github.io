@@ -17,7 +17,7 @@
     <meta name="apple-mobile-web-app-title" content="TO Skating">
     <link rel="stylesheet" href="assets/css/style.css?v=11">
     <link rel="stylesheet" href="assets/css/style-additions.css?v=4">
-    <link rel="stylesheet" href="assets/css/style-v3.css?v=77">
+    <link rel="stylesheet" href="assets/css/style-v3.css?v=78">
 </head>
 <body>
     <div class="app" id="app">
@@ -84,10 +84,11 @@
                     <div class="view-seg" id="view-seg" role="group" aria-label="List, calendar or map">
                         <button id="btn-list" class="active" title="Sessions as a list, grouped by day" aria-pressed="true">List</button>
                         <button id="btn-cal" title="Sessions as a calendar" aria-pressed="false"><span class="cal-dot" aria-hidden="true"></span>Calendar</button>
-                        <button id="btn-cal-type" class="cal-type-btn" title="Choose the calendar: week grid, or a day by time of day, by rink or by distance" aria-label="Choose the calendar" aria-haspopup="menu">▾</button>
                         <button id="btn-rinks" title="Every rink on a map, with the same filters: what is near you, indoor or outdoor" aria-pressed="false">Map</button>
                     </div>
                 </div>
+                <!-- v3.28: the four calendars by name, in view while a calendar is on (they sat behind a small ▾ nobody noticed) -->
+                <div class="cal-tabs hidden" id="cal-tabs" role="group" aria-label="Which calendar"></div>
 
                 <!-- active filters as removable pills (generated) -->
                 <div class="pills" id="active-filters"></div>
@@ -518,7 +519,7 @@
          app.js loads it on demand (COMMUNITY_SCRIPTS) the first time a
          community section, invite link or the feedback sheet needs it, and
          the service worker keeps it cache-first from then on. -->
-    <script src="projects/js/config.js?v=84"></script>
+    <script src="projects/js/config.js?v=85"></script>
     <script src="projects/js/settings.js?v=9"></script>
     <script src="projects/js/favorites.js?v=1"></script>
     <script src="projects/js/api.js?v=22"></script>
@@ -527,12 +528,12 @@
     <script src="projects/js/live.js?v=4"></script>
     <script src="projects/js/weather.js?v=3"></script>
     <script src="projects/js/alerts.js?v=15"></script>
-    <script src="projects/js/ui.js?v=9"></script>
+    <script src="projects/js/ui.js?v=10"></script>
     <script src="projects/js/calendar.js?v=15"></script>
-    <script src="projects/js/calendar2.js?v=8"></script>
-    <script src="projects/js/map.js?v=13"></script>
+    <script src="projects/js/calendar2.js?v=9"></script>
+    <script src="projects/js/map.js?v=14"></script>
     <script src="projects/js/tour.js?v=6"></script>
-    <script src="projects/js/app.js?v=91"></script>
+    <script src="projects/js/app.js?v=92"></script>
     <script src="projects/js/bird.js?v=6"></script>
     <script src="projects/js/refresh.js?v=5"></script>
     <script>

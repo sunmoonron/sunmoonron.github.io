@@ -1254,8 +1254,6 @@ body.dark-mode .cal-grid::-webkit-scrollbar-thumb { background: #38485a; }
 /* rink line: the name is the directions link, the ℹ️ the official page */
 .program-where .where-link { color: var(--text-muted); text-decoration: none; min-width: 0; }
 .program-where .where-link:hover { color: var(--acc-programs); text-decoration: underline; }
-.program-where .where-info { font-size: 13px; line-height: 1; text-decoration: none; opacity: 0.85; }
-.program-where .where-info:hover { opacity: 1; }
 
 /* the "Schedule" column label only earns its place next to Guides or Chats */
 body.hide-guides.hide-chats .panel-programs .panel-title { display: none; }
@@ -1311,8 +1309,6 @@ body.dark-mode .heart-hint-x { background: #1b2530; border-color: #38485a; }
 .tb-filters { flex: 0 0 auto; padding: 0 12px; }
 
 /* ---- rink line extras: rink note as a small memo icon ---- */
-.program-where .where-note { background: none; border: none; padding: 0; font-size: 13px; line-height: 1; cursor: pointer; opacity: 0.85; }
-.program-where .where-note:hover { opacity: 1; }
 
 /* ---- roomier ♡ and ⋯ ---- */
 .program-actions button { width: 40px; height: 36px; }
@@ -1342,10 +1338,6 @@ body.dark-mode .heart-hint-x { background: #1b2530; border-color: #38485a; }
    Calendar 2.0 (experimental, Settings → Display) — the day planner
    ============================================================ */
 .c2-empty { padding: 26px 0; }
-.c2-by { display: flex; margin: 0 0 10px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-white); }
-.c2-by button { flex: 1 1 0; height: 38px; background: none; border: none; border-radius: 0; font-size: 13.5px; font-weight: 600; color: var(--text-muted); }
-.c2-by button + button { border-left: 1px solid var(--border); }
-.c2-by button.active { background: var(--acc-programs); color: #fff; }
 
 .c2-day { display: flex; flex-direction: column; gap: 10px; }
 .c2-part { background: var(--bg-white); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 8px 8px; }
@@ -1394,11 +1386,8 @@ body.dark-mode .heart-hint-x { background: #1b2530; border-color: #38485a; }
     .c2-day.by-time { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
 }
 
-/* the official-page glyph on the rink line (list rows) */
-.program-where .where-info { display: inline-flex; align-items: center; color: var(--text-muted); opacity: 1; }
-.program-where .where-info:hover { color: var(--acc-programs); }
 
-body.dark-mode .c2-by, body.dark-mode .c2-part, body.dark-mode .c2-line-fav { background: #1b2530; border-color: #38485a; }
+body.dark-mode .c2-part, body.dark-mode .c2-line-fav { background: #1b2530; border-color: #38485a; }
 body.dark-mode .c2-part.now { border-color: var(--live); }
 body.dark-mode .c2-line-main { background: #141c25; border-color: #38485a; }
 body.dark-mode .c2-line-main[class*="cal-type-"] { border-left-color: var(--ct); }
@@ -1408,9 +1397,6 @@ body.dark-mode .c2-kind { color: color-mix(in srgb, var(--ct, var(--text)) 60%, 
 /* ============================================================
    v3.6 — Other group, visible age, official-page chip, install card, clear location
    ============================================================ */
-.program-where .where-info { gap: 4px; padding: 1px 7px 1px 5px; border: 1px dashed var(--border-dark); border-radius: 10px; font-size: 11px; font-weight: 600; line-height: 1.5; color: var(--text-muted); text-decoration: none; }
-.program-where .where-info .where-info-site { order: 1; }
-.program-where .where-info:hover { color: var(--acc-programs); border-color: var(--acc-programs); }
 .fcat.group .fcheck-label { font-weight: 600; }
 .fage-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .fage { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
@@ -1741,33 +1727,17 @@ body.dark-mode .st-warn .st-head, body.dark-mode .st-warn .st-mark { color: #ffc
 
 /* ---- [List | Calendar ▾]: the ▾ picks the calendar; each calendar has its colour ---- */
 .view-seg #btn-cal { display: flex; align-items: center; justify-content: center; gap: 6px; }
-.view-seg .cal-type-btn { flex: 0 0 32px; padding: 0; font-size: 11px; overflow: visible; }
 .cal-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--cal-week); }
 .view-seg[data-cal="time"] .cal-dot { background: var(--cal-time); }
 .view-seg[data-cal="rink"] .cal-dot { background: var(--cal-rink); }
 .view-seg[data-cal="distance"] .cal-dot { background: var(--cal-distance); }
-.view-seg[data-cal="time"] #btn-cal.active, .view-seg[data-cal="time"] .cal-type-btn.active { background: var(--cal-time); }
-.view-seg[data-cal="rink"] #btn-cal.active, .view-seg[data-cal="rink"] .cal-type-btn.active { background: var(--cal-rink); }
-.view-seg[data-cal="distance"] #btn-cal.active, .view-seg[data-cal="distance"] .cal-type-btn.active { background: var(--cal-distance); }
+.view-seg[data-cal="time"] #btn-cal.active { background: var(--cal-time); }
+.view-seg[data-cal="rink"] #btn-cal.active { background: var(--cal-rink); }
+.view-seg[data-cal="distance"] #btn-cal.active { background: var(--cal-distance); }
 .view-seg #btn-cal.active .cal-dot { background: currentColor; opacity: .9; }
-.view-seg #btn-cal.active + .cal-type-btn { border-left-color: color-mix(in srgb, currentColor 35%, transparent); }
 /* a narrow phone has no room for the dot: the button's colour when it is on, and the menu, still say which calendar */
-@media (max-width: 370px) { .view-seg .cal-dot { display: none; } .view-seg .cal-type-btn { flex-basis: 28px; } .view-seg #btn-cal { padding: 0 3px; } }
-.popover-item.cal-t::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--cal-week); vertical-align: 1px; }
-.popover-item.cal-t-time::before { background: var(--cal-time); }
-.popover-item.cal-t-rink::before { background: var(--cal-rink); }
-.popover-item.cal-t-distance::before { background: var(--cal-distance); }
+@media (max-width: 370px) { .view-seg .cal-dot { display: none; } .view-seg #btn-cal { padding: 0 3px; } }
 
-/* ---- the planner's own switch carries the same colours ---- */
-.c2-by button { box-shadow: inset 0 -3px 0 transparent; }
-.c2-by button.c2-by-time:not(.active) { box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--cal-time) 60%, transparent); }
-.c2-by button.c2-by-rink:not(.active) { box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--cal-rink) 60%, transparent); }
-.c2-by button.c2-by-distance:not(.active) { box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--cal-distance) 60%, transparent); }
-.c2-by button.c2-by-time.active { background: var(--cal-time); }
-.c2-by button.c2-by-rink.active { background: var(--cal-rink); }
-.c2-by button.c2-by-distance.active { background: var(--cal-distance); }
-body.dark-mode .c2-by button.active { color: #0d141b; }
-@media (max-width: 420px) { .c2-by button { font-size: 12.5px; padding: 0 2px; } }
 
 /* ---- by distance ---- */
 .c2-radius { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
@@ -2025,7 +1995,6 @@ body.dark-mode .pill.type { --tint: 30%; }
 body.dark-mode .program-title, body.dark-mode .program-item.is-paid .program-title { color: #8cc2f7; }
 
 /* a plain pin instead of the red emoji */
-.where-link .pin { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; fill: currentColor; opacity: .8; flex: none; }
 
 /* age chips are information, not a kind or a state: neutral */
 .age-badge, .age-badge.all-ages { background: #f1f3f6; color: #3b4652; border-color: #dce2e8; }
@@ -2386,3 +2355,101 @@ body.dark-mode .rink-pin.warn::after, body.dark-mode .rink-pin.shut::after { bor
    shrinks a little while it is held) replaced it for as long as the finger was down: the ✕ dropped half its
    height before it vanished. It is centred by its margins now, so being pressed only shrinks it in place. */
 .search-clear { top: 0; bottom: 0; margin: auto 0; height: 28px; transform: none; display: flex; align-items: center; justify-content: center; }
+
+/* ===================== v3.28: testers' feedback, phones first ===================== */
+/* Blue text that is a button (light mode deepens the accent so it reads at 4.5:1 on its own tint). */
+:root { --tap: color-mix(in srgb, var(--acc-programs) 68%, #000); }
+body.dark-mode { --tap: var(--acc-programs); }
+
+/* The day's two jump lines are chips on one row: "Outdoor rinks: 69 ↓" was small grey text nobody took for a button,
+   and the free-skates line was a second row. Green = free, blue = tap. */
+.day-jumps { display: flex; flex: 1 0 100%; align-items: center; gap: 6px; min-width: 0; margin: 6px 0 2px; text-transform: none; letter-spacing: 0; }
+.day-jumps .day-lend, .day-jumps .day-out {
+    display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 32px; margin: 0; padding: 5px 11px;
+    border-radius: 9px; font-size: 13px; font-weight: 600; line-height: 1.2; white-space: nowrap; text-decoration: none;
+}
+.day-jumps .day-out { flex: 0 0 auto; color: var(--tap); background: color-mix(in srgb, var(--acc-programs) 12%, var(--bg-white)); border: 1px solid color-mix(in srgb, var(--acc-programs) 38%, var(--border)); }
+.day-jumps .day-lend { flex: 0 1 auto; overflow: hidden; color: var(--live); background: color-mix(in srgb, var(--live) 10%, var(--bg-white)); border: 1px solid color-mix(in srgb, var(--live) 32%, var(--border)); }
+.day-lend .dj-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.day-lend .dj-more { flex: none; opacity: .85; }
+.day-jumps .day-out:hover, .day-jumps .day-out:focus-visible { color: var(--tap); border-color: var(--acc-programs); text-decoration: none; }
+.day-jumps .day-lend:hover, .day-jumps .day-lend:focus-visible { border-color: var(--live); text-decoration: none; }
+/* a phone has room for both chips whole only without the place's name (a tap on the chip lists the places) */
+@media (max-width: 480px) { .day-out .dj-long { display: none; } .day-jumps.two .dj-place { display: none; } }
+/* the first day's name is on the bar above, so its chips sit right under that bar (no second rule, no gap) */
+.day-head.first { padding-top: 0; margin-top: 0; border-bottom: 0; }
+.day-head.first .day-jumps { margin-top: 0; }
+
+/* The pills: one row that slides sideways on a phone (three rows took a quarter of the screen); a fade at the right
+   edge while there are more that way. My rinks leads them and looks like a button, not a dashed ghost. */
+@media (max-width: 640px) {
+    .pills { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+    .pills::-webkit-scrollbar { display: none; }
+    .pills .pill { flex: 0 0 auto; }
+}
+.pills.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+.pill.toggle { border-style: solid; color: var(--text); }
+
+/* The four calendars by name, under the switch while a calendar is on. Each keeps its colour. */
+.cal-tabs { display: flex; margin: -3px 0 8px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-white); }
+.cal-tabs.hidden { display: none; }
+.cal-tab {
+    --tc: var(--cal-week); flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 6px; background: none; border: 0; border-radius: 0;
+    font-size: 13px; font-weight: 600; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--tc) 60%, transparent); cursor: pointer;
+}
+.cal-tab + .cal-tab { border-left: 1px solid var(--border); }
+.cal-tab-time { --tc: var(--cal-time); }
+.cal-tab-rink { --tc: var(--cal-rink); }
+.cal-tab-distance { --tc: var(--cal-distance); }
+.cal-tab:not(.active):hover { color: var(--text); background: var(--bg); }
+.cal-tab.active { background: var(--tc); color: #fff; box-shadow: none; }
+body.dark-mode .cal-tabs { background: #1b2530; border-color: #38485a; }
+body.dark-mode .cal-tab.active { color: #0d141b; }
+@media (max-width: 380px) { .cal-tab { font-size: 12px; padding: 0 3px; } }
+
+/* A session card's rink: ☆ (add it to My rinks), the name (its official page), and under it Directions and,
+   where the City lists a number, Call. The line of buttons stands where the "toronto.ca" chip stood. */
+.program-where { gap: 2px 6px; }
+.where-name { display: flex; align-items: flex-start; min-width: 0; }
+.where-name .where-link { min-width: 0; }
+.where-star {
+    flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin: -6px -3px -6px -8px; padding: 0;
+    border: 0; border-radius: 9px; background: none; font-size: 16px; line-height: 1; color: var(--text-muted); cursor: pointer;
+}
+.where-star:hover, .where-star:focus-visible { color: var(--paid); background: color-mix(in srgb, var(--paid) 13%, transparent); }
+.where-star.on { color: var(--paid); }
+.program-where .where-link { color: var(--text); font-weight: 500; }
+.program-where a.where-link:hover { color: var(--tap); text-decoration: underline; }
+.program-where .where-link.plain { cursor: default; }
+.program-go { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 5px; font-size: 12.5px; }
+.go-btn {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 2px 11px 2px 9px;
+    border: 1px solid color-mix(in srgb, var(--acc-programs) 38%, var(--border)); border-radius: 14px;
+    background: color-mix(in srgb, var(--acc-programs) 9%, var(--bg-white)); color: var(--tap);
+    font-size: 12.5px; font-weight: 600; text-decoration: none; white-space: nowrap;
+}
+.go-btn:hover, .go-btn:focus-visible { border-color: var(--acc-programs); background: color-mix(in srgb, var(--acc-programs) 17%, var(--bg-white)); }
+.go-btn .pin { flex: none; width: 13px; height: 13px; fill: currentColor; }
+/* with a mouse there is no phone in the hand: show the number itself */
+.go-btn .call-num { display: none; }
+@media (hover: hover) and (pointer: fine) { .go-btn .call-word { display: none; } .go-btn .call-num { display: inline; } }
+.program-go .dist { color: var(--text-muted); }
+.program-go .where-note { background: none; border: none; padding: 0 2px; font-size: 14px; line-height: 1; cursor: pointer; }
+
+/* The Map view on a phone: the day line steps aside (the day is in Filters, and a chosen day has its pill), and so does
+   the page header (.map-tight: once the blue jay's one tip about the address box is out of the way). They took a third
+   of the screen from the map. The header is moved off the top, not taken out, so the bird keeps its perch. */
+@media (max-width: 640px) {
+    body.map-tight .top-bar { position: absolute; left: 0; right: 0; top: 0; transform: translateY(-110%); visibility: hidden; }
+    body.map-tight .app { padding-top: env(safe-area-inset-top, 0px); }
+    body.map-mode .panel-programs.map-on > .day-bar { display: none; }
+}
+/* Pins from far away: small dots, so a city's rinks read as a spread and not one blob. Full size from zoom 13. */
+.map-canvas[data-zoom="far"] .rink-pin { width: 10px; height: 10px; border-width: 1.5px; box-shadow: 0 0 3px rgba(0, 0, 0, .45); }
+.map-canvas[data-zoom="far"] .rink-pin.off { width: 8px; height: 8px; border-width: 2px; }
+.map-canvas[data-zoom="far"] .rink-pin.mine { box-shadow: 0 0 0 2px #e0a800, 0 0 3px rgba(0, 0, 0, .45); }
+.map-canvas[data-zoom="far"] .rink-pin.warn::after, .map-canvas[data-zoom="far"] .rink-pin.shut::after { top: -4px; right: -4px; width: 7px; height: 7px; border-width: 1px; }
+.map-canvas[data-zoom="mid"] .rink-pin { width: 14px; height: 14px; border-width: 2px; }
+.map-canvas[data-zoom="mid"] .rink-pin.off { width: 11px; height: 11px; border-width: 2.5px; }
+body.dark-mode .map-canvas[data-zoom="far"] .rink-pin.mine { box-shadow: 0 0 0 2px #ecc25f, 0 0 3px rgba(0, 0, 0, .6); }

@@ -186,6 +186,7 @@ window.SkateUI = (() => {
             });
             p.classList.remove('hidden');
             const r = anchor.getBoundingClientRect();
+            Popover.anchor = anchor; Popover.anchorAt = { x: r.left, y: r.top };      // v3.28: where what it hangs from stood (see the scroll rule below)
             const pw = Math.min(opts.width || 240, window.innerWidth - 16);
             p.style.width = opts.width ? pw + 'px' : '';
             p.style.maxWidth = opts.width ? pw + 'px' : '';   // the sheet's 240px cap is for menus
@@ -201,7 +202,18 @@ window.SkateUI = (() => {
     }, true);
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && Popover.isOpen()) Popover.close(); });
     // scrolling the page closes the menu; scrolling inside a long menu must not (v3.9)
-    window.addEventListener('scroll', (e) => { if (e.target instanceof Element && e.target.closest('#popover')) return; Popover.close(); }, true);
+    // v3.28: …and only a scroll that moves what the menu hangs from. A scroll is announced a frame or more after it
+    // happens, so a pill brought into view from the edge of its sliding row and then tapped had its menu closed by
+    // the notice of the scroll that came before the tap. That notice finds the pill where the menu was hung: it stays.
+    window.addEventListener('scroll', (e) => {
+        if (!Popover.isOpen() || (e.target instanceof Element && e.target.closest('#popover'))) return;
+        const a = Popover.anchor, at = Popover.anchorAt;
+        if (a && at && a.isConnected) {
+            const r = a.getBoundingClientRect();
+            if (Math.abs(r.left - at.x) < 8 && Math.abs(r.top - at.y) < 8) return;
+        }
+        Popover.close();
+    }, true);
     window.addEventListener('resize', Popover.close);
 
     /* ---------- modals ---------- */

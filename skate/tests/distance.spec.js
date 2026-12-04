@@ -14,10 +14,11 @@ function placeSessions(app) {
     }
 }
 const names = (page) => page.locator('.program-item .where-link').allTextContents();
+// v3.28: the four calendars are tabs under the switch, in view while a calendar is on (they sat behind a ▾)
+const CAL_ID = { 'Week grid': 'week', 'Day, by time of day': 'time', 'Day, by rink': 'rink', 'Day, by distance': 'distance' };
 const pickCalendar = async (page, label) => {
-    await page.click('#btn-cal-type');
-    await expect(page.locator('#popover .popover-title')).toHaveText('Which calendar');
-    await page.locator('#popover .popover-item', { hasText: label }).click();
+    if (await page.locator('#cal-tabs').isHidden()) await page.click('#btn-cal');
+    await page.click(`#cal-tabs [data-cal-type="${CAL_ID[label]}"]`);
 };
 
 test.describe('within N km', () => {
@@ -78,7 +79,7 @@ test.describe('within N km', () => {
         await pickCalendar(page, 'Day, by distance');
         await expect(page.locator('#view-seg')).toHaveAttribute('data-cal', 'distance');
         await expect(page.locator('#btn-cal')).toHaveClass(/active/);
-        await expect(page.locator('.c2-by button.active')).toHaveText('By distance');
+        await expect(page.locator('#cal-tabs .cal-tab.active')).toHaveText('By distance');
         const day = page.locator('.c2-day.by-distance');
         // nothing sits between 5 and 10 km today, so that band is simply absent
         await expect(day.locator('.c2-band .c2-part-head')).toHaveText([/^Within 2 km\s+1 session$/, /^2 to 5 km\s+1 session$/, /^10 to 20 km\s+3 sessions$/]);
@@ -99,8 +100,8 @@ test.describe('within N km', () => {
         await expect(day.locator('.c2-band')).toHaveCount(3);
         await expect(page.locator('#active-filters .pill.radius')).toHaveCount(0);
 
-        // the planner's own switch reaches the other two views
-        await page.locator('.c2-by button', { hasText: 'By rink' }).click();
+        // the tabs reach the other views
+        await page.locator('#cal-tabs .cal-tab', { hasText: 'By rink' }).click();
         await expect(page.locator('.c2-day.by-rink')).toBeVisible();
         await expect(page.locator('#view-seg')).toHaveAttribute('data-cal', 'rink');
         await expect(page.locator('.c2-radius')).toHaveCount(0);
@@ -139,68 +140,71 @@ test.describe('without a spot', () => {
     });
 });
 
-test.describe('the calendar picker', () => {
-    test('the ▾ beside Calendar picks one of four calendars; Calendar reopens the last one', async ({ page, app }) => {
+test.describe('the calendar tabs', () => {
+    test('with a calendar on, four tabs under the switch pick the calendar; Calendar reopens the last one', async ({ page, app }) => {
         await app.open();
         await expect(page.locator('#view-seg')).toHaveAttribute('data-cal', 'week');
-        await page.click('#btn-cal-type');
-        await expect(page.locator('#popover .popover-item')).toHaveText([/Week grid/, /Day, by time of day/, /Day, by rink/, /Day, by distance/]);
-        await expect(page.locator('#popover .popover-item', { hasText: '✓' })).toHaveCount(0);   // the list is showing: no calendar is on
-        await page.locator('#popover .popover-item', { hasText: 'Day, by time of day' }).click();
+        await expect(page.locator('#view-seg button')).toHaveText(['List', 'Calendar', 'Map']);
+        await expect(page.locator('#cal-tabs')).toBeHidden();                    // the list is showing: no calendar to choose
+        await page.click('#btn-cal');
+        await expect(page.locator('#cal-tabs .cal-tab')).toHaveText(['Week', 'By time', 'By rink', 'By distance']);
+        await expect(page.locator('#cal-tabs .cal-tab.active')).toHaveText('Week');
+        await page.click('#cal-tabs [data-cal-type="time"]');
         await expect(page.locator('#view-seg')).toHaveAttribute('data-cal', 'time');
         await expect(page.locator('#btn-cal')).toHaveClass(/active/);
         await expect(page.locator('.c2-day.by-time')).toBeVisible();
         expect(await page.evaluate(() => [SkateSettings.get('cal2'), SkateSettings.get('cal2By'), SkateSettings.get('calMode')])).toEqual([true, 'time', true]);
+        await expect(page.locator('#cal-tabs .cal-tab[aria-pressed="true"]')).toHaveText('By time');
 
-        await page.click('#btn-cal-type');
-        await expect(page.locator('#popover .popover-item', { hasText: '✓' })).toHaveText(/Day, by time of day/);
-        await page.locator('#popover .popover-item', { hasText: 'Day, by rink' }).click();
+        await page.click('#cal-tabs [data-cal-type="rink"]');
         await expect(page.locator('.c2-day.by-rink')).toBeVisible();
 
         await page.click('#btn-list');
         await expect(page.locator('.program-item').first()).toBeVisible();
+        await expect(page.locator('#cal-tabs')).toBeHidden();
         await page.click('#btn-cal');                                           // back to the calendar last used
         await expect(page.locator('.c2-day.by-rink')).toBeVisible();
+        await expect(page.locator('#cal-tabs .cal-tab.active')).toHaveText('By rink');
 
         await pickCalendar(page, 'Week grid');
         await expect(page.locator('#view-seg')).toHaveAttribute('data-cal', 'week');
         await expect(page.locator('#calendar-view .cal-grid')).toBeVisible();
-        await expect(page.locator('.c2-by')).toHaveCount(0);
         expect(await page.evaluate(() => SkateSettings.get('cal2'))).toBe(false);
+        // one place to choose: the ▾ and the day planner's own switch are gone
+        await expect(page.locator('#btn-cal-type, .c2-by')).toHaveCount(0);
+        // the map has no calendar to choose either
+        await page.click('#btn-rinks');
+        await expect(page.locator('#map-view')).toBeVisible();
+        await expect(page.locator('#cal-tabs')).toBeHidden();
         await app.noErrors();
     });
 
-    test('each calendar has its own colour, on the button and in the menu', async ({ page, app }) => {
+    test('each calendar has its own colour, on the button and on its tab; the words fit on the narrowest phones', async ({ page, app }) => {
         await app.open();
         await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; }' });   // read settled colours, not a fade in progress
-        const seen = new Set();
+        const onButton = new Set(), onTab = new Set();
         for (const [label, id] of [['Week grid', 'week'], ['Day, by time of day', 'time'], ['Day, by rink', 'rink'], ['Day, by distance', 'distance']]) {
             await pickCalendar(page, label);
             await expect(page.locator('#view-seg')).toHaveAttribute('data-cal', id);
-            seen.add(await page.evaluate(() => getComputedStyle(document.getElementById('btn-cal')).backgroundColor));
+            onButton.add(await page.evaluate(() => getComputedStyle(document.getElementById('btn-cal')).backgroundColor));
+            onTab.add(await page.evaluate(() => getComputedStyle(document.querySelector('#cal-tabs .cal-tab.active')).backgroundColor));
         }
-        expect(seen.size).toBe(4);
-        await page.click('#btn-cal-type');
-        const dots = await page.evaluate(() => [...document.querySelectorAll('#popover .popover-item.cal-t')].map(b => getComputedStyle(b, '::before').backgroundColor));
-        expect(new Set(dots).size).toBe(4);
-        await page.keyboard.press('Escape');
-        // the ▾ is a real target and the three buttons fit their box
-        const fit = await page.evaluate(() => {
-            const seg = document.getElementById('view-seg').getBoundingClientRect();
-            const b = [...document.querySelectorAll('#view-seg button')].map(x => x.getBoundingClientRect());
-            return { inside: b.every(r => r.left >= seg.left - 0.5 && r.right <= seg.right + 0.5), caret: Math.round(b[2].width), noOverlap: b[0].right <= b[1].left + 0.5 && b[1].right <= b[2].left + 0.5 };
+        expect(onButton.size).toBe(4);
+        expect(onTab.size).toBe(4);
+        // the three buttons of the switch and the four tabs fit their rows, on a desktop and on the narrowest phones
+        const fit = () => page.evaluate(() => {
+            const inRow = (row, sel) => {
+                const box = document.querySelector(row).getBoundingClientRect();
+                const b = [...document.querySelectorAll(`${row} ${sel}`)];
+                const r = b.map(x => x.getBoundingClientRect());
+                return r.every(x => x.left >= box.left - 0.5 && x.right <= box.right + 0.5) && r.every((x, i) => !i || r[i - 1].right <= x.left + 0.5) && b.every(x => x.scrollWidth <= x.clientWidth + 1);
+            };
+            return { seg: inRow('#view-seg', 'button'), tabs: inRow('#cal-tabs', '.cal-tab'), spill: document.documentElement.scrollWidth > window.innerWidth };
         });
-        expect(fit.inside).toBe(true);
-        expect(fit.noOverlap).toBe(true);
-        expect(fit.caret).toBeGreaterThanOrEqual(30);
-        // on the narrowest phones the word Calendar is still whole, and nothing spills
+        expect(await fit()).toEqual({ seg: true, tabs: true, spill: false });
         for (const width of [360, 320]) {
             await page.setViewportSize({ width, height: 640 });
-            const narrow = await page.evaluate(() => {
-                const cal = document.getElementById('btn-cal'), seg = document.getElementById('view-seg').getBoundingClientRect();
-                return { clipped: cal.scrollWidth > cal.clientWidth + 1, inside: seg.right <= window.innerWidth + 0.5, caret: Math.round(document.getElementById('btn-cal-type').getBoundingClientRect().width), spill: document.documentElement.scrollWidth > window.innerWidth };
-            });
-            expect(narrow, `${width}px`).toEqual({ clipped: false, inside: true, caret: 28, spill: false });
+            expect(await fit(), `${width}px`).toEqual({ seg: true, tabs: true, spill: false });
         }
         await app.noErrors();
     });

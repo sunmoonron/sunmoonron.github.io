@@ -79,6 +79,11 @@ window.SkateMap = (() => {
             attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         }).addTo(map);
         pinLayer = L.layerGroup().addTo(map);
+        // v3.28: zoomed out, a city's pins piled into one blob. The canvas says how far out it is and the pins shrink
+        // to small dots (style-v3.css: [data-zoom="far"], "mid"); from zoom 13 they are full size.
+        const zoomed = () => { const z = map.getZoom(); map.getContainer().dataset.zoom = z < 11 ? 'far' : z < 13 ? 'mid' : 'near'; };
+        map.on('zoomend', zoomed);
+        zoomed();
     }
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -94,15 +99,19 @@ window.SkateMap = (() => {
         return { top: n(i && i.top), right: n(i && i.right), bottom, left: n(i && i.left) };
     }
     /** Frame these bounds inside what is left visible. */
-    function frame(bounds, { animate = true, maxZoom = 14, pad = 28 } = {}) {
-        const i = insets();
+    function frame(bounds, { animate = true, maxZoom = 14, pad = null } = {}) {
+        const i = insets(), size = map.getSize();
+        if (!size.x || !size.y) return;       // put away (no room to frame anything in): open() frames it when it shows
+        // v3.28: on a phone's narrow map a 28px margin all round cost a whole zoom level (Toronto opened one step too far out)
+        if (pad == null) pad = size.x < 480 ? 10 : 28;
         const o = { paddingTopLeft: [pad + i.left, pad + i.top], paddingBottomRight: [pad + i.right, pad + i.bottom], maxZoom };
         if (animate) map.flyToBounds(bounds, { ...o, duration: 0.5 });
         else map.fitBounds(bounds, { ...o, animate: false });
     }
     /** Put a point in the middle of what is left visible (dy: pixels below that middle, for a popup above the pin). */
     function centreOn(latlng, zoom, { animate = true, dy = 0, duration = 0.8 } = {}) {
-        const i = insets();
+        const i = insets(), size = map.getSize();
+        if (!size.x || !size.y) return;       // put away: see frame()
         const shift = L.point((i.right - i.left) / 2, (i.bottom - i.top) / 2 - dy);
         const c = map.unproject(map.project(latlng, zoom).add(shift), zoom);
         if (animate) map.flyTo(c, zoom, { duration });
@@ -144,6 +153,10 @@ window.SkateMap = (() => {
      */
     function renderPins(fresh = false) {
         if (!map) return 0;
+        // v3.28: Leaflet remembers the canvas's size, and re-reads it on every window resize, also while the map is
+        // put away behind the list (a phone's address bar sliding off is a resize): it then remembered 0 by 0, and a
+        // spot or a distance changed meanwhile made the next look fly with that (NaN, an error, a blank map).
+        map.invalidateSize();
         const all = window.SkateGeo?.rinks || [];
         if (fresh || markersFor !== all) {
             pinLayer.clearLayers();

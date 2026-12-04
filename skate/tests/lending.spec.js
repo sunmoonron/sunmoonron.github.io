@@ -66,12 +66,15 @@ test.describe('free skates', () => {
         await expect(row(page, 'Larry Grossman').locator('.facts-badge.lend')).toHaveText('⛸ Free skates');
         // under today's heading: where the van is (escaped as text, not markup)
         const today = page.locator('.day-head.today .day-lend');
-        await expect(today).toContainText('Free skates: Beta Park <b>outdoor</b> rink 12–6 PM');
+        await expect(today).toContainText('Free skates 12–6 PM · Beta Park <b>outdoor</b> rink');      // v3.28: the time first, then the place
         expect(await page.locator('.day-head b').count()).toBe(0);
         // tomorrow: the stop at a place the app does not list still shows under the day, with the weekly option
         const tomorrow = page.locator('.day-head', { hasText: 'Tomorrow' }).locator('.day-lend');
-        await expect(tomorrow).toContainText('A park this app does not list 10 AM–4 PM');
-        await expect(tomorrow).toContainText('Harbour Rink');
+        // v3.28: two places lend that day and the chip stays one line: the first, then "+1 more" (the rest is in its tooltip and on the page it opens)
+        await expect(tomorrow.locator('.dj-main')).toHaveText('⛸ Free skates 10 AM–4 PM · A park this app does not list');
+        await expect(tomorrow.locator('.dj-more')).toHaveText('+1 more');
+        await expect(tomorrow).toHaveAttribute('title', /A park this app does not list 10 AM–4 PM, Harbour Rink/);
+        expect(await tomorrow.evaluate(e => e.getBoundingClientRect().height)).toBeLessThan(44);
         // the chip opens the Free skates page and leaves the session card alone
         await beta.locator('.facts-badge.lend').click();
         const body = page.locator('#lending-body');
