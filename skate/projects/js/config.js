@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.29',
+    version: '3.30',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -46,6 +46,11 @@ window.SkateConfig = {
         key: 'c8bf4b0e42568811edf18e40188746bf0c9fe2f5f2805736fe50ac8a893933e8'
     },
     changelog: [
+        {
+            v: '3.30', date: '2026-12-04', items: [
+                'For a week, visitors who knew the old cards are told once that a rink\'s name now opens its official page (the "toronto.ca" chip moved there) and that Directions has its own button. The blue jay says it on the first rink in view, and a first tap on a name offers both the page and Directions.'
+            ]
+        },
         {
             v: '3.29', date: '2026-12-04', items: [
                 'On a session card, how far the rink is now sits inside the Directions button ("Directions · 2.3 km"), and Directions and Call share one line across the card. On a phone the distance, or Call, used to fall onto a line of its own.',
@@ -791,6 +796,9 @@ window.SkateConfig = {
 
     // v3.12: "Within N km" (a radius around your spot) and the bands of the by-distance calendar
     radiusOptions: [2, 5, 10, 20],
+    // v3.30, temporary: returning visitors are told once that a rink's name is now its official page (app.js: nameMovedTip).
+    // After this day (Toronto time) nothing shows, and the code and this line can go.
+    nameMoved: { until: '2026-12-11' },
     // v3.12: the four calendars. Each has its own colour (style-v3.css). v3.28: they are tabs under the switch (`short`).
     calTypes: [
         { id: 'week',     label: 'Week grid',           short: 'Week' },

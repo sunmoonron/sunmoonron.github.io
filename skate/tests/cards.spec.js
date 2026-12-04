@@ -302,3 +302,109 @@ test.describe('room for the list and the map on a phone', () => {
         });
     });
 });
+
+// v3.30, for one week: until v3.28 a rink's name opened Google Maps and a small "toronto.ca" chip opened its page.
+// A returning visitor is told once that the name is the page now. Nothing is added to the screen for it.
+test.describe('the rink name changed its job: a returning visitor is told once', () => {
+    const LINE = 'New: a rink\'s name now opens its official page. Directions has its own button.';
+    const told = (page) => page.evaluate(() => !!SkateSettings.get('nameMovedTold'));
+    /** Record what a tap on a rink name did ('held' = the app kept it, 'went' = a plain link), and never really leave the page. */
+    const watchTaps = (page) => page.evaluate(() => {
+        window.__taps = []; window.__opened = [];
+        window.open = (u) => { window.__opened.push(String(u)); return null; };
+        document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a.where-link'); if (a) { window.__taps.push(e.defaultPrevented ? 'held' : 'went'); e.preventDefault(); } });
+    });
+
+    test.describe('on the list', () => {
+        test.use({ settings: { nameMovedTold: false } });
+
+        test('the blue jay flies to the first rink name and says it; once it has been read it is not said again', async ({ page, app }) => {
+            await app.open();
+            const say = page.locator('.jay-say');
+            await expect(say).toHaveText(LINE, { timeout: 9000 });
+            const name = page.locator('#program-list a.where-link.jay-points');
+            await expect(name).toHaveCount(1);
+            expect(await name.evaluate(a => getComputedStyle(a).textDecorationLine)).toBe('underline');     // the name it stands on reads as the link it is
+            // the list is drawn again under it (late data, the minute turning over): the name under the bird is marked again
+            await page.evaluate(() => SkateSettings.set('timeFormat', '24h'));
+            await expect(page.locator('#program-list a.where-link.jay-points')).toHaveCount(1);
+            await expect(say).toBeVisible();
+            const sb = await say.boundingBox();
+            expect(sb.x).toBeGreaterThanOrEqual(0);
+            expect(sb.x + sb.width).toBeLessThanOrEqual(page.viewportSize().width);
+            await expect.poll(() => told(page), { timeout: 6000 }).toBe(true);                                // up for two and a half seconds: it counts as told
+            await page.keyboard.press('Escape');
+            await expect(say).toBeHidden();
+            await page.reload();
+            await page.waitForSelector('.program-item');
+            await page.waitForTimeout(3200);
+            await expect(say).toBeHidden();
+            await expect(page.locator('.jay-points')).toHaveCount(0);
+            await app.noErrors();
+        });
+
+        test('cut short before it could be read, it is kept for the next visit', async ({ page, app }) => {
+            await app.open();
+            await expect(page.locator('.jay-say')).toHaveText(LINE, { timeout: 9000 });
+            await page.keyboard.press('Escape');                                                              // at once
+            await page.waitForTimeout(3000);
+            expect(await told(page)).toBe(false);
+            await app.noErrors();
+        });
+
+        test('after its last day nothing is said and a name is a plain link', async ({ page, app }) => {
+            await app.open();
+            await page.evaluate(() => { SkateConfig.nameMoved.until = '2026-10-01'; });                       // the test world's today is Oct 24
+            await watchTaps(page);
+            await page.waitForTimeout(3200);
+            await expect(page.locator('.jay-say')).toBeHidden();
+            await card(page, 'Beta Park Rink').locator('a.where-link').click();
+            expect(await page.evaluate(() => window.__taps)).toEqual(['went']);
+            await expect(page.locator('#popover')).toBeHidden();
+            await app.noErrors();
+        });
+    });
+
+    test.describe('a tap on a name before having been told', () => {
+        test.use({ settings: { nameMovedTold: false, calMode: true } });      // the visit starts on a calendar: no rink name in view, nothing said yet
+
+        test('says it right there, with both ways on; from then on the name is a plain link', async ({ page, app }) => {
+            await page.goto('/skate/');                                       // (app.open() waits for the list, and this visit opens on a calendar)
+            await page.waitForFunction(() => /\d+ sessions?/.test(document.getElementById('status-data')?.textContent || ''), null, { timeout: 20000 });
+            await expect(page.locator('#calendar-wrap')).toBeVisible();
+            await page.evaluate(() => { SkateBird.point = () => false; });    // the bird is kept out of it: this is about the tap
+            await watchTaps(page);
+            await page.click('#btn-list');
+            const name = card(page, 'Beta Park Rink').locator('a.where-link');
+            await name.click();
+            await expect(page.locator('#popover .popover-title')).toHaveText('New');
+            await expect(page.locator('#popover .popover-note')).toHaveText('A rink\'s name now opens its official page. Directions has its own button.');
+            await expect(page.locator('#popover .popover-item')).toHaveText([/^Open its page on toronto\.ca ↗$/, /^Directions in Google Maps ↗$/]);
+            expect(await page.evaluate(() => window.__taps)).toEqual(['held']);                              // no page they did not expect
+            expect(await told(page)).toBe(true);
+            await page.locator('#popover .popover-item', { hasText: 'Directions' }).click();
+            await expect(page.locator('#popover')).toBeHidden();
+            await name.click();                                                                               // told now: the link is a link
+            await expect(page.locator('#popover')).toBeHidden();
+            const seen = await page.evaluate(() => ({ taps: window.__taps, opened: window.__opened }));
+            expect(seen.taps).toEqual(['held', 'went']);
+            expect(seen.opened).toHaveLength(1);
+            expect(seen.opened[0]).toMatch(/google\.[a-z.]+\/maps/);
+            await app.noErrors();
+        });
+    });
+
+    test.describe('a new visitor', () => {
+        test.use({ settings: { setupDone: false, tourDone: true, nameMovedTold: false } });
+        test('never knew the old way: nothing is said, and a name is a plain link from the start', async ({ page, app }) => {
+            await app.open();
+            expect(await told(page)).toBe(true);
+            await watchTaps(page);
+            await page.waitForTimeout(3200);
+            await expect(page.locator('.jay-say')).toBeHidden();
+            await card(page, 'Beta Park Rink').locator('a.where-link').click();
+            expect(await page.evaluate(() => window.__taps)).toEqual(['went']);
+            await app.noErrors();
+        });
+    });
+});

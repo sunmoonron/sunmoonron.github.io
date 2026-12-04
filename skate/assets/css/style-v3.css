@@ -2460,3 +2460,10 @@ body.dark-mode .cal-tab.active { color: #0d141b; }
 .map-canvas[data-zoom="mid"] .rink-pin { width: 14px; height: 14px; border-width: 2px; }
 .map-canvas[data-zoom="mid"] .rink-pin.off { width: 11px; height: 11px; border-width: 2.5px; }
 body.dark-mode .map-canvas[data-zoom="far"] .rink-pin.mine { box-shadow: 0 0 0 2px #ecc25f, 0 0 3px rgba(0, 0, 0, .6); }
+
+/* ===================== v3.30: what the blue jay points at shows it ===================== */
+/* A rink's name it stands on reads as the link it is, and a ☆ it stands on turns gold (the box it points at already had its ring). */
+a.where-link.jay-points { color: var(--tap); text-decoration: underline; }
+.where-star.jay-points { color: var(--paid); }
+/* a line of words at the top of a menu (the one-week note that a rink's name is now its page) */
+.popover-note { margin: 0; padding: 8px 10px 6px; font-size: 13px; line-height: 1.4; color: var(--text); }

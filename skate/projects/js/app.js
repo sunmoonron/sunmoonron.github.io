@@ -727,6 +727,51 @@ window.SkateApp = (() => {
         return rest.length ? `${first} + ${rest.length}` : first;
     }
 
+    /* ---------- v3.30, for one week (CFG.nameMoved.until): the rink's name changed its job ----------
+     * Until v3.28 a rink's name opened Google Maps and a small "toronto.ca" chip opened its page; now the name is the
+     * page and Directions is a button. A returning visitor is told once, two ways and nothing added to the screen:
+     *  - the blue jay flies to the first rink name in view and says it (it counts as told once the line has been up
+     *    2.5 seconds; cut short, it tries again on the next visit);
+     *  - whoever taps a name before having read that gets the same line with both ways on (the page, Directions)
+     *    in place of a page they did not expect.
+     * A new visitor never sees either (init marks them told). After the date none of this runs: it can all be deleted,
+     * with `nameMoved` in config.js, the two calls (the list's click table, Render.programs) and the line in init.
+     */
+    const NAME_MOVED_LINE = 'New: a rink\'s name now opens its official page. Directions has its own button.';
+    const nameMovedDue = () => !SkateSettings.get('nameMovedTold') && !!CFG.nameMoved && SkateTime.todayKey() <= CFG.nameMoved.until;
+    let nameMovedTried = false, nameMovedOn = false;
+    const nameInView = () => [...document.querySelectorAll('#program-list a.where-link')].find(a => { const r = a.getBoundingClientRect(); return r.width > 0 && r.top > 90 && r.bottom < innerHeight - 40; });
+    function nameMovedTip() {
+        // the list was drawn again while the bird stands on a name (data that arrived late, the minute turning over):
+        // the name under it is a new element, and gets the mark of being pointed at again
+        if (nameMovedOn) {
+            if (window.SkateBird && SkateBird.pointing) { const again = nameInView(); if (again) again.classList.add('jay-points'); }
+            else nameMovedOn = false;
+        }
+        if (nameMovedTried || !nameMovedDue() || S.mapMode || S.calMode) return;
+        nameMovedTried = true;                                   // once a visit
+        setTimeout(() => {
+            if (!nameMovedDue() || S.mapMode || S.calMode || !window.SkateBird || typeof SkateBird.point !== 'function') return;
+            const link = nameInView();
+            if (!link) return;
+            nameMovedOn = !!SkateBird.point(link, NAME_MOVED_LINE, { direct: true, ms: 12000, onShown: () => setTimeout(() => { if (SkateBird.pointing) SkateSettings.note('nameMovedTold', true); }, 2500) });   // (noted, not set: a set redraws the list under the bird)
+        }, 1400);
+    }
+    /** A tap on a rink's name while the visitor has not been told yet: say it, and offer both ways on. Told, or the week over: the link is a link. */
+    function nameMovedTap(a, e) {
+        if (!nameMovedDue() || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        SkateSettings.note('nameMovedTold', true);               // noted, not set: a set redraws the list, and the menu would lose the name it hangs from
+        if (window.SkateBird && SkateBird.pointing) SkateBird.hush();
+        const card = a.closest('.program-item'), dir = card && card.querySelector('.go-btn.dir');
+        const p = card && S.filtered.find(x => P.id(x) === card.dataset.pid);
+        Popover.open(a, [
+            { node: el('p', { class: 'popover-note' }, ['A rink\'s name now opens its official page. Directions has its own button.']) },
+            { label: `Open its page on ${p ? officialSite(p) : 'the official site'} ↗`, onClick: () => window.open(a.href, '_blank', 'noopener') },
+            ...(dir ? [{ label: 'Directions in Google Maps ↗', onClick: () => window.open(dir.href, '_blank', 'noopener') }] : [])
+        ], 'New');
+    }
+
     /** v3.28: on a phone the pills are one row that slides sideways; a fade on the right edge says there are more that way. */
     function pillsEdge() {
         const w = $('active-filters');
@@ -1307,6 +1352,7 @@ window.SkateApp = (() => {
         list.innerHTML = html;
         list.dataset.firstDay = items.length ? P.dateStr(items[0]).slice(0, 10) : '';
         spyDay();
+        nameMovedTip();                 // v3.30, for one week
         Render.showMore(filtered.length - items.length);
     };
 
@@ -4680,6 +4726,7 @@ window.SkateApp = (() => {
         delegate($('program-list'), [
             ['.loc-note', (n, e) => { e.stopPropagation(); SkateUI.toast(n.dataset.note, 'info', 6000); }],
             ['.day-out', (b) => Actions.jumpOutdoor(b.dataset.outDay)],
+            ['a.where-link', (a, e) => nameMovedTap(a, e)],                // v3.30, for one week: see nameMovedTip
             ['[data-rink-star]', (b, e) => {
                 e.stopPropagation();
                 const key = b.dataset.rinkStar, was = (SkateSettings.get('myRinks') || []).includes(key);
@@ -5154,6 +5201,7 @@ window.SkateApp = (() => {
         // hearts must work even on a schedule-only (no chat/guides) visit.
         SkateFavorites.load();
         const freshInstall = Actions.firstRun();
+        if (freshInstall) SkateSettings.set('nameMovedTold', true);   // v3.30: a new visitor never knew the old way: nothing to tell (see nameMovedTip)
         Actions.applyVisibility();   // also kicks off bootCommunity() if a section is visible
         initPullToRefresh();
 

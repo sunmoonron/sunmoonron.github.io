@@ -46,9 +46,9 @@ const SkateSettings = (() => {
         return settings;
     }
 
-    function save() {
+    function save(quiet) {
         try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {}
-        cbs.forEach(cb => { try { cb(settings); } catch {} });
+        if (!quiet) cbs.forEach(cb => { try { cb(settings); } catch {} });
     }
 
     function get(k) { return k ? settings[k] : { ...settings }; }
@@ -56,6 +56,14 @@ const SkateSettings = (() => {
     function set(k, v) {
         if (JSON.stringify(settings[k]) === JSON.stringify(v)) return;
         settings[k] = v; save();
+    }
+    /**
+     * v3.30: keep a flag that nothing on screen depends on ("this tip has been given"). Saved like any setting, but
+     * not announced: an announced write redraws the schedule, under whatever menu or tip is open at that moment.
+     */
+    function note(k, v) {
+        if (JSON.stringify(settings[k]) === JSON.stringify(v)) return;
+        settings[k] = v; save(true);
     }
     function onChange(cb) { cbs.push(cb); }
 
@@ -89,7 +97,7 @@ const SkateSettings = (() => {
     }
 
     load();
-    return { load, get, set, onChange, formatClock, formatTime, formatWhen };
+    return { load, get, set, note, onChange, formatClock, formatTime, formatWhen };
 })();
 
 // Expose on window like the other modules — `const` alone doesn't attach to
