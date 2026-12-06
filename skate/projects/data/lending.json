@@ -1,6 +1,6 @@
 {
- "generatedAt": "2026-12-04T18:48:59.858Z",
- "checkedAt": "2026-12-04T18:48:59.858Z",
+ "generatedAt": "2026-12-06T21:38:04.841Z",
+ "checkedAt": "2026-12-06T21:38:04.841Z",
  "van": {
   "name": "Skate Lending Library",
   "by": "City of Toronto, with Desjardins",
@@ -12,28 +12,6 @@
   "modified": null,
   "asOf": "2026-11-27",
   "stops": [
-   {
-    "date": "2026-12-04",
-    "from": "16:00",
-    "to": "20:00",
-    "id": null,
-    "place": "Dieppe Outdoor Rink",
-    "address": "455 Cosburn Ave",
-    "lat": 43.692003116,
-    "lng": -79.336028262,
-    "rink": "327"
-   },
-   {
-    "date": "2026-12-05",
-    "from": "12:00",
-    "to": "18:00",
-    "id": null,
-    "place": "College Park",
-    "address": "420 Yonge St",
-    "lat": 43.659913518,
-    "lng": -79.383825156,
-    "rink": "223"
-   },
    {
     "date": "2026-12-06",
     "from": "14:30",
@@ -265,20 +243,6 @@
    "start": "2027-01-07",
    "end": "2027-02-25",
    "url": "https://thebentway.ca/event/billy-bishop-free-rental-thursdays-2/",
-   "checked": "2026-11-12"
-  },
-  {
-   "id": "college-park-opening",
-   "place": "College Park ice trail",
-   "address": "420 Yonge St, Toronto",
-   "what": "Free skate lending at the opening event, while supplies last",
-   "rink": "223",
-   "date": "2026-12-05",
-   "from": "14:00",
-   "to": "18:00",
-   "start": "2026-12-05",
-   "end": "2026-12-05",
-   "url": "https://downtownyonge.com/basit2025/",
    "checked": "2026-11-12"
   },
   {
