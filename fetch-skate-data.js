@@ -242,8 +242,8 @@ const EXTERNAL_SOURCES = {
             'Ed Sackfield Arena and Fitness Centre': { address: '311 Valleymede Dr', district: 'Richmond Hill', postalCode: 'L4B 2E1', lat: 43.8571076, lng: -79.3989503 }
         },
         defaultDistrict: 'Richmond Hill',
-        registrationUrl: () => 'https://www.richmondhill.ca/en/things-to-do/Skating.aspx',
-        infoUrl: 'https://www.richmondhill.ca/en/things-to-do/Skating.aspx'
+        registrationUrl: () => 'https://www.richmondhill.ca/parks-recreation-culture/recreation-and-sports/skating/',
+        infoUrl: 'https://www.richmondhill.ca/parks-recreation-culture/recreation-and-sports/skating/'
     },
     'brampton': {
         kind: 'perfectmind',
@@ -1450,32 +1450,272 @@ function phonesByLocation(records) {
     });
     return out;
 }
-/** Put `phone` on the City rinks that have one (a rink folded from two City ids takes either id's number). Pure. */
-function applyPhones(rinks, phones) {
+/**
+ * Put `phone` on the rinks that have one. A City rink takes the City's number (a rink folded from two City ids takes
+ * either id's); any rink the City gives no number for takes its venue's own (`venues`, rink id → number). Pure.
+ */
+function applyPhones(rinks, phones, venues = {}) {
     let n = 0;
     (rinks || []).forEach(r => {
         delete r.phone;
-        if (r.source !== 'city') return;
-        const phone = [r.locationid, ...(r.alsoIds || [])].map(id => phones[String(id)]).find(Boolean);
+        const phone = (r.source === 'city' ? [r.locationid, ...(r.alsoIds || [])].map(id => phones[String(id)]).find(Boolean) : '')
+            || venues[String(r.locationid)];
         if (phone) { r.phone = phone; n++; }
     });
     return n;
 }
-/** Read the numbers for this run's rinks. The list must not fail for want of them: a failed read keeps the last list's numbers. */
-async function addPhones(rinks) {
-    let phones;
+
+/* ---------- v3.36: more numbers, each from the page where it is officially posted ----------
+ * 1. The City's page for a location shows the number in that location's live file (…/locations/<id>/info.json,
+ *    rewritten daily). The open dataset above is refreshed monthly and lists fewer: 47 of our rinks against 59 on
+ *    2026-12-09, three of them with a different number. The live file wins; the dataset fills in behind it.
+ * 2. Rinks the City gives no number for, in Toronto or outside it: VENUE_PHONES. Each number was copied by hand
+ *    from the venue's own official page and is read again from that page once a week. A page that can be read
+ *    and no longer shows the number costs the rink its Call button until someone looks. A page that cannot be
+ *    read (some towns refuse scripts) keeps the number: it rests on the hand check.
+ * A map listing or a search result is never a source. Google's numbers for nine City rinks, sampled 2026-12-09:
+ * none was in a City record, one was 311's TTY line and one 311's line for callers outside Toronto.
+ */
+const PHONE_BOOK_FILE = 'phone-book.json';      // what each source last said, so the reads above are not repeated every run
+const PHONE_CITY_HOURS = 24, PHONE_VENUE_DAYS = 7;
+const CITY_INFO_URL = (id) => `${LIVE_LOCATIONS_URL}${id}/info.json`;
+const BRAMPTON_CC = 'https://www.brampton.ca/EN/residents/Recreation/Community-Centres/pages/';
+const BURLINGTON_FAC = 'https://www.burlington.ca/parks-and-facilities/details/?facilityId=TNT-COB-00000420-';
+const MARKHAM_CC = 'https://www.markham.ca/sports-recreation-fitness/community-centres-libraries/';
+const MISSISSAUGA_LOC = 'https://www.mississauga.ca/recreation-and-sports/locations/';
+const OAKVILLE_FAC = 'https://www.oakville.ca/parks-recreation-culture/facilities-rentals/facility-locations/';
+const VAUGHAN_CC = 'https://www.vaughan.ca/explore-vaughan/community-centres/';
+const WHITBY_SKATING = 'https://www.whitby.ca/explore-and-enjoy/parks-and-recreation/skating-schedules-and-arenas/';
+const PICKERING_ARENAS = 'https://www.pickering.ca/parks-recreation-culture/arenas-and-skating/';
+const OSHAWA_SKATING = 'https://www.oshawa.ca/explore-play/recreation/hockey-and-skating/leisure-skating/';
+const CANLAN_LOC = 'https://www.canlansports.com/locations/ca/on/';
+/**
+ * rink id → [number, the official page it is posted on, words that come just before it there].
+ * The third part is for a page that lists several venues: the number must be the first one after those words.
+ * Every entry was read on its page on 2026-12-09. To add one: open the venue's own page, copy the number, run
+ * `node fetch-skate-data.js --phones-only` and see it come back "shown".
+ */
+const VENUE_PHONES = {
+    // Brampton: one page per centre
+    'ext-brampton-cassie-campbell-community-centre': ['905-840-4041', BRAMPTON_CC + 'cassie-campbell.aspx'],
+    'ext-brampton-century-gardens-recreation-centre': ['905-874-2814', BRAMPTON_CC + 'century-gardens.aspx'],
+    'ext-brampton-earnscliffe-recreation-centre': ['905-792-2224', BRAMPTON_CC + 'earnscliffe.aspx'],
+    'ext-brampton-greenbriar-recreation-centre': ['905-791-2240', BRAMPTON_CC + 'greenbriar.aspx'],
+    'ext-brampton-jim-archdekin-recreation-centre': ['905-840-1023', BRAMPTON_CC + 'jim-archdekin.aspx'],
+    'ext-brampton-susan-fennell-sportsplex-south-fletcher-s': ['905-874-2856', BRAMPTON_CC + 'susan-fennell-sportsplex.aspx'],
+    'ext-brampton-terry-miller-recreation-centre': ['905-791-8211', BRAMPTON_CC + 'terry-miller.aspx'],
+    'ext-brampton-outdoor-gore-meadows-covered-outdoor-rink': ['905-874-3477', BRAMPTON_CC + 'gore-meadows.aspx'],
+    'ext-brampton-outdoor-mount-pleasant-outdoor-rink': ['905-840-4041', BRAMPTON_CC + 'mount-pleasant.aspx'],
+    'ext-brampton-outdoor-sandalwood-park-outdoor-rinks': ['905-846-2370', BRAMPTON_CC + 'sandalwood-park-outdoor-ice-rinks.aspx'],
+    // Burlington: one page per arena in its facilities directory ("Tel:", with a fax line beside it)
+    'ext-burlington-aldershot-arena': ['905-637-3555', BURLINGTON_FAC + '8AD99A1C-BC8B-44A8-A313-5F0F62787550'],
+    'ext-burlington-appleby-ice-centre': ['905-331-7465', BURLINGTON_FAC + 'D9BF89AF-22F1-4C8A-914A-F64FB4F51C3F'],
+    'ext-burlington-central-arena': ['905-634-5571', BURLINGTON_FAC + '66D23CA7-3794-4450-A5CD-1564B6BFCFFB'],
+    'ext-burlington-mainway-ice-centre': ['905-336-1877', BURLINGTON_FAC + 'F7F2773F-B7DC-4BE2-B5BC-F5DD79DD0475'],
+    'ext-burlington-mountainside-community-centre': ['905-332-6060', BURLINGTON_FAC + 'C0FD67B2-54D2-4FB1-8F1C-B93C1A70627D'],
+    'ext-burlington-nelson-arena': ['905-637-2552', BURLINGTON_FAC + 'A042E19A-7EFF-48CA-82AD-7F5A4C29FCD2'],
+    'ext-burlington-skyway-community-centre': ['905-335-7738', BURLINGTON_FAC + '9E082BCD-32C9-4EE1-AFE8-D33AEDA0CB05'],
+    // Markham: one page per centre (Crosby's page gives Angus Glen's line, Clatworthy's gives Thornhill's)
+    'ext-markham-angus-glen-community-centre': ['905-944-3777', MARKHAM_CC + 'angus-glen-community-centre-library'],
+    'ext-markham-centennial-community-centre': ['905-470-3590', MARKHAM_CC + 'centennial-community-centre'],
+    'ext-markham-clatworthy-arena': ['905-944-3800', MARKHAM_CC + 'rj-clatworthy-arena'],
+    'ext-markham-crosby-community-centre': ['905-944-3777', MARKHAM_CC + 'crosby-community-centre'],
+    'ext-markham-markham-village-community-centre': ['905-294-7309', MARKHAM_CC + 'markham-village-community-centre-library'],
+    'ext-markham-milliken-mills-community-centre': ['905-477-6410', MARKHAM_CC + 'milliken-mills-community-centre'],
+    'ext-markham-mount-joy-community-centre': ['905-475-7503', MARKHAM_CC + 'mount-joy-community-centre'],
+    'ext-markham-thornhill-community-centre': ['905-944-3800', MARKHAM_CC + 'thornhill-community-centre-library-fitness-centre'],
+    // Mississauga: one page per location
+    'ext-mississauga-burnhamthorpe-community-centre': ['905-615-4630', MISSISSAUGA_LOC + 'burnhamthorpe-community-centre/'],
+    'ext-mississauga-carmen-corbasson-community-centre': ['905-615-4800', MISSISSAUGA_LOC + 'carmen-corbasson-community-centre/'],
+    'ext-mississauga-clarkson-community-centre': ['905-615-4840', MISSISSAUGA_LOC + 'clarkson-community-centre/'],
+    'ext-mississauga-erin-mills-twin-arena': ['905-615-4760', MISSISSAUGA_LOC + 'erin-mills-twin-arena/'],
+    'ext-mississauga-huron-park-recreation-centre': ['905-615-4820', MISSISSAUGA_LOC + 'huron-park-recreation-centre/'],
+    'ext-mississauga-iceland-arena': ['905-615-4680', MISSISSAUGA_LOC + 'iceland-arena/', 'Iceland Arena 705 Matheson'],
+    'ext-mississauga-meadowvale-4-rinks': ['905-615-4730', MISSISSAUGA_LOC + 'meadowvale-4-rinks/', 'Meadowvale 4 Rinks 2160 Torquay'],
+    'ext-mississauga-mississauga-valley-community-centre': ['905-615-4670', MISSISSAUGA_LOC + 'mississauga-valley-community-centre/'],
+    'ext-mississauga-paul-coffey-arena': ['905-615-4640', MISSISSAUGA_LOC + 'paul-coffey-arena/'],
+    'ext-mississauga-port-credit-memorial-arena': ['905-615-4830', MISSISSAUGA_LOC + 'port-credit-memorial-arena/'],
+    // Oakville: two pages that list every centre and arena
+    'ext-oakville-glen-abbey-community-centre': ['905-815-5950', OAKVILLE_FAC + 'community-centres/', 'Glen Abbey Community Centre'],
+    'ext-oakville-river-oaks-community-centre': ['905-338-4186', OAKVILLE_FAC + 'community-centres/', 'River Oaks Community Centre'],
+    'ext-oakville-sixteen-mile-sports-complex': ['905-815-6177', OAKVILLE_FAC + 'community-centres/', 'Sixteen Mile Sports Complex'],
+    'ext-oakville-trafalgar-park-community-centre': ['905-338-4406', OAKVILLE_FAC + 'community-centres/', 'Trafalgar Park Community Centre'],
+    'ext-oakville-joshua-s-creek-arenas': ['905-815-6111', OAKVILLE_FAC + 'arenas-ice/', "Joshua's Creek Arenas"],
+    'ext-oakville-kinoak-arena': ['905-338-4191', OAKVILLE_FAC + 'arenas-ice/', 'Kinoak Arena'],
+    'ext-oakville-maple-grove-arena': ['905-338-4193', OAKVILLE_FAC + 'arenas-ice/', 'Maple Grove Arena'],
+    // Vaughan: one page per centre (the site answers browsers only, so these rest on the hand check)
+    'ext-vaughan-al-palladini-community-centre': ['905-832-8564', VAUGHAN_CC + 'al-palladini-community-centre'],
+    'ext-vaughan-garnet-a-williams-community-centre': ['905-832-8552', VAUGHAN_CC + 'garnet-williams-community-centre'],
+    'ext-vaughan-maple-community-centre': ['905-832-2377', VAUGHAN_CC + 'maple-community-centre'],
+    'ext-vaughan-rosemount-community-centre': ['905-832-8554', VAUGHAN_CC + 'rosemount-community-centre'],
+    'ext-vaughan-woodbridge-pool-memorial-arena': ['905-832-8576', VAUGHAN_CC + 'woodbridge-pool-memorial-arena'],
+    // Whitby: the Town's skating page names the line to call for each arena (McKinney's own line answers evenings and weekends only)
+    'ext-whitby-iroquois-park-sports-centre': ['905-668-7765', WHITBY_SKATING, 'Iroquois Park Sports Centre'],
+    'ext-whitby-mckinney-centre': ['905-668-7765', WHITBY_SKATING, 'McKinney Centre'],
+    'ext-whitby-fieldgate-sports-complex': ['905-655-2870', 'https://www.whitby.ca/news/posts/fieldgate-sports-complex-now-open/', 'Fieldgate Sports Complex'],
+    // Pickering: one table of both arenas (the complex's arena is entered from Diefenbaker Court)
+    'ext-pickering-don-beer-arena': ['905-831-1035', PICKERING_ARENAS, '940 Dillingham Road'],
+    'ext-pickering-chestnut-hill-developments-recreation-complex': ['905-831-1711', PICKERING_ARENAS, 'Diefenbaker Court'],
+    'ext-oshawa-delpark-homes-centre': ['905-436-5455', OSHAWA_SKATING, 'Delpark Homes Centre'],
+    'ext-oshawa-donevan-recreation-complex': ['905-725-3536', OSHAWA_SKATING, 'Donevan Recreation Complex'],
+    'ext-ajax-ajax-community-centre': ['905-427-8811', 'https://ajax.ca/explore/parks-recreation/sports-recreation/skating/', 'Ajax Community Centre'],
+    'ext-newmarket-magna-centre': ['905-953-5303', 'https://www.newmarket.ca/recreation-parks/recreation-facilities/magna-centre', 'Mulock Drive Newmarket ON'],
+    'ext-newmarket-shinny-magna-centre': ['905-953-5303', 'https://www.newmarket.ca/recreation-parks/recreation-facilities/magna-centre', 'Mulock Drive Newmarket ON'],
+    'ext-newmarket-ray-twinney-recreation-complex': ['905-953-5301', 'https://www.newmarket.ca/recreation-parks/recreation-facilities/ray-twinney-recreation-complex', '100 Eagle Street West'],
+    'ext-king-zancor-centre': ['905-833-4000', 'https://www.king.ca/recreation', 'Zancor Centre'],
+    'ext-king-trisan-centre': ['905-939-1216', 'https://www.king.ca/recreation', 'Trisan Centre'],
+    'ext-richmondhill-ed-sackfield-arena-and-fitness-centre': ['905-771-8333', 'https://www.richmondhill.ca/parks-recreation-culture/facilities-rentals-and-permits/community-centres/ed-sackfield-arena-and-fitness-centre/', '311 Valleymede Drive'],
+    // Rinks run by their own operators: the operator's page for that rink
+    'ext-canlan-scarborough': ['416-412-0404', CANLAN_LOC + 'scarborough/'],
+    'ext-canlan-etobicoke': ['416-247-5742', CANLAN_LOC + 'etobicoke/'],
+    'ext-canlan-oshawa': ['905-725-6951', CANLAN_LOC + 'oshawa/'],
+    'ext-canlan-oakville': ['905-845-6989', CANLAN_LOC + 'entripy-centre/'],
+    'ext-harbourfront': ['416-973-4000', 'https://harbourfrontcentre.com/program/skate/'],
+    'ext-bentway': ['416-304-0222', 'https://thebentway.ca/event/winter-skating/'],
+    'ext-coliseum': ['416-263-3000', 'https://www.explace.on.ca/contact/', 'Phone Number:'],      // Exhibition Place runs the skate; this is its general line
+    'ext-uoft-varsity-arena-u-of-t': ['416-978-6428', 'https://kpe.utoronto.ca/facility/varsity-centre-arena', 'Varsity Centre & Arena 299 Bloor Street West'],
+    // City rinks whose operator, not the City, answers the phone
+    '475': ['416-251-5219', 'https://www.lakeshorearena.ca/contact/', '400 Kipling Ave']
+};
+
+/**
+ * Every phone number in a page's text, in order: [{ phone: '905-840-4041', at }]. A fax line is not one, and
+ * neither is a number that needs an extension (a Call button could not dial it). Pure.
+ */
+function phonesInText(text) {
+    const t = String(text || ''), out = [];
+    const re = /(?<!\d)(?:\+?1[\s.\-]?)?\(?(\d{3})\)?[\s.\-‐-–]{0,2}(\d{3})[\s.\-‐-–](\d{4})(?!\d)/g;
+    let m;
+    while ((m = re.exec(t))) {
+        if (/fax\W{0,3}$/i.test(t.slice(Math.max(0, m.index - 8), m.index))) continue;
+        if (/^\s*[,;]?\s*(?:ext\b|extension\b|x\s?\d)/i.test(t.slice(re.lastIndex, re.lastIndex + 16))) continue;
+        out.push({ phone: `${m[1]}-${m[2]}-${m[3]}`, at: m.index });
+    }
+    return out;
+}
+/**
+ * Does the page give `phone` as this venue's number? → true, false, or null when the page cannot say.
+ * On a venue's own page: the number anywhere in the text. On a page that lists several venues, `near` is the words
+ * that come just before it (the venue's name or its street): the number must be the first one after them, within
+ * 240 characters. null: the words are not on the page, or it has no phone number at all. That is not the page we
+ * read by hand (a "checking your browser" page, a moved page), so it says nothing about the number. Pure.
+ */
+function phoneOnPage(text, phone, near) {
+    const tidy = (s) => String(s || '').replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
+    const t = tidy(text), found = phonesInText(t);
+    if (!near) return found.some(f => f.phone === phone) ? true : found.length ? false : null;
+    const low = t.toLowerCase(), needle = tidy(near).toLowerCase();
+    let there = false;
+    for (let i = low.indexOf(needle); i !== -1; i = low.indexOf(needle, i + 1)) {
+        there = true;
+        const end = i + needle.length, next = found.find(f => f.at >= end);
+        if (next && next.phone === phone && next.at - end <= 240) return true;
+    }
+    return there ? false : null;
+}
+/**
+ * The City's live number for each location id, read at most once a day (sooner when a new id appears).
+ * → { phones: { '<id>': '416-…' }, ids, at, fresh }. An id whose file is missing or unreadable keeps its last
+ * number; when most files cannot be read (toronto.ca is down) the whole last reading stands and the next run tries again.
+ */
+async function cityLivePhones(ids, was, { now = Date.now(), force = false, get = httpGetText } = {}) {
+    const last = was && was.phones ? was : { phones: {}, ids: [], at: null };
+    const asked = new Set(last.ids || []);
+    if (!force && last.at && now - Date.parse(last.at) < PHONE_CITY_HOURS * 3600e3 && ids.every(id => asked.has(id))) return { ...last, fresh: false };
+    const phones = {};
+    let read = 0;
+    for (let i = 0; i < ids.length; i += 6) {
+        await Promise.all(ids.slice(i, i + 6).map(async (id) => {
+            try {
+                const info = JSON.parse(await get(CITY_INFO_URL(id)));
+                read++;
+                const p = cleanPhone(info && info.phone);
+                if (p) phones[id] = p;
+            } catch { if (last.phones[id]) phones[id] = last.phones[id]; }
+        }));
+    }
+    if (read < ids.length / 2) return { ...last, fresh: false, failed: true };
+    return { phones, ids: [...ids], at: new Date(now).toISOString(), fresh: true, read };
+}
+/**
+ * Read again the venue pages that are due and keep what each said: seen[id] = { phone, page, ok, at }.
+ * ok true: the page showed the number at `at`. false: the page was read and did not show it. null: the page has
+ * never been read by this script, so the number rests on the hand check. Due: everything once a week, and at once
+ * any entry that is new or was edited. A page that cannot be read this time, or that answers with some other page,
+ * changes nothing it said before.
+ */
+async function checkVenuePhones(table, was, { now = Date.now(), force = false, get = httpGetText, pause = 250 } = {}) {
+    const seen = { ...((was && was.seen) || {}) };
+    Object.keys(seen).forEach(id => { if (!table[id]) delete seen[id]; });
+    const same = (id) => !!seen[id] && seen[id].phone === table[id][0] && seen[id].page === table[id][1];
+    const stale = force || !was || !was.at || now - Date.parse(was.at) >= PHONE_VENUE_DAYS * 86400e3;
+    const due = Object.keys(table).filter(id => stale || !same(id));
+    const pages = new Map();       // page → its text, or null when it could not be read
+    const unread = new Set();      // pages that said nothing: not answered, or answered with some other page
+    for (const id of due) {
+        const [phone, page, near] = table[id];
+        if (!pages.has(page)) {
+            if (pages.size && pause) await sleep(pause);
+            try { pages.set(page, stripHtml(await get(page))); } catch { pages.set(page, null); }
+        }
+        const text = pages.get(page);
+        const ok = text == null ? null : phoneOnPage(text, phone, near);
+        if (ok == null) { unread.add(page); if (!same(id)) seen[id] = { phone, page, ok: null, at: null }; continue; }
+        seen[id] = { phone, page, ok, at: new Date(now).toISOString() };
+    }
+    return { seen, at: stale ? new Date(now).toISOString() : was.at, checked: due.length, unread: [...unread] };
+}
+/** rink id → number, for every venue whose page did not contradict it (it showed the number, or could not be read). Pure. */
+function venuePhones(table, seen) {
+    const out = {};
+    Object.entries(table || {}).forEach(([id, [phone]]) => {
+        const s = seen && seen[id];
+        if (!(s && s.ok === false && s.phone === phone)) out[id] = phone;
+    });
+    return out;
+}
+function readPhoneBook() {
+    try { const b = JSON.parse(fs.readFileSync(path.join(OUTPUT_DIR, PHONE_BOOK_FILE), 'utf8')); return b && typeof b === 'object' ? b : {}; } catch { return {}; }
+}
+/** Read the numbers for this run's rinks. The list must not fail for want of them: a source that cannot be read keeps what it last said. */
+async function addPhones(rinks, { force = false } = {}) {
+    const book = readPhoneBook();
+    let dataset;
     try {
         const pkg = await fetchJSON(`${BASE_URL}/package_show?id=${FACILITIES_PACKAGE}`);
         const res = pkg.success && pkg.result.resources.find(r => r.datastore_active);
         if (!res) throw new Error('no datastore resource');
-        phones = phonesByLocation(await fetchAllRecords(res.id, 'City facilities (phone numbers)'));
+        dataset = phonesByLocation(await fetchAllRecords(res.id, 'City facilities (phone numbers)'));
     } catch (e) {
-        console.warn(`   ☎️ phone numbers not read (${e.message}): keeping the ones in the last rink list`);
-        phones = {};
-        try { (JSON.parse(fs.readFileSync(path.join(OUTPUT_DIR, 'rinks.json'), 'utf8')).rinks || []).forEach(r => { if (r.phone) phones[String(r.locationid)] = r.phone; }); } catch { /* no earlier list */ }
+        console.warn(`   ☎️ the City's facilities list was not read (${e.message}): keeping the numbers in the last rink list`);
+        dataset = {};
+        try { (JSON.parse(fs.readFileSync(path.join(OUTPUT_DIR, 'rinks.json'), 'utf8')).rinks || []).forEach(r => { if (r.phone && r.source === 'city') dataset[String(r.locationid)] = r.phone; }); } catch { /* no earlier list */ }
     }
-    const n = applyPhones(rinks, phones);
-    console.log(`   ☎️ ${n} rink${n === 1 ? '' : 's'} with a phone number from the City`);
+    const cityIds = [...new Set((rinks || []).filter(r => r.source === 'city').flatMap(r => [r.locationid, ...(r.alsoIds || [])]).map(String))];
+    let city = book.city && book.city.phones ? book.city : { phones: {} };
+    try {
+        city = await cityLivePhones(cityIds, book.city, { force });
+        if (city.fresh) console.log(`   ☎️ the City's live location files: ${city.read} of ${cityIds.length} read, ${Object.keys(city.phones).length} with a number`);
+        else if (city.failed) console.warn('   ☎️ the City\'s live location files were not readable: keeping their last numbers');
+    } catch (e) { console.warn(`   ☎️ the City's live location files were not read (${e.message}): keeping their last numbers`); }
+    let venues = book.venues && book.venues.seen ? book.venues : { seen: {} };
+    try {
+        venues = await checkVenuePhones(VENUE_PHONES, book.venues, { force });
+        if (venues.checked) {
+            const mine = Object.keys(VENUE_PHONES), by = (v) => mine.filter(id => venues.seen[id] && venues.seen[id].ok === v);
+            console.log(`   ☎️ venue pages read again (${venues.checked} due): ${by(true).length} show their number, ${by(null).length} not readable by a script, ${by(false).length} no longer show it`);
+            by(false).forEach(id => console.warn(`   ☎️ ⚠️ ${id}: ${VENUE_PHONES[id][1]} no longer shows ${VENUE_PHONES[id][0]}. No Call button until the entry is checked by hand.`));
+            if (FACTS_DEBUG || force) by(null).forEach(id => console.log(`      not readable: ${id} (${VENUE_PHONES[id][1]})`));
+        }
+    } catch (e) { console.warn(`   ☎️ venue pages were not read (${e.message}): keeping what they last said`); }
+    const fromVenues = venuePhones(VENUE_PHONES, venues.seen);
+    const n = applyPhones(rinks, { ...dataset, ...city.phones }, fromVenues);
+    const next = { city: { phones: city.phones, ids: city.ids || [], at: city.at || null }, venues: { seen: venues.seen, at: venues.at || null } };
+    if (JSON.stringify(next) !== JSON.stringify({ city: book.city, venues: book.venues })) {
+        try { fs.writeFileSync(path.join(OUTPUT_DIR, PHONE_BOOK_FILE), JSON.stringify(next)); } catch (e) { console.warn(`   ☎️ ${PHONE_BOOK_FILE} not written: ${e.message}`); }
+    }
+    const cityN = (rinks || []).filter(r => r.phone && r.source === 'city' && !fromVenues[String(r.locationid)]).length;
+    console.log(`   ☎️ ${n} of ${(rinks || []).length} rinks with a phone number (${cityN} from the City, ${n - cityN} from the venue's own page)`);
     return n;
 }
 
@@ -5475,6 +5715,16 @@ async function main() {
             if (out) out.parks.slice(0, 8).forEach(x => console.log(`     ${x.id.padStart(5)}  ${x.name}, ${x.address}${x.lat != null ? `  (${x.lat.toFixed(4)}, ${x.lng.toFixed(4)})` : '  (not placed)'}`));
             return;
         }
+        if (process.argv.includes('--phones-only')) {
+            // just the phone numbers: every source read again now, the rink list's numbers rewritten in place
+            const file = path.join(OUTPUT_DIR, 'rinks.json');
+            const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+            await addPhones(doc.rinks, { force: true });
+            fs.writeFileSync(file, JSON.stringify(doc));
+            const seen = readPhoneBook().venues.seen;
+            Object.keys(VENUE_PHONES).forEach(id => console.log(`     ${seen[id].ok === true ? 'shown       ' : seen[id].ok === false ? 'NOT SHOWN   ' : 'not readable'}  ${VENUE_PHONES[id][0]}  ${id}`));
+            return;
+        }
         if (process.argv.includes('--facts-only')) {
             let prevRinks = [];
             try { prevRinks = JSON.parse(fs.readFileSync(path.join(OUTPUT_DIR, 'rinks.json'), 'utf8')).rinks || []; } catch {}
@@ -5736,5 +5986,6 @@ module.exports = { parseLendingPage, parseLendingFeed, lendingCalendarId, lendin
     toRanges, dateRangeIn, datesIn, agesFromLabel, parseDayGridText, parseAuroraPage, fetchAurora, listedDates, parseWhitbyPage, parseUoftPage, expandWeekly,
     seasonPhase, readSource, sourceMeta, venueRecords, manualRecords, runReader, foldTwinRinks, markSuperseded, sentenceFrom, rinkSeasonal, RINK_AKA, RINK_TWINS,
     verifyReading, readAlerts, fetchAlerts, readerKey, readerWants, readerUserMessage, readerCreds, readerTiers, readerErrorKind, readerScrub, READER_SCHEMA, READER_VERSION, inferKinds, inOutdoorLull,
-    cleanPhone, phonesByLocation, applyPhones, addPhones };
+    cleanPhone, phonesByLocation, applyPhones, addPhones,
+    VENUE_PHONES, phonesInText, phoneOnPage, cityLivePhones, checkVenuePhones, venuePhones };
 

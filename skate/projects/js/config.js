@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.35',
+    version: '3.36',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -46,6 +46,13 @@ window.SkateConfig = {
         key: 'c8bf4b0e42568811edf18e40188746bf0c9fe2f5f2805736fe50ac8a893933e8'
     },
     changelog: [
+        {
+            v: '3.36', date: '2026-12-09', items: [
+                'Call buttons on many more cards: 129 of 199 rinks have a number now, up from 47. A City rink shows the number that is on its toronto.ca page today (12 more rinks, and 3 corrected). Rinks the City does not run, from Brampton to Oshawa and the private ones in Toronto, show the number posted on their own official page: 70 so far, and each is read again from that page every week.',
+                'Why some cards still have no Call button: the City posts no number for most of its park rinks, and we do not copy numbers from map listings. The ones we looked up there were not in any City record, and two were 311\'s own lines. For a City park rink the City\'s advice is to check the rink status or call 311.',
+                'Fixed: the Ed Sackfield Arena (Richmond Hill) name opened a page the city had moved.'
+            ]
+        },
         {
             v: '3.35', date: '2026-12-04', items: [
                 'The one-week note that a rink\'s name now opens its official page was easy to miss: the blue jay drops what it is saying the moment anything scrolls, and it had one try a visit. It now waits until you stop scrolling and tries up to three times.'

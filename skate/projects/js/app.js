@@ -1686,8 +1686,9 @@ window.SkateApp = (() => {
     };
 
     /**
-     * v3.28: a rink's phone number, where the City lists one (rinks.json `phone`, from its Parks and Recreation
-     * Facilities list: most arenas, few outdoor rinks, no other towns yet). → { text: '416-396-4037', href: 'tel:+14163964037' } or null.
+     * v3.28: a rink's phone number, where one is officially posted (rinks.json `phone`). v3.36: a City rink's is the
+     * one on its toronto.ca page, any other rink's the one on its own official page (most arenas; few park rinks).
+     * → { text: '416-396-4037', href: 'tel:+14163964037' } or null.
      */
     function phoneOf(rink) {
         const raw = rink && typeof rink.phone === 'string' ? rink.phone.trim() : '';

@@ -594,7 +594,14 @@ scraped from their site. Every scraped or PDF source is marked
 `Unverified`. Researched and *not* wired: Richmond Hill's other arenas
 only exist as weekly activity patterns, and Oshawa's Harman Park Arena
 had no fall ice published (see `docs/data-sources/`)), `rinks.json` (every indoor/outdoor
-pad with coordinates + kinds, feeds the locator and alert matching),
+pad with coordinates + kinds, feeds the locator and alert matching; `phone`
+where one is officially posted: a City rink's from its live location file on
+toronto.ca, behind it the City's open Facilities list, any other rink's from
+the `VENUE_PHONES` table in the pipeline, copied by hand from the venue's own
+page and read again from that page every week; never from a map listing),
+`phone-book.json` (what each phone source last said and when, so those reads
+are not repeated every run; `node fetch-skate-data.js --phones-only` reads
+them all again now),
 `alerts.json` (toronto.ca service-alert snapshot — only rewritten when
 content changes or the 2-hour heartbeat is due), **`live-check.json`**
 (see below), `meta.json` (`lastUpdated` + per-source health). Written by

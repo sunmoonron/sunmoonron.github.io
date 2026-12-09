@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
-# Run the browser tests on the home server instead of on this laptop.
+# Run the tests on the home server instead of on this laptop. Every test: one file or all of them, the picture
+# tests included. Nothing is run here.
 #
 # The full suite is about a thousand browser tests. On a laptop, eight workers at once drove the load average
 # to 190: the machine crawled and its Wi-Fi dropped for the six minutes it took. The server has 48 idle cores.
 #
 #   skate/tests/tools/remote-test.sh                          the whole suite
 #   skate/tests/tools/remote-test.sh skate/tests/top.spec.js  one file (any `playwright test` arguments pass through)
+#   skate/tests/tools/remote-test.sh skate/tests/visual.spec.js --update-snapshots
+#                                                             new picture baselines, made there and copied back here to commit
 #   skate/tests/tools/remote-test.sh live                     the check of the published site (tools/live-smoke.js), from the server
 #
 # What it does: copies the working tree as it is right now (uncommitted work included) to a folder in the
 # server's home, and runs `npx playwright test` there inside skate/tests/tools/shell.nix. It stops with the
 # suite's own exit code. Nothing on the server outside that folder is touched, and nothing is pushed anywhere.
 #
-# Not run there: skate/tests/visual.spec.js compares pictures made on a Mac (it skips itself elsewhere).
-# After a change to how things look, run that one here: `npx playwright test skate/tests/visual.spec.js --workers=2`.
+# The picture tests (skate/tests/visual.spec.js) compare against baselines made on the server, with its fonts:
+# they skip themselves anywhere else. When a run fails, its test-results folder (the expected, actual and
+# difference pictures, the traces) is copied back to ./test-results so they can be opened here.
 #
 #   SKATE_TEST_HOST     ssh name of the server            (default: dell7920)
 #   SKATE_TEST_DIR      folder in its home                (default: skate-tests)
@@ -53,9 +57,21 @@ for a in "$@"; do args+=" $(printf '%q' "$a")"; done
 
 # `nice`: the server's own jobs go first. One dot a test, then the failures in full (pass --reporter=line or =list to
 # see every title). The line Playwright prints at each browser start about host requirements is dropped: on NixOS that
-# check is switched off on purpose.
+# check is switched off on purpose. So is the test web server's line for every file it serves.
+status=0
 ssh "$HOST" "cd '$DIR' && nix-shell skate/tests/tools/shell.nix --run \"
     set -o pipefail
     $deps
-    nice -n 10 npx playwright test --workers=$WORKERS --reporter=dot$args 2>&1 | sed -u '/Skipping host requirements validation/d'
-\""
+    nice -n 10 npx playwright test --workers=$WORKERS --reporter=dot$args 2>&1 | sed -u -e '/Skipping host requirements validation/d' -e '/\[WebServer\] 127\.0\.0\.1 /{s/\[WebServer\] 127\.0\.0\.1 .*//;/^\$/d;}'
+\"" || status=$?
+
+# New baselines are made on the server: bring them home, where they are committed.
+case " $* " in *" --update-snapshots"*|*" -u "*)
+    rsync -az "$HOST:$DIR/skate/tests/__screenshots__/" skate/tests/__screenshots__/
+    echo "picture baselines copied back to skate/tests/__screenshots__/" ;;
+esac
+# A failed run: its pictures and traces, to look at here.
+if [ "$status" -ne 0 ]; then
+    rsync -az --delete "$HOST:$DIR/test-results/" test-results/ 2>/dev/null && echo "the failed run's files are in ./test-results" || true
+fi
+exit "$status"

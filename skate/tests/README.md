@@ -21,14 +21,21 @@ logic in plain Node. Everything is hermetic:
 
 ## Running
 
+Every test runs on the home server (see the next section). Nothing is run on
+the laptop: `npm test` and its neighbours hand the work over.
+
 ```bash
-npm install                      # once
-npx playwright install chromium  # once
 npm test                         # every spec: the unit project + four browser projects (desktop/phone × light/dark)
-npm run test:unit                # the alert logic only, no browser, about 3 seconds
-npm run test:headed              # watch it on desktop-light
-npm run test:report              # open the last HTML report
+npm test -- skate/tests/top.spec.js   # one file (any `playwright test` arguments pass through)
+npm run test:unit                # the pipeline and alert logic only, no browser, a few seconds
+npm run test:visual              # the picture tests
+npm run test:visual:update       # new picture baselines, made on the server and copied back here to commit
+npm run test:live                # the check of the published site, from the server
 ```
+
+On a machine without the server: `npm install`, `npx playwright install
+chromium`, then `npm run test:here` (the picture tests skip themselves there)
+or `npm run test:headed` to watch one project.
 
 ### The whole suite, off the laptop
 
@@ -48,18 +55,16 @@ It copies the tree to `~/skate-tests` on the server (ssh name `dell7920`, or
 Chromium build as here (nixpkgs has to carry the Playwright version that
 `package-lock.json` pins; the shell says so when they drift apart), with Inter
 standing in for the system font. Nothing outside that folder is touched and
-nothing is pushed. On the laptop, keep to a file or two with `--workers=2`,
-and to the picture tests, which only mean something on a Mac and skip
-themselves elsewhere:
-
-```bash
-npx playwright test skate/tests/visual.spec.js --workers=2
-```
+nothing is pushed. When a run fails, its `test-results` folder (expected,
+actual and difference pictures, traces) is copied back to `./test-results`.
 
 Visual baselines live in `__screenshots__/<project>/visual.spec.js/`. They are
-compared at 2 % pixel tolerance with animations disabled. After a change that
-is *meant* to move pixels (the CSS consolidation, a redesign), look at the
-diff in the report, then re-baseline deliberately:
+the server's rendering (Linux, the fonts in `tools/shell.nix`), so the picture
+tests skip themselves on any other machine. They are compared at 2 % pixel
+tolerance with animations disabled. After a change that is *meant* to move
+pixels (the CSS consolidation, a redesign), look at the difference pictures in
+`./test-results`, then re-baseline deliberately (the new pictures are made on
+the server and copied back to commit):
 
 ```bash
 npm run test:visual:update
@@ -91,6 +96,7 @@ npm run test:visual:update
 | `unit/natural.spec.js` | the natural ice stage against the City's page as served on 2026-11-21 (`unit/natural-ice-page.html`): 48 parks with ids (five through web-archive links), the season on the page against today's winter, pages that are refused |
 | `unit/venues.spec.js` | the venue page readers (`skate-venues.js`) against excerpts of each venue's real page in season, before it and after it (`unit/venues/`) |
 | `lending.spec.js` | free skates: no file, before the season, in season (chip only on sessions the van overlaps, the line under a day, a rink's next visit, the Free skates page), 24-hour clock, a malformed file |
+| `unit/phones.spec.js` | phone numbers: one plain number kept in one spelling, the City's rows by location id, the City's live location files read once a day (a failed file keeps its last number, a bad day changes nothing), numbers found in a page's text (a fax line and an extension are not numbers to call), a venue's number proved on its own page or as the first number after the venue's words on a shared page, a page that answers with something else saying nothing, the weekly re-read of each page once, the City's number winning over a venue's, and the shape of the venue table |
 | `unit/lending.spec.js` | the pipeline's reader for the City's lending-van schedule against that page as it stood on four days over two seasons (`unit/lending-pages.json`): every row read, the year decided by the weekday, every time spelling, the page's own typos, and joining stops to rinks |
 | `gate.spec.js` | the members' entrance (`projects/js/gate.js`) against a stand-in relay and a stand-in app: an ordinary visit never loads it or connects anywhere; a key that is not on the list gets a card and nothing is kept; only a build signed by the pinned release key runs (not one signed by another key, altered, of the wrong kind, or older than one already run); a refused device is wiped |
 | `unit/alerts.spec.js` | the app's alert classifier and the pipeline's alert reader against `unit/alert-corpus.json`: every alert the City's feed carried from July to November 2026, the 35 with real sentences hand-labelled and paired with the answer Claude Haiku 5.5 gave. Word rules alone, readings attached, the season rule for ten years ahead, part-of-day alerts, the reader's verification (verbatim evidence, dates and times backed by the text, no secrets in logs), indoor/outdoor inference |
