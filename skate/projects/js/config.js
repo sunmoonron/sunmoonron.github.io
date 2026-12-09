@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.36',
+    version: '3.37',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -45,7 +45,18 @@ window.SkateConfig = {
         url: 'wss://skate-data.ronishbhatt.com/hq',
         key: 'c8bf4b0e42568811edf18e40188746bf0c9fe2f5f2805736fe50ac8a893933e8'
     },
+    // v3.37: the line to call about a rink the City runs itself and posts no number for (46 of them on 2026-12-09,
+    // nearly all park rinks). The City's Drop-in Skating page: "To check if a rink is open on a warm day, check the rink
+    // status or call 311." Its 311 page: open 24 hours a day, 7 days a week; outside Toronto, 416-392-2489.
+    // `operators`: rinks.json's operator values for a rink the City's own parks department runs. An arena run by a
+    // board or a company answers its own phone, and never gets this line.
+    cityLine: { text: '311', href: 'tel:311', outside: '416-392-2489', operators: ['', 'City of Toronto', 'PFR'] },
     changelog: [
+        {
+            v: '3.37', date: '2026-12-09', items: [
+                'A City rink with no number of its own, which is most park rinks, now has a "Call 311" button, and a "Call to confirm" notice there offers it too. It is the City\'s own advice for checking on a rink, the line is open day and night, and the button always says 311 so it is never taken for the rink\'s own line. Outside Toronto, 311 reaches your own town: dial 416-392-2489 instead.'
+            ]
+        },
         {
             v: '3.36', date: '2026-12-09', items: [
                 'Call buttons on many more cards: 129 of 199 rinks have a number now, up from 47. A City rink shows the number that is on its toronto.ca page today (12 more rinks, and 3 corrected). Rinks the City does not run, from Brampton to Oshawa and the private ones in Toronto, show the number posted on their own official page: 70 so far, and each is read again from that page every week.',

@@ -8,9 +8,9 @@ const isPhone = (page) => page.viewportSize().width <= 640;
 const myRinks = (page) => page.evaluate(() => SkateSettings.get('myRinks') || []);
 
 test.describe('a session card\'s rink line', () => {
-    test('the name opens the official page, Directions is a labelled button, Call shows only where a number is listed', async ({ page, app }) => {
+    test('the name opens the official page, Directions is a labelled button, Call dials the rink\'s own number where one is posted', async ({ page, app }) => {
         app.data['rinks.json'].rinks.find(r => r.locationid === '100').phone = '416-555-0100';
-        app.data['rinks.json'].rinks.find(r => r.locationid === '300').phone = 'ask at the desk';      // not a number: no button
+        Object.assign(app.data['rinks.json'].rinks.find(r => r.locationid === '300'), { phone: 'ask at the desk', operator: 'Arena Board' });   // not a number, and not the City's to answer for
         await app.open();
         const alpha = card(page, 'Alpha Arena');
         const name = alpha.locator('a.where-link');
@@ -34,8 +34,19 @@ test.describe('a session card\'s rink line', () => {
         expect(shown).toEqual([isPhone(page) ? 'Call' : '416-555-0100']);
 
         await expect(card(page, 'Beta Park Rink').locator('.go-btn.dir')).toBeVisible();
-        await expect(card(page, 'Beta Park Rink').locator('.go-btn.call')).toHaveCount(0);            // no number listed
-        await expect(card(page, 'Warning Arena').locator('.go-btn.call')).toHaveCount(0);             // not a phone number
+        await expect(card(page, 'Warning Arena').locator('.go-btn.call')).toHaveCount(0);             // a board's arena with no number posted: nothing to dial
+
+        // v3.37: a rink the City runs itself and posts no number for gets the City's line, and the button says which line it is
+        const line = card(page, 'Beta Park Rink').locator('.go-btn.call');
+        await expect(line).toHaveClass(/\bline\b/);
+        await expect(line).toHaveAttribute('href', 'tel:311');
+        await expect(line).toHaveText('Call 311');                                                     // on a phone and with a mouse alike
+        expect(await line.locator('.call-line').evaluate(e => getComputedStyle(e).display)).not.toBe('none');
+        await expect(line).toHaveAttribute('aria-label', 'Call 311, the City of Toronto\'s line, about Beta Park Rink');
+        await expect(line).toHaveAttribute('title', /posts no number for this rink.*Outside Toronto, dial 416-392-2489/);
+        await expect(alpha.locator('.go-btn.call')).not.toHaveClass(/\bline\b/);                       // a rink with its own number keeps it
+        const fits = await card(page, 'Beta Park Rink').evaluate(c => { const g = c.querySelector('.program-go').getBoundingClientRect(), b = c.getBoundingClientRect(); return g.right <= b.right + 0.5 && g.height < 36; });
+        expect(fits).toBe(true);                                                                       // one line, inside the card
         // the row of buttons sits under the name, inside the card
         const order = await alpha.evaluate(c => { const n = c.querySelector('.where-link').getBoundingClientRect(), g = c.querySelector('.program-go').getBoundingClientRect(), b = c.getBoundingClientRect(); return n.bottom <= g.top + 1 && g.right <= b.right + 0.5; });
         expect(order).toBe(true);
@@ -49,7 +60,7 @@ test.describe('a session card\'s rink line', () => {
         // the alert reader's verdict is its own module's business (unit/alerts.spec.js): here, what the card does with it
         await page.evaluate(() => {
             const real = SkateAlerts.forProgram;
-            SkateAlerts.forProgram = (p) => (String(p['Location ID']) === '200'
+            SkateAlerts.forProgram = (p) => (['200', '400'].includes(String(p['Location ID']))
                 ? { level: 'warning', kind: 'unconfirmed', lead: 'Call to confirm', reason: 'A closure notice with no end date is still posted', text: 'Posted five days ago.' } : real(p));
         });
         await page.click('#btn-cal');
@@ -58,6 +69,10 @@ test.describe('a session card\'s rink line', () => {
         await expect(banner).toContainText('Call to confirm');
         await expect(banner.locator('a[href^="tel:"]')).toHaveText('Call 416-555-0200');
         await expect(banner.locator('a[href^="tel:"]')).toHaveAttribute('href', 'tel:+14165550200');
+        // v3.37: a rink the City posts no number for: the notice offers the City's line
+        const cityLine = card(page, 'Note Arena').locator('.alert-banner a[href^="tel:"]');
+        await expect(cityLine).toHaveText('Call 311');
+        await expect(cityLine).toHaveAttribute('href', 'tel:311');
         // a warning of another kind does not grow a phone link
         await expect(card(page, 'Warning Arena').locator('.alert-banner a[href^="tel:"]')).toHaveCount(0);
         await app.noErrors();

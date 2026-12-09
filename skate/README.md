@@ -598,7 +598,9 @@ pad with coordinates + kinds, feeds the locator and alert matching; `phone`
 where one is officially posted: a City rink's from its live location file on
 toronto.ca, behind it the City's open Facilities list, any other rink's from
 the `VENUE_PHONES` table in the pipeline, copied by hand from the venue's own
-page and read again from that page every week; never from a map listing),
+page and read again from that page every week; never from a map listing.
+A rink the City runs itself and posts no number for shows "Call 311" in the
+app instead, the City's own advice: `cityLine` in config.js),
 `phone-book.json` (what each phone source last said and when, so those reads
 are not repeated every run; `node fetch-skate-data.js --phones-only` reads
 them all again now),

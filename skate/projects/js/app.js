@@ -1689,13 +1689,20 @@ window.SkateApp = (() => {
      * v3.28: a rink's phone number, where one is officially posted (rinks.json `phone`). v3.36: a City rink's is the
      * one on its toronto.ca page, any other rink's the one on its own official page (most arenas; few park rinks).
      * → { text: '416-396-4037', href: 'tel:+14163964037' } or null.
+     * v3.37: a rink the City runs itself and posts no number for (most park rinks) gets the City's own line,
+     * CFG.cityLine: its skating page says "check the rink status or call 311". → { text: '311', href: 'tel:311', line: true }.
+     * The button then always says 311, so it is never taken for the rink's own number.
      */
     function phoneOf(rink) {
         const raw = rink && typeof rink.phone === 'string' ? rink.phone.trim() : '';
         const digits = raw.replace(/\D/g, '');
-        if (digits.length !== 10 && !(digits.length === 11 && digits[0] === '1')) return null;
-        const ten = digits.slice(-10);
-        return { text: `${ten.slice(0, 3)}-${ten.slice(3, 6)}-${ten.slice(6)}`, href: `tel:+1${ten}` };
+        if (digits.length === 10 || (digits.length === 11 && digits[0] === '1')) {
+            const ten = digits.slice(-10);
+            return { text: `${ten.slice(0, 3)}-${ten.slice(3, 6)}-${ten.slice(6)}`, href: `tel:+1${ten}` };
+        }
+        const line = CFG.cityLine;
+        return rink && line && rink.source === 'city' && line.operators.includes(rink.operator || '')
+            ? { text: line.text, href: line.href, line: true } : null;
     }
 
     Render.programRow = function (p, idx, chatState, now) {
@@ -1734,7 +1741,7 @@ window.SkateApp = (() => {
             alertHtml = `<details class="alert-banner note fold"><summary><strong>${escapeHtml(alert.lead || 'Heads-up')}</strong></summary><div class="fold-body">${escapeHtml(alert.text)}${verify}</div></details>`;
         } else if (alert) {
             const closed = alert.level === 'closed';
-            // v3.28: a notice that says "call to confirm" carries the number to call, when the City lists one for the rink
+            // v3.28: a notice that says "call to confirm" carries the number to call: the rink's, or (v3.37) 311 for a rink the City posts none for
             const askTel = alert.kind === 'unconfirmed' ? phoneOf(SkateGeo.rinkByLocation(P.locKey(p))) : null;
             if (askTel) verify += ` <a class="verify-link" href="${askTel.href}">Call ${escapeHtml(askTel.text)}</a>`;
             const lead = alert.lead || (closed ? 'Likely cancelled, rink alert'
@@ -1837,7 +1844,11 @@ window.SkateApp = (() => {
             : '';
         const tel = phoneOf(rinkRec);
         const goHtml = location
-            ? `<div class="program-go"><a class="go-btn dir" href="${mapsUrl(location, city)}" target="_blank" rel="noopener" title="Directions in Google Maps"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Directions${dist}</a>${tel ? `<a class="go-btn call" href="${tel.href}" title="Call ${escapeHtml(location)}: ${escapeHtml(tel.text)}" aria-label="Call ${escapeHtml(location)}, ${escapeHtml(tel.text)}"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg><span class="call-word">Call</span><span class="call-num">${escapeHtml(tel.text)}</span></a>` : ''}${noteBtn}</div>`
+            ? `<div class="program-go"><a class="go-btn dir" href="${mapsUrl(location, city)}" target="_blank" rel="noopener" title="Directions in Google Maps"><svg class="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Directions${dist}</a>${tel ? `<a class="go-btn call${tel.line ? ' line' : ''}" href="${tel.href}" ${tel.line
+                ? `title="The City posts no number for this rink. ${escapeHtml(tel.text)} is the City of Toronto's line, open day and night. Outside Toronto, dial ${escapeHtml(CFG.cityLine.outside)}." aria-label="Call ${escapeHtml(tel.text)}, the City of Toronto's line, about ${escapeHtml(location)}"`
+                : `title="Call ${escapeHtml(location)}: ${escapeHtml(tel.text)}" aria-label="Call ${escapeHtml(location)}, ${escapeHtml(tel.text)}"`}><svg class="pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>${tel.line
+                ? `<span class="call-line">Call ${escapeHtml(tel.text)}</span>`
+                : `<span class="call-word">Call</span><span class="call-num">${escapeHtml(tel.text)}</span>`}</a>` : ''}${noteBtn}</div>`
             : '';
         // One-time nudge on the first card: people miss that the heart saves.
         const hint = (idx === 0 && S.heartHint)
