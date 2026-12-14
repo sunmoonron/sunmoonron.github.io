@@ -1,6 +1,6 @@
 {
- "generatedAt": "2026-12-12T03:05:53.562Z",
- "checkedAt": "2026-12-12T03:05:53.562Z",
+ "generatedAt": "2026-12-14T04:47:39.552Z",
+ "checkedAt": "2026-12-14T04:47:39.552Z",
  "van": {
   "name": "Skate Lending Library",
   "by": "City of Toronto, with Desjardins",
@@ -12,40 +12,6 @@
   "modified": null,
   "asOf": "2026-11-27",
   "stops": [
-   {
-    "date": "2026-12-11",
-    "from": "18:00",
-    "to": "20:30",
-    "id": null,
-    "place": "Coca-Cola Coliseum",
-    "address": "19 Nunavut Rd",
-    "lat": 43.657042458,
-    "lng": -79.433600905,
-    "note": "Free Holiday Leisure Skate at Coca-Cola Coliseum",
-    "rink": "87"
-   },
-   {
-    "date": "2026-12-12",
-    "from": "10:00",
-    "to": "13:00",
-    "id": null,
-    "place": "Colonel Samuel Smith Park",
-    "address": "65 Colonel Samuel Smith Park Dr",
-    "lat": 43.593518003,
-    "lng": -79.515361496,
-    "rink": "466"
-   },
-   {
-    "date": "2026-12-12",
-    "from": "16:00",
-    "to": "18:00",
-    "id": null,
-    "place": "Malvern Recreation Centre",
-    "address": "30 Sewells Rd",
-    "lat": 43.808567708,
-    "lng": -79.216386233,
-    "rink": "702"
-   },
    {
     "date": "2026-12-13",
     "from": "12:00",
