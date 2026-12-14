@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.39',
+    version: '3.40',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -66,6 +66,11 @@ window.SkateConfig = {
           after: 'The planned power cut at our server was due to end at 1 pm. If chat is still quiet, it is on its way back.' }
     ],
     changelog: [
+        {
+            v: '3.40', date: '2026-12-14', items: [
+                'If the schedule stops arriving part of the way from our server (a power cut there, a bad connection), the app no longer sits on "Loading" for as long as the browser will wait. After 10 seconds it shows the copy kept with the site.'
+            ]
+        },
         {
             v: '3.39', date: '2026-12-14', items: [
                 'The blue jay\'s notice now stays put. For 20 seconds a scroll or a stray tap no longer makes it vanish, a thin line along its lower edge shows the time running out, and a ✕ closes it for whoever has read it. It is also said on every visit while it applies, not once, so the app on your home screen says it too.'

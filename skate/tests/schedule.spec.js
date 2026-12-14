@@ -214,6 +214,33 @@ test.describe('schedule', () => {
         expect(app.errors.filter(e => e.startsWith('pageerror'))).toEqual([]);      // blocked fetches log to the console; nothing may throw
     });
 
+    test('home server stalls part-way (its power cut, a flapping tunnel): after its seconds are up the schedule comes from the committed copy', async ({ page, context, app }) => {
+        // v3.40. The small files answer; the schedule is accepted and then nothing more comes. There was no limit on that wait.
+        await context.route(/skate-data\.ronishbhatt\.com\/projects\/data\/skating-programs\.json/, () => { /* never answered */ });
+        await page.route('**/projects/js/api.js*', async (route) => {
+            const res = await route.fetch();
+            await route.fulfill({ response: res, body: `${await res.text()}\n;window.SkateAPI.REMOTE_TIMEOUT_MS = 1500;` });      // ten seconds in the app itself
+        });
+        const t0 = Date.now();
+        await app.open();
+        await expect(card(page, 'Alpha Arena').first()).toBeVisible();
+        expect(Date.now() - t0).toBeLessThan(9000);
+        expect(await page.evaluate(() => ({ onHomeServer: !!(SkateAPI._dataBase && !SkateAPI._remoteBroken), limit: SkateAPI.REMOTE_TIMEOUT_MS }))).toEqual({ onHomeServer: false, limit: 1500 });
+        await expect(card(page, 'Alpha Arena').first().locator('.alert-banner.closed')).toContainText('Likely cancelled');   // the alerts came along
+        expect(app.errors.filter(e => e.startsWith('pageerror'))).toEqual([]);
+    });
+
+    test('the home server\'s time limit is ten seconds, and only for the home server', async ({ page, app }) => {
+        await app.open();
+        const out = await page.evaluate(() => {
+            const remote = SkateAPI._remoteOpts();
+            const was = SkateAPI._remoteBroken; SkateAPI._remoteBroken = true;
+            const local = SkateAPI._remoteOpts(); SkateAPI._remoteBroken = was;
+            return { limit: SkateAPI.REMOTE_TIMEOUT_MS, remoteHasSignal: !!remote.signal, localHasSignal: !!local.signal };
+        });
+        expect(out).toEqual({ limit: 10000, remoteHasSignal: true, localHasSignal: false });
+    });
+
     test('unverified banner, price, rentals chip and live spots', async ({ page, app }) => {
         await app.open();
         const grossman = card(page, 'Pleasure Skate');

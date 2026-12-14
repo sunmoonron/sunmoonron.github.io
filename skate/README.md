@@ -807,7 +807,9 @@ Cloudflare tunnel with `Access-Control-Allow-Origin: *` and
 `Cache-Control: no-cache`. `config.js` sets `dataBase` to that origin;
 `api.js` falls back to the committed same-origin copies for the rest of
 the session on any failure, so the GitHub cron (still running) remains the
-safety net and the offline copy.
+safety net and the offline copy. A reply from the home server that stalls
+part-way counts as a failure after 10 seconds (`REMOTE_TIMEOUT_MS`, v3.40);
+before that the schedule could sit on "Loading" indefinitely.
 
 **When the home server is going to be away** (a power cut in its building,
 2026-12-14). The schedule stays up from the committed copies; chat, DMs and

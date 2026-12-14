@@ -88,6 +88,17 @@ const SkateAPI = {
         return (this._dataBase && !this._remoteBroken) ? this._dataBase.replace(/\/projects\/data$/, '') + '/ics' : null;
     },
 
+    // v3.40: how long the home server gets to deliver one file before the committed copy is read instead. A server
+    // that loses its power mid-reply, a tunnel that is flapping, or a proxy on the visitor's side takes the request
+    // and then says nothing. With no limit the schedule sat on "Loading…" for as long as the browser cared to wait
+    // (seen 2026-12-14: the small files arrived, the big one never did). The committed copy gets no limit: it is
+    // the last resort.
+    REMOTE_TIMEOUT_MS: 10000,
+    _remoteOpts() {
+        const remote = !!this._dataBase && !this._remoteBroken;
+        return (remote && typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(this.REMOTE_TIMEOUT_MS) } : {};
+    },
+
     /** Remote data origin failed → same-origin for the rest of the session. */
     _fallbackLocal(reason) {
         if (this._dataBase && !this._remoteBroken) {
@@ -106,7 +117,7 @@ const SkateAPI = {
     async fetchJson(file, bust = Math.floor(Date.now() / 600000)) {
         await this.pickOrigin();
         const get = async () => {
-            const res = await fetch(this.dataUrl(file, bust));
+            const res = await fetch(this.dataUrl(file, bust), this._remoteOpts());
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             return res.json();
         };
@@ -138,7 +149,7 @@ const SkateAPI = {
         // The body is read inside the try: a large file can start arriving (status
         // 200) and then break part-way, and that must fall back like any other failure.
         const read = async (u) => {
-            const response = await fetch(u);
+            const response = await fetch(u, this._remoteOpts());      // v3.40: the home server gets ten seconds, body included
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             return response.json();
         };
