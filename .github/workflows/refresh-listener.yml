@@ -25,6 +25,15 @@ on:
     # nothing (their own site polls the same feed on every visit).
     - cron: '*/15 * * * *'
   workflow_dispatch:
+    inputs:
+      cover_minutes:
+        # GitHub runs the schedule above when it has room: on this repository that has meant about twice a day,
+        # not every 15 minutes. Normally the home server does the 10-minute alert passes and this copy is only the
+        # backup. When the home server is known to be away (a power cut, 2026-12-14), start this workflow by hand
+        # with the number of minutes to cover: the one run then repeats the alert pass every 10 minutes itself.
+        description: 'Home server away? Repeat the alert pass every 10 minutes for this many minutes (0 = one pass, 300 at most)'
+        required: false
+        default: '0'
 
 concurrency:
   group: skate-data           # shares a lock with the weekly update — no races
@@ -70,3 +79,22 @@ jobs:
           git diff --staged --quiet || git commit -m "🛼 Update skating data (refresh/alerts via listener)"
           git pull --rebase origin main
           git push
+
+      - name: Keep covering while the home server is away (a run started by hand with cover_minutes)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          COVER_MINUTES: ${{ inputs.cover_minutes }}
+        run: |
+          case "$COVER_MINUTES" in ''|*[!0-9]*) COVER_MINUTES=0 ;; esac
+          if [ "$COVER_MINUTES" -gt 300 ]; then COVER_MINUTES=300; fi      # a job may run six hours: stay well inside
+          end=$(( $(date +%s) + COVER_MINUTES * 60 ))
+          while [ "$(date +%s)" -lt "$end" ]; do
+            left=$(( end - $(date +%s) ))
+            if [ "$left" -lt 1 ]; then left=1; fi
+            sleep $(( left < 600 ? left : 600 ))
+            # one round failing (a site down, a push that lost a race) must not end the cover: the next round tries again
+            node fetch-skate-data.js --alerts-only || echo "::warning::alert pass failed this round"
+            git add skate/projects/data/*.json
+            git diff --staged --quiet || git commit -m "🛼 Update skating data (refresh/alerts via listener)"
+            (git pull --rebase origin main && git push) || { git rebase --abort 2>/dev/null || true; echo "::warning::push failed this round"; }
+          done
