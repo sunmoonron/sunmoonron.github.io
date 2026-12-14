@@ -162,9 +162,12 @@ window.SkateBird = (() => {
     const T = (ms) => Math.max(1, ms * tempo);
     const wait = (ms) => new Promise(r => setTimeout(r, T(ms)));
 
+    let news = null;         // v3.38: the app's notice for right now (a function → its words, or '' when there is none)
     function menu() {
         const next = (list, key) => list[turn[key]++ % list.length];
+        const today = typeof news === 'function' ? news() : '';
         return [
+            ...(today ? [{ label: 'Today\'s notice', onClick: () => say(today) }] : []),
             { label: 'A tip', onClick: () => say(next(TIPS, 'tip')) },
             { label: 'How cold is it?', onClick: () => say(weatherLine()) },
             { label: 'A blue jay fact', onClick: () => say(next(FACTS, 'fact')) },
@@ -568,6 +571,7 @@ window.SkateBird = (() => {
     return {
         guide, home, say, point, hush, weatherLine, act, cheer, mood, SVG,
         get pointing() { return !!pointing; },
+        get news() { return news; }, set news(fn) { news = fn; },      // v3.38: see menu()
         look: attend, get head() { return life.head; },
         get atHome() { return atHome; }, get still() { return still(); },
         set tempo(v) { tempo = Number(v) > 0 ? Number(v) : 1; }          // tests run the acts faster

@@ -809,6 +809,19 @@ Cloudflare tunnel with `Access-Control-Allow-Origin: *` and
 the session on any failure, so the GitHub cron (still running) remains the
 safety net and the offline copy.
 
+**When the home server is going to be away** (a power cut in its building,
+2026-12-14). The schedule stays up from the committed copies; chat, DMs and
+the ten-minute alert passes stop. Two things to do beforehand:
+1. Tell visitors: an entry in `notices` in `config.js` (`from`/`until` for
+   when it is mentioned at all, `start`/`end` for the downtime, and the words
+   for `before`, `during`, `after`). The blue jay says the words for the hour
+   once on a device and keeps them in its menu ("Today's notice").
+2. Keep the alerts fresh: that "GitHub cron" has run about twice a day in
+   practice, not every 15 minutes, so the committed alerts would go hours
+   stale. Start the listener by hand with the minutes to cover, and the one
+   run repeats the alert pass every 10 minutes itself:
+   `gh workflow run refresh-listener.yml -f cover_minutes=240`
+
 What that changes in practice: dropped or added City sessions show up
 within 10 minutes of toronto.ca changing, a rink alert reaches every open
 page within about 15 minutes (10-minute pass + the client's 5-minute

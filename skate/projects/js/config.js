@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.37',
+    version: '3.38',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -51,7 +51,25 @@ window.SkateConfig = {
     // `operators`: rinks.json's operator values for a rink the City's own parks department runs. An arena run by a
     // board or a company answers its own phone, and never gets this line.
     cityLine: { text: '311', href: 'tel:311', outside: '416-392-2489', operators: ['', 'City of Toronto', 'PFR'] },
+    // v3.38: a note for a stretch of time, said by the blue jay (app.js: noticeNow). For planned downtime of the
+    // server at home: chat, DMs and the ten-minute closure checks live there; the schedule itself does not.
+    //   from … until: when the jay mentions it at all (a little before, a little after)
+    //   start … end:  the downtime itself. The words change at each: `before`, `during`, `after`.
+    // Times carry their offset, so they mean the same instant wherever the visitor is. An entry past its `until`
+    // does nothing and can be deleted whenever. No dashes in the words (the app's rule for its text).
+    notices: [
+        { id: 'power-2026-12-14',
+          from: '2026-12-14T08:00:00-05:00', start: '2026-12-14T10:00:00-05:00', end: '2026-12-14T13:00:00-05:00', until: '2026-12-14T13:45:00-05:00',
+          before: 'Heads up: our server loses power today, 10 am to 1 pm. Skating times stay up. Chat will be off and closure notices may lag, so check the rink\'s page before you go.',
+          during: 'Our server has no power until about 1 pm (a planned cut). Skating times are up. Chat is off and closure notices may lag: tap a rink\'s name for its own page.',
+          after: 'The planned power cut at our server was due to end at 1 pm. If chat is still quiet, it is on its way back.' }
+    ],
     changelog: [
+        {
+            v: '3.38', date: '2026-12-14', items: [
+                'The blue jay can now pass on a notice for a set stretch of time, and keeps it in its menu while it applies. First use: a planned power cut at our server on December 14, from 10 am to 1 pm. Skating times stay up through it. Chat is off, and closure notices may lag, so check the rink\'s own page before you go.'
+            ]
+        },
         {
             v: '3.37', date: '2026-12-09', items: [
                 'A City rink with no number of its own, which is most park rinks, now has a "Call 311" button, and a "Call to confirm" notice there offers it too. It is the City\'s own advice for checking on a rink, the line is open day and night, and the button always says 311 so it is never taken for the rink\'s own line. Outside Toronto, 311 reaches your own town: dial 416-392-2489 instead.'

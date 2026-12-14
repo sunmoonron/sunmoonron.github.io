@@ -727,6 +727,49 @@ window.SkateApp = (() => {
         return rest.length ? `${first} + ${rest.length}` : first;
     }
 
+    /* ---------- v3.38: a notice for a stretch of time (CFG.notices), said by the blue jay ----------
+     * For planned downtime of the server at home (first: a power cut in its building, 2026-12-14). The schedule stays
+     * up from the copies kept with the site; chat and DMs do not, and closure checks may run behind. Nothing is added
+     * to the screen: the jay says the words for the hour (before, during, after) once on a device, and "Today's
+     * notice" in its menu says them again. Like the one-week notice below, it counts as told once it has been up 2.5
+     * seconds; cut short by a scroll it is said again when things are quiet, three tries for each set of words.
+     */
+    function noticeNow(now = Date.now()) {
+        for (const n of CFG.notices || []) {
+            const at = (k) => Date.parse(n[k]);
+            if (!(now >= at('from') && now < at('until'))) continue;
+            const phase = now < at('start') ? 'before' : now < at('end') ? 'during' : 'after';
+            if (n[phase]) return { key: `${n.id}:${phase}`, text: n[phase] };
+        }
+        return null;
+    }
+    const noticeDue = () => { const n = noticeNow(); return n && SkateSettings.get('noticeTold') !== n.key ? n : null; };
+    let noticeTries = 0, noticeTimer = 0, noticeArmed = false, noticeFor = '';
+    /** Have the jay say it, `delay` ms from now, unless the visitor is in the middle of something: then a little later. */
+    function noticeSoon(delay) {
+        clearTimeout(noticeTimer);
+        noticeArmed = false;
+        const due = noticeDue();
+        if (due && due.key !== noticeFor) { noticeFor = due.key; noticeTries = 0; }      // the hour turned: new words, new tries
+        if (!due || noticeTries >= 3) return;
+        noticeArmed = true;
+        noticeTimer = setTimeout(() => {
+            noticeArmed = false;
+            const n = noticeDue();
+            if (!n || !window.SkateBird || typeof SkateBird.say !== 'function') return;
+            if (Modal.any() || SkateTour.running || SkateBird.pointing || !SkateBird.atHome || document.visibilityState !== 'visible') { noticeSoon(4000); return; }
+            noticeTries++;
+            SkateBird.say(n.text);
+            setTimeout(() => {
+                const up = document.querySelector('.jay-say:not(.hidden)');
+                if (up && up.textContent === n.text) SkateSettings.note('noticeTold', n.key);      // (noted, not set: a set redraws the list)
+                else noticeSoon(4000);
+            }, 2500);
+        }, delay);
+    }
+    /** The schedule is being scrolled: a telling that is waiting its turn waits until the scrolling stops. */
+    function noticeWait() { if (noticeArmed) noticeSoon(2500); }
+
     /* ---------- v3.30, for one week (CFG.nameMoved.until): the rink's name changed its job ----------
      * Until v3.28 a rink's name opened Google Maps and a small "toronto.ca" chip opened its page; now the name is the
      * page and Directions is a button. A returning visitor is told once, two ways and nothing added to the screen:
@@ -3189,6 +3232,7 @@ window.SkateApp = (() => {
     function topFlap(e) {
         if (e.target !== $('programs-panel')) return;         // the schedule itself: not the pills sliding sideways, not a list inside a sheet
         nameMovedWait();                                      // v3.35, for one week: see nameMovedSoon
+        noticeWait();                                         // v3.38: see noticeSoon
         const b = $('btn-top');
         if (!b) return;
         b.classList.add('flap');
@@ -5362,6 +5406,15 @@ window.SkateApp = (() => {
         if (freshInstall) SkateSettings.set('nameMovedTold', true);   // v3.30: a new visitor never knew the old way: nothing to tell (see nameMovedTip)
         Actions.applyVisibility();   // also kicks off bootCommunity() if a section is visible
         initPullToRefresh();
+        // v3.38: a notice for right now, if config.js has one. The jay's menu offers it for as long as it applies, and a
+        // page left open is looked at again every minute (the hour turns: other words, or none).
+        // (bird.js loads after this file: the hook is hung on the bird as soon as there is one)
+        (function hang(tries) {
+            if (window.SkateBird) SkateBird.news = () => (noticeNow() || {}).text || '';
+            else if (tries > 0) setTimeout(() => hang(tries - 1), 250);
+        })(40);
+        noticeSoon(2600);
+        setInterval(() => { if (!noticeArmed) noticeSoon(1500); }, 60000);
 
         // Rink map + service alerts load in parallel with programs;
         // whichever lands last re-renders so badges/distances appear.
