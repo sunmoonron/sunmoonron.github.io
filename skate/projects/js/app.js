@@ -742,7 +742,9 @@ window.SkateApp = (() => {
             const at = (k) => Date.parse(n[k]);
             if (!(now >= at('from') && now < at('until'))) continue;
             const phase = now < at('start') ? 'before' : now < at('end') ? 'during' : 'after';
-            if (n[phase]) return { key: `${n.id}:${phase}`, text: n[phase] };
+            // v3.41: the words, or [words, a last sentence the jay says in bold]
+            const [text, strong] = Array.isArray(n[phase]) ? n[phase] : [n[phase], ''];
+            if (text) return { key: `${n.id}:${phase}`, text, strong: strong || '' };
         }
         return null;
     }
@@ -760,7 +762,7 @@ window.SkateApp = (() => {
             if (!n || !window.SkateBird || typeof SkateBird.say !== 'function') return;
             if (Modal.any() || SkateTour.running || SkateBird.pointing || !SkateBird.atHome || document.visibilityState !== 'visible') { noticeSoon(4000); return; }
             noticeSaid = n.key;
-            SkateBird.say(n.text, { hold: NOTICE_HOLD });
+            SkateBird.say(n.text, { hold: NOTICE_HOLD, strong: n.strong });
         }, delay);
     }
     /** The schedule is being scrolled: a telling that is waiting its turn waits until the scrolling stops. */
@@ -5406,7 +5408,7 @@ window.SkateApp = (() => {
         // page left open is looked at again every minute (the hour turns: other words, or none).
         // (bird.js loads after this file: the hook is hung on the bird as soon as there is one)
         (function hang(tries) {
-            if (window.SkateBird) SkateBird.news = () => (noticeNow() || {}).text || '';
+            if (window.SkateBird) SkateBird.news = () => noticeNow();
             else if (tries > 0) setTimeout(() => hang(tries - 1), 250);
         })(40);
         noticeSoon(2600);

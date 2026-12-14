@@ -8,8 +8,12 @@ const { test, expect, NOW_ISO } = require('./fixtures');
 const NOW = new Date(NOW_ISO).getTime(), MIN = 60000;
 const iso = (ms) => new Date(ms).toISOString();
 const WORDS = { before: 'Heads up: the server rests soon.', during: 'The server is resting. Skating times are up.', after: 'The server should be back.' };
+// v3.41: a phase may be [words, a last sentence said in bold]
+const BOLD = { before: 'Check the rink first.', during: 'Tap a rink for its own page.', after: '' };
+const FULL = (phase) => (BOLD[phase] ? `${WORDS[phase]} ${BOLD[phase]}` : WORDS[phase]);
 /** A notice whose downtime runs from `startIn` to `endIn` minutes from the tests' "now", mentioned for an hour either side. */
-const notice = (startIn, endIn) => ({ id: 'test-cut', from: iso(NOW + (startIn - 60) * MIN), start: iso(NOW + startIn * MIN), end: iso(NOW + endIn * MIN), until: iso(NOW + (endIn + 60) * MIN), ...WORDS });
+const notice = (startIn, endIn) => ({ id: 'test-cut', from: iso(NOW + (startIn - 60) * MIN), start: iso(NOW + startIn * MIN), end: iso(NOW + endIn * MIN), until: iso(NOW + (endIn + 60) * MIN),
+    before: [WORDS.before, BOLD.before], during: [WORDS.during, BOLD.during], after: WORDS.after });
 /** The site's own config with these notices in place of its own. */
 async function withNotices(page, list) {
     await page.route('**/projects/js/config.js*', async (route) => {
@@ -25,8 +29,14 @@ test.describe('a notice for a stretch of time', () => {
             await app.open();
             const say = page.locator('.jay-say');
             await expect(say).toBeVisible({ timeout: 8000 });
-            await expect(say).toHaveText(WORDS[phase]);
+            await expect(say).toHaveText(FULL(phase));
             await expect(say).toHaveClass(/\bheld\b/);
+            // v3.41: the last sentence, the part to act on, is in bold (plain words alone have none)
+            if (BOLD[phase]) {
+                await expect(say.locator('strong')).toHaveText(BOLD[phase]);
+                expect(Number(await say.locator('strong').evaluate(e => getComputedStyle(e).fontWeight))).toBeGreaterThanOrEqual(600);
+                expect(Number(await say.evaluate(e => getComputedStyle(e).fontWeight))).toBeLessThan(600);
+            } else await expect(say.locator('strong')).toHaveCount(0);
             // on the screen, not off its edge
             const box = await say.boundingBox();
             expect(box.x).toBeGreaterThanOrEqual(0);
@@ -36,7 +46,7 @@ test.describe('a notice for a stretch of time', () => {
             await page.reload();
             await expect(page.locator('#program-list .program-item').first()).toBeVisible();
             await expect(say).toBeVisible({ timeout: 8000 });
-            await expect(say).toHaveText(WORDS[phase]);
+            await expect(say).toHaveText(FULL(phase));
             await say.locator('.jay-say-x').click();
             await expect(say).toBeHidden();
             // closed, it is still first in the jay's menu for as long as it applies
@@ -44,7 +54,8 @@ test.describe('a notice for a stretch of time', () => {
             await expect(page.locator('#popover .popover-item').first()).toHaveText('Today\'s notice');
             await page.locator('#popover .popover-item', { hasText: 'Today\'s notice' }).click();
             await expect(say).toBeVisible();
-            await expect(say).toHaveText(WORDS[phase]);
+            await expect(say).toHaveText(FULL(phase));                              // from the menu too, bold ending and all
+            if (BOLD[phase]) await expect(say.locator('strong')).toHaveText(BOLD[phase]);
             await app.noErrors();
         });
     }
@@ -59,7 +70,7 @@ test.describe('a notice for a stretch of time', () => {
         await say.click({ position: { x: 20, y: 12 } });                                               // …even on the words themselves
         await page.waitForTimeout(600);
         await expect(say).toBeVisible();
-        await expect(say).toHaveText(WORDS.during);
+        await expect(say).toHaveText(FULL('during'));
         // the time it has left: a line along its lower edge, draining over the 20 seconds it is held
         const time = await say.locator('.jay-say-time').evaluate(e => { const c = getComputedStyle(e), r = e.getBoundingClientRect(), b = e.parentElement.getBoundingClientRect(); return { secs: c.animationDuration, name: c.animationName, atFoot: Math.abs(r.bottom - b.bottom) <= 2, tall: r.height }; });
         expect(time).toMatchObject({ secs: '20s', name: 'jay-drain', atFoot: true });
@@ -120,16 +131,16 @@ test.describe('a notice for a stretch of time', () => {
         await page.keyboard.press('Escape');
         await expect(page.locator('#filters-modal')).toBeHidden();
         await expect(page.locator('.jay-say')).toBeVisible({ timeout: 10000 });
-        await expect(page.locator('.jay-say')).toHaveText(WORDS.during);
+        await expect(page.locator('.jay-say')).toHaveText(FULL('during'));
         await app.noErrors();
     });
 
     test('the notices shipped in config.js are well formed and never use a dash', async ({ page, app }) => {
         await app.open();
-        const out = await page.evaluate(() => (window.SkateConfig.notices || []).map(n => ({ ok: ['from', 'start', 'end', 'until'].every(k => Number.isFinite(Date.parse(n[k]))) && Date.parse(n.from) <= Date.parse(n.start) && Date.parse(n.start) < Date.parse(n.end) && Date.parse(n.end) <= Date.parse(n.until), id: n.id, words: [n.before, n.during, n.after] })));
+        const out = await page.evaluate(() => (window.SkateConfig.notices || []).map(n => ({ ok: ['from', 'start', 'end', 'until'].every(k => Number.isFinite(Date.parse(n[k]))) && Date.parse(n.from) <= Date.parse(n.start) && Date.parse(n.start) < Date.parse(n.end) && Date.parse(n.end) <= Date.parse(n.until), id: n.id, words: [n.before, n.during, n.after].flat().filter(w => w !== '') })));
         for (const n of out) {
             expect(n.ok, n.id).toBe(true);
-            for (const w of n.words) { expect(typeof w).toBe('string'); expect(w.length).toBeGreaterThan(20); expect(w).not.toMatch(/[—–]/); }
+            for (const w of n.words) { expect(typeof w).toBe('string'); expect(w.length).toBeGreaterThan(15); expect(w).not.toMatch(/[—–]/); }
         }
     });
 });

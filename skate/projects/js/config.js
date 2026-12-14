@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.40',
+    version: '3.41',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -55,17 +55,23 @@ window.SkateConfig = {
     // server at home: chat, DMs and the ten-minute closure checks live there; the schedule itself does not.
     //   from … until: when the jay mentions it at all (a little before, a little after)
     //   start … end:  the downtime itself. The words change at each: `before`, `during`, `after`.
+    //                 Each is the words, or [words, a last sentence said in bold] (v3.41).
     // The jay holds the words up for 20 seconds on every visit while they apply (v3.39), and its menu has them.
     // Times carry their offset, so they mean the same instant wherever the visitor is. An entry past its `until`
     // does nothing and can be deleted whenever. No dashes in the words (the app's rule for its text).
     notices: [
         { id: 'power-2026-12-14',
           from: '2026-12-14T08:00:00-05:00', start: '2026-12-14T10:00:00-05:00', end: '2026-12-14T13:00:00-05:00', until: '2026-12-14T13:45:00-05:00',
-          before: 'Heads up: our server loses power today, 10 am to 1 pm. Skating times stay up. Chat will be off and closure notices may lag, so check the rink\'s page before you go.',
-          during: 'Our server has no power until about 1 pm (a planned cut). Skating times are up. Chat is off and closure notices may lag: tap a rink\'s name for its own page.',
-          after: 'The planned power cut at our server was due to end at 1 pm. If chat is still quiet, it is on its way back.' }
+          before: ['Heads up: our server loses power today, 10 am to 1 pm. Skating times stay up.', 'Chat will be off and closure notices may lag, so check the rink\'s page before you go.'],
+          during: ['Our server has no power until about 1 pm (a planned cut). Skating times are up.', 'Chat is off and closure notices may lag: tap a rink\'s name for its own page.'],
+          after: ['The planned power cut at our server was due to end at 1 pm.', 'If chat is still quiet, it is on its way back.'] }
     ],
     changelog: [
+        {
+            v: '3.41', date: '2026-12-14', items: [
+                'The last sentence of the blue jay\'s notice, the part to act on, is now in bold.'
+            ]
+        },
         {
             v: '3.40', date: '2026-12-14', items: [
                 'If the schedule stops arriving part of the way from our server (a power cut there, a bad connection), the app no longer sits on "Loading" for as long as the browser will wait. After 10 seconds it shows the copy kept with the site.'

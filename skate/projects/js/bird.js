@@ -142,6 +142,11 @@ window.SkateBird = (() => {
         hush(true);
         const hold = Number(opts.hold) > 0 ? Math.min(60, Number(opts.hold)) : 0;
         bubble.textContent = text;
+        if (opts.strong) {                                    // v3.41: words to finish on, in bold (a notice's last sentence)
+            const b = document.createElement('strong');
+            b.textContent = String(opts.strong);
+            bubble.append(' ', b);
+        }
         bubble.classList.toggle('held', !!hold);
         if (hold) {
             // (no words inside the two: what the bubble says is still exactly `text`)
@@ -190,9 +195,10 @@ window.SkateBird = (() => {
     let news = null;         // v3.38: the app's notice for right now (a function → its words, or '' when there is none)
     function menu() {
         const next = (list, key) => list[turn[key]++ % list.length];
-        const today = typeof news === 'function' ? news() : '';
+        const told = typeof news === 'function' ? news() : null;            // its words, or { text, strong }
+        const today = told && typeof told === 'object' ? told : (told ? { text: String(told) } : null);
         return [
-            ...(today ? [{ label: 'Today\'s notice', onClick: () => say(today, { hold: 20 }) }] : []),
+            ...(today && today.text ? [{ label: 'Today\'s notice', onClick: () => say(today.text, { hold: 20, strong: today.strong }) }] : []),
             { label: 'A tip', onClick: () => say(next(TIPS, 'tip')) },
             { label: 'How cold is it?', onClick: () => say(weatherLine()) },
             { label: 'A blue jay fact', onClick: () => say(next(FACTS, 'fact')) },
