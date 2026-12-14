@@ -811,8 +811,8 @@ safety net and the offline copy. A reply from the home server that stalls
 part-way counts as a failure after 10 seconds (`REMOTE_TIMEOUT_MS`, v3.40);
 before that the schedule could sit on "Loading" indefinitely.
 
-**When the home server is going to be away** (a power cut in its building,
-2026-12-14). The schedule stays up from the committed copies; chat, DMs and
+**When the home server is going to be away** (first prepared for a power cut
+in its building on 2026-12-14, which was then called off). The schedule stays up from the committed copies; chat, DMs and
 the ten-minute alert passes stop. Two things to do beforehand:
 1. Tell visitors: an entry in `notices` in `config.js` (`from`/`until` for
    when it is mentioned at all, `start`/`end` for the downtime, and the words
