@@ -1,6 +1,8 @@
 // v3.38: a notice for a stretch of time (config.js `notices`), said by the blue jay. Made for planned downtime of the
-// server at home: the jay says the words for the hour (before, during, after) once on a device, keeps them in its menu
-// while they apply, and says nothing outside those hours. Cut short by a scroll, it says them again when things are quiet.
+// server at home: the jay says the words for the hour (before, during, after), keeps them in its menu while they apply,
+// and says nothing outside those hours.
+// v3.39: the words are held up: a scroll or a stray tap no longer drops them, their time shows running out, a ✕ closes
+// them, and they are said on every visit while they apply (the app on a home screen included), not once on a device.
 const { test, expect, NOW_ISO } = require('./fixtures');
 
 const NOW = new Date(NOW_ISO).getTime(), MIN = 60000;
@@ -15,59 +17,96 @@ async function withNotices(page, list) {
         await route.fulfill({ response: res, body: `${await res.text()}\n;window.SkateConfig.notices = ${JSON.stringify(list)};` });
     });
 }
-const told = (page) => page.evaluate(() => SkateSettings.get('noticeTold') || null);
 
 test.describe('a notice for a stretch of time', () => {
     for (const [phase, startIn, endIn] of [['before', 30, 210], ['during', -30, 150], ['after', -200, -20]]) {
-        test(`${phase} the downtime the blue jay says that hour's words, once on a device, and keeps them in its menu`, async ({ page, app }) => {
+        test(`${phase} the downtime the blue jay says that hour's words, on every visit, and keeps them in its menu`, async ({ page, app }) => {
             await withNotices(page, [notice(startIn, endIn)]);
             await app.open();
             const say = page.locator('.jay-say');
             await expect(say).toBeVisible({ timeout: 8000 });
             await expect(say).toHaveText(WORDS[phase]);
+            await expect(say).toHaveClass(/\bheld\b/);
             // on the screen, not off its edge
             const box = await say.boundingBox();
             expect(box.x).toBeGreaterThanOrEqual(0);
             expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize().width + 0.5);
-            await expect.poll(() => told(page), { timeout: 6000 }).toBe(`test-cut:${phase}`);         // up long enough to be read: told
 
-            // a second look at the site does not say it again by itself
+            // the next visit says it again (an installed copy shares its storage with the browser: "once on a device" hid it there)
             await page.reload();
             await expect(page.locator('#program-list .program-item').first()).toBeVisible();
-            await page.waitForTimeout(4500);
-            await expect(page.locator('.jay-say')).toBeHidden();
-            // the menu still has it, first, for as long as it applies
+            await expect(say).toBeVisible({ timeout: 8000 });
+            await expect(say).toHaveText(WORDS[phase]);
+            await say.locator('.jay-say-x').click();
+            await expect(say).toBeHidden();
+            // closed, it is still first in the jay's menu for as long as it applies
             await page.click('#jay');
             await expect(page.locator('#popover .popover-item').first()).toHaveText('Today\'s notice');
             await page.locator('#popover .popover-item', { hasText: 'Today\'s notice' }).click();
-            await expect(page.locator('.jay-say')).toBeVisible();
-            await expect(page.locator('.jay-say')).toHaveText(WORDS[phase]);
+            await expect(say).toBeVisible();
+            await expect(say).toHaveText(WORDS[phase]);
             await app.noErrors();
         });
     }
+
+    test('it stays through a scroll and a stray tap, shows its time running out, and goes by its ✕', async ({ page, app }) => {
+        await withNotices(page, [notice(-30, 150)]);
+        await app.open();
+        const say = page.locator('.jay-say');
+        await expect(say).toBeVisible({ timeout: 8000 });
+        await page.evaluate(() => { document.getElementById('programs-panel').scrollTop = 60; });     // the visitor scrolls at once
+        await page.locator('.day-head, .status-line, #programs-panel').first().click({ position: { x: 5, y: 5 }, force: true });   // …and taps somewhere
+        await say.click({ position: { x: 20, y: 12 } });                                               // …even on the words themselves
+        await page.waitForTimeout(600);
+        await expect(say).toBeVisible();
+        await expect(say).toHaveText(WORDS.during);
+        // the time it has left: a line along its lower edge, draining over the 20 seconds it is held
+        const time = await say.locator('.jay-say-time').evaluate(e => { const c = getComputedStyle(e), r = e.getBoundingClientRect(), b = e.parentElement.getBoundingClientRect(); return { secs: c.animationDuration, name: c.animationName, atFoot: Math.abs(r.bottom - b.bottom) <= 2, tall: r.height }; });
+        expect(time).toMatchObject({ secs: '20s', name: 'jay-drain', atFoot: true });
+        expect(time.tall).toBeGreaterThanOrEqual(2);
+        // the ✕: a real target, named for a screen reader, and it closes
+        const x = say.locator('.jay-say-x');
+        await expect(x).toHaveAttribute('aria-label', 'Close this notice');
+        const xb = await x.boundingBox();
+        expect(Math.min(xb.width, xb.height)).toBeGreaterThanOrEqual(32);
+        await x.click();
+        await expect(say).toBeHidden();
+        await page.waitForTimeout(3200);
+        await expect(say).toBeHidden();                                                                // closed is closed: not said again on this visit
+        await app.noErrors();
+    });
+
+    test('a held line goes by itself when its time is up; an ordinary line still goes at the first scroll', async ({ page, app }) => {
+        await app.open();
+        const say = page.locator('.jay-say');
+        await page.evaluate(() => SkateBird.say('Two seconds of your time.', { hold: 2 }));
+        await expect(say).toBeVisible();
+        await expect(say).toHaveClass(/\bheld\b/);
+        await page.evaluate(() => window.dispatchEvent(new Event('scroll')));
+        await page.waitForTimeout(900);
+        await expect(say).toBeVisible();                                                               // held through the scroll
+        await expect(say).toBeHidden({ timeout: 4000 });                                               // …and gone when its two seconds are up
+        // an ordinary line: no ✕, no time, dropped by a scroll as before
+        await page.evaluate(() => SkateBird.say('Just a word.'));
+        await expect(say).toBeVisible();
+        await expect(say).not.toHaveClass(/\bheld\b/);
+        await expect(say.locator('.jay-say-x')).toHaveCount(0);
+        await page.evaluate(() => window.dispatchEvent(new Event('scroll')));
+        await expect(say).toBeHidden();
+        // a new line replaces a held one
+        await page.evaluate(() => { SkateBird.say('Held.', { hold: 30 }); SkateBird.say('Next.'); });
+        await expect(say).toHaveText('Next.');
+        await expect(say).not.toHaveClass(/\bheld\b/);
+        await app.noErrors();
+    });
 
     test('outside its hours nothing is said and the menu has no notice', async ({ page, app }) => {
         await withNotices(page, [notice(120, 300), { ...notice(-600, -300), id: 'long-over' }]);      // one not due for an hour yet, one over for hours
         await app.open();
         await page.waitForTimeout(4500);
         await expect(page.locator('.jay-say')).toBeHidden();
-        expect(await told(page)).toBe(null);
         await page.click('#jay');
         await expect(page.locator('#popover .popover-item')).toHaveText(['A tip', 'How cold is it?', 'A blue jay fact', 'Feed the bird', 'Sit still']);
-        await app.noErrors();
-    });
-
-    test('cut short by a scroll before it could be read, it is said again once things are quiet', async ({ page, app }) => {
-        await withNotices(page, [notice(-30, 150)]);
-        await app.open();
-        const say = page.locator('.jay-say');
-        await expect(say).toBeVisible({ timeout: 8000 });
-        await page.evaluate(() => { document.getElementById('programs-panel').scrollTop = 40; });     // the visitor scrolls at once: the jay drops its words
-        await expect(say).toBeHidden();
-        expect(await told(page)).toBe(null);                                                           // not read: not told
-        await expect(say).toBeVisible({ timeout: 12000 });                                             // …so it says them again
-        await expect(say).toHaveText(WORDS.during);
-        await expect.poll(() => told(page), { timeout: 6000 }).toBe('test-cut:during');
         await app.noErrors();
     });
 
@@ -85,7 +124,7 @@ test.describe('a notice for a stretch of time', () => {
         await app.noErrors();
     });
 
-    test('the notice shipped today reads right at each hour and never uses a dash', async ({ page, app }) => {
+    test('the notices shipped in config.js are well formed and never use a dash', async ({ page, app }) => {
         await app.open();
         const out = await page.evaluate(() => (window.SkateConfig.notices || []).map(n => ({ ok: ['from', 'start', 'end', 'until'].every(k => Number.isFinite(Date.parse(n[k]))) && Date.parse(n.from) <= Date.parse(n.start) && Date.parse(n.start) < Date.parse(n.end) && Date.parse(n.end) <= Date.parse(n.until), id: n.id, words: [n.before, n.during, n.after] })));
         for (const n of out) {

@@ -730,10 +730,13 @@ window.SkateApp = (() => {
     /* ---------- v3.38: a notice for a stretch of time (CFG.notices), said by the blue jay ----------
      * For planned downtime of the server at home (first: a power cut in its building, 2026-12-14). The schedule stays
      * up from the copies kept with the site; chat and DMs do not, and closure checks may run behind. Nothing is added
-     * to the screen: the jay says the words for the hour (before, during, after) once on a device, and "Today's
-     * notice" in its menu says them again. Like the one-week notice below, it counts as told once it has been up 2.5
-     * seconds; cut short by a scroll it is said again when things are quiet, three tries for each set of words.
+     * to the screen: the jay says the words for the hour (before, during, after), and "Today's notice" in its menu
+     * says them again.
+     * v3.39: it holds them up for NOTICE_HOLD seconds (a scroll or a stray tap no longer drops them: see bird.js say),
+     * and says them on every visit while they apply, not once on a device: the first telling was gone at the first
+     * scroll, and an installed copy that shares its storage with the browser never said it at all.
      */
+    const NOTICE_HOLD = 20;
     function noticeNow(now = Date.now()) {
         for (const n of CFG.notices || []) {
             const at = (k) => Date.parse(n[k]);
@@ -743,28 +746,21 @@ window.SkateApp = (() => {
         }
         return null;
     }
-    const noticeDue = () => { const n = noticeNow(); return n && SkateSettings.get('noticeTold') !== n.key ? n : null; };
-    let noticeTries = 0, noticeTimer = 0, noticeArmed = false, noticeFor = '';
+    let noticeSaid = '', noticeTimer = 0, noticeArmed = false;      // said: the words already said since this page was opened
+    const noticeDue = () => { const n = noticeNow(); return n && n.key !== noticeSaid ? n : null; };
     /** Have the jay say it, `delay` ms from now, unless the visitor is in the middle of something: then a little later. */
     function noticeSoon(delay) {
         clearTimeout(noticeTimer);
         noticeArmed = false;
-        const due = noticeDue();
-        if (due && due.key !== noticeFor) { noticeFor = due.key; noticeTries = 0; }      // the hour turned: new words, new tries
-        if (!due || noticeTries >= 3) return;
+        if (!noticeDue()) return;
         noticeArmed = true;
         noticeTimer = setTimeout(() => {
             noticeArmed = false;
             const n = noticeDue();
             if (!n || !window.SkateBird || typeof SkateBird.say !== 'function') return;
             if (Modal.any() || SkateTour.running || SkateBird.pointing || !SkateBird.atHome || document.visibilityState !== 'visible') { noticeSoon(4000); return; }
-            noticeTries++;
-            SkateBird.say(n.text);
-            setTimeout(() => {
-                const up = document.querySelector('.jay-say:not(.hidden)');
-                if (up && up.textContent === n.text) SkateSettings.note('noticeTold', n.key);      // (noted, not set: a set redraws the list)
-                else noticeSoon(4000);
-            }, 2500);
+            noticeSaid = n.key;
+            SkateBird.say(n.text, { hold: NOTICE_HOLD });
         }, delay);
     }
     /** The schedule is being scrolled: a telling that is waiting its turn waits until the scrolling stops. */

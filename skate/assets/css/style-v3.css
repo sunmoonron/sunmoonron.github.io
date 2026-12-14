@@ -2442,6 +2442,15 @@ body.dark-mode .cal-tab.active { color: #0d141b; }
    turns to the side the bird is on. */
 .search-row .jay { align-self: center; margin: 0 -4px; }
 .jay-say.from-right { border-radius: 14px 4px 14px 14px; }
+
+/* v3.39: a line the jay holds (a notice for a stretch of time). It stays through scrolls and stray taps for its
+   seconds, shows them running out along its lower edge, and has a ✕ for whoever has read it. */
+.jay-say.held { padding-right: 38px; padding-bottom: 13px; overflow: hidden; cursor: default; }
+.jay-say-x { position: absolute; top: 1px; right: 1px; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--text-muted); font-size: 13px; line-height: 1; cursor: pointer; }
+.jay-say-x::before { content: '✕'; }
+.jay-say-x:hover, .jay-say-x:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
+.jay-say-time { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--acc-programs); transform-origin: left center; animation: jay-drain 20s linear forwards; }
+@keyframes jay-drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 .program-go .where-note { background: none; border: none; padding: 0 2px; font-size: 14px; line-height: 1; cursor: pointer; }
 
 /* The Map view on a phone: the day line steps aside (the day is in Filters, and a chosen day has its pill), and so does

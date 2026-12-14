@@ -815,7 +815,11 @@ the ten-minute alert passes stop. Two things to do beforehand:
 1. Tell visitors: an entry in `notices` in `config.js` (`from`/`until` for
    when it is mentioned at all, `start`/`end` for the downtime, and the words
    for `before`, `during`, `after`). The blue jay says the words for the hour
-   once on a device and keeps them in its menu ("Today's notice").
+   on every visit, holds them up for 20 seconds (a scroll or a stray tap does
+   not drop them; a line along the lower edge shows the time running out and
+   a ✕ closes them), and keeps them in its menu ("Today's notice"). An
+   installed copy on an older version shows nothing until it has taken the
+   update: its Update bar, or closing and opening it again.
 2. Keep the alerts fresh: that "GitHub cron" has run about twice a day in
    practice, not every 15 minutes, so the committed alerts would go hours
    stale. Start the listener by hand with the minutes to cover, and the one

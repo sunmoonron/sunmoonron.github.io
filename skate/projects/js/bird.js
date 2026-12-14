@@ -131,10 +131,32 @@ window.SkateBird = (() => {
         return `${base} Too warm for outdoor ice. An indoor arena is the safe bet.`;
     }
 
-    function say(text) {
+    let heldUntil = 0;       // v3.39: a line being held stays up until then (see say)
+    /**
+     * `opts.hold` (seconds, v3.39): a line that has to be read, such as a notice. It stays up that long whatever is
+     * scrolled or tapped meanwhile (an ordinary line is dropped at the first scroll), shows its time running out along
+     * its lower edge, and carries a ✕ for whoever has read it. A new line, the guide or a pointing still replaces it.
+     */
+    function say(text, opts = {}) {
         if (!bubble || !btn) return;
-        hush();
+        hush(true);
+        const hold = Number(opts.hold) > 0 ? Math.min(60, Number(opts.hold)) : 0;
         bubble.textContent = text;
+        bubble.classList.toggle('held', !!hold);
+        if (hold) {
+            // (no words inside the two: what the bubble says is still exactly `text`)
+            const x = document.createElement('button');
+            x.type = 'button';
+            x.className = 'jay-say-x';
+            x.setAttribute('aria-label', 'Close this notice');
+            x.title = 'Close. It also closes by itself.';
+            const time = document.createElement('i');
+            time.className = 'jay-say-time';
+            time.setAttribute('aria-hidden', 'true');
+            time.style.animationDuration = `${hold}s`;
+            bubble.append(x, time);
+            heldUntil = Date.now() + hold * 1000;
+        }
         const r = btn.getBoundingClientRect();
         bubble.style.top = `${Math.round(r.bottom + 8)}px`;
         // v3.29: perched toward the right (beside the address box) its line ran off the screen, or was squeezed into the
@@ -145,12 +167,15 @@ window.SkateBird = (() => {
         const fits = Math.max(8, Math.min(Math.round(r.left), innerWidth - bubble.offsetWidth - 8));
         bubble.style.left = `${fits}px`;
         bubble.classList.toggle('from-right', fits < Math.round(r.left) - 20);
-        hideTimer = setTimeout(hush, Math.min(12000, 4000 + text.length * 55));
+        hideTimer = setTimeout(() => hush(true), hold ? hold * 1000 : Math.min(12000, 4000 + text.length * 55));
     }
     let pointing = null;     // v3.24: what it is pointing out right now ({ end() }), if anything
-    function hush() {
+    /** Drop the line. `force` (exactly true): even one that is being held; without it a held line stays (a scroll, a resize, a stray tap). */
+    function hush(force) {
+        if (force !== true && heldUntil && Date.now() < heldUntil) return;
+        heldUntil = 0;
         clearTimeout(hideTimer);
-        if (bubble) { bubble.classList.add('hidden'); bubble.classList.remove('beside', 'from-right'); bubble.style.maxWidth = ''; }
+        if (bubble) { bubble.classList.add('hidden'); bubble.classList.remove('beside', 'from-right', 'held'); bubble.style.maxWidth = ''; }
         if (pointing) { const p = pointing; pointing = null; p.end(); }      // the line is gone: it stops pointing and goes home
     }
 
@@ -167,7 +192,7 @@ window.SkateBird = (() => {
         const next = (list, key) => list[turn[key]++ % list.length];
         const today = typeof news === 'function' ? news() : '';
         return [
-            ...(today ? [{ label: 'Today\'s notice', onClick: () => say(today) }] : []),
+            ...(today ? [{ label: 'Today\'s notice', onClick: () => say(today, { hold: 20 }) }] : []),
             { label: 'A tip', onClick: () => say(next(TIPS, 'tip')) },
             { label: 'How cold is it?', onClick: () => say(weatherLine()) },
             { label: 'A blue jay fact', onClick: () => say(next(FACTS, 'fact')) },
@@ -432,7 +457,7 @@ window.SkateBird = (() => {
         stopAct();
         clearTimeout(actTimer);
         clearTimeout(homeTimer);
-        hush();
+        hush(true);                 // the bird is needed elsewhere: even a held line gives way
         const f = ensureFlyer();
         const r = card.getBoundingClientRect();
         const to = { x: Math.min(innerWidth - SIZE - 6, r.right - SIZE - 14), y: Math.max(4, r.top - SIZE + 5) };
@@ -468,7 +493,7 @@ window.SkateBird = (() => {
         if ((window.SkateTour && SkateTour.running) || (window.SkateUI && SkateUI.Modal && SkateUI.Modal.any && SkateUI.Modal.any())) return false;
         const r = el.getBoundingClientRect();
         if (!r.width || !r.height) return false;
-        hush();
+        hush(true);                 // the bird is needed elsewhere: even a held line gives way
         stopAct();
         clearTimeout(actTimer);
         clearTimeout(homeTimer);
@@ -548,7 +573,7 @@ window.SkateBird = (() => {
         bubble.className = 'jay-say hidden';
         bubble.setAttribute('role', 'status');
         bubble.setAttribute('aria-live', 'polite');
-        bubble.addEventListener('click', hush);
+        bubble.addEventListener('click', (e) => hush(!!e.target.closest('.jay-say-x')));      // a held line goes only by its ✕
         document.body.appendChild(bubble);
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
