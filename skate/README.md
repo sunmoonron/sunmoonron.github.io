@@ -837,8 +837,9 @@ visitors will run the cached old copy.
   volume, the place to look if the chat gets busy (more mailbox tags would
   trade some privacy for less download). A relay still sees when an
   internet address sends or reads boxes, and how many boxes there are in
-  total; it cannot see who, to whom, or what. Our relay prunes boxes after
-  90 days, as it did old DMs.
+  total; it cannot see who, to whom, or what. Our relay keeps sealed boxes
+  with no time limit (old-style kind-4 DMs are still pruned after 90 days:
+  their content lives on in the sealed copies).
 - Public relays may prune old events — history beyond the backfill window
   isn't guaranteed, and "Clear history" is per-device (Nostr has no
   global delete).

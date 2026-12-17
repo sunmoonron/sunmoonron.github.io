@@ -70,7 +70,7 @@ window.SkateConfig = {
         {
             v: '3.43', date: '2026-12-16', items: [
                 'Chats and private messages are now sealed. Every message, reaction, photo and "here now" signal travels in a sealed box that looks like every other one, so no relay, ours included, can see who wrote it, who it is for, which group it belongs to, or how many messages any one person sends. Only the people in the conversation can open it.',
-                'Your earlier messages are kept. Your device copies them into sealed form, checks the copies are safely stored, and only a few days later removes the old, unsealed versions from the relays.',
+                'Your earlier messages are kept. Your device copies them into sealed form, checks the copies are safely stored, and only a few days later removes the old, unsealed versions from the relays. Our relay now keeps messages with no time limit (it used to clear them after 90 days).',
                 'A friend whose app has not updated yet still reaches you until February 1. Your new messages reach them as soon as their app updates.'
             ]
         },

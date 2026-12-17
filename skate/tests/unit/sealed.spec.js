@@ -104,8 +104,10 @@ test.describe('sealed boxes', () => {
             size({ type: 'delete', to: 'f'.repeat(64) })
         ]);
         expect(sizes.size).toBe(1);
-        const big = size({ type: 'attach', id: 'abcdef0123456789', part: 3, of: 18, mime: 'image/jpeg', data: 'A'.repeat(S.PART), fromName: 'A long display name here' }, { p: S.BULK });
-        expect(big).toBeLessThan(65536);
+        // the largest photo part (longest name, in 4-byte emoji, and both ids it can carry) stays under 32 KB: Primal's cap
+        const big = size({ type: 'attach', id: 'abcdef0123456789', part: 31, of: 32, mime: 'image/jpeg', data: 'A'.repeat(S.PART), fromName: '🛼'.repeat(24), mid: 'f'.repeat(64), as: 'e'.repeat(64) }, { p: S.BULK });
+        expect(big).toBeLessThan(32768);
+        expect(Math.ceil(420000 / S.PART)).toBeLessThanOrEqual(S.MAX_PARTS);   // the biggest photo the app sends fits
         // a dev-chat message at its limit (2000 characters of 4-byte emoji) still seals
         expect(size({ type: 'chat', text: '🛼'.repeat(1000) + 'x'.repeat(1000), ctx: 'v'.repeat(200) })).toBeLessThan(65536);
         expect(() => S.dm(a.sk, a.pk, b.pk, { type: 'chat', text: 'x'.repeat(40000) })).toThrow();

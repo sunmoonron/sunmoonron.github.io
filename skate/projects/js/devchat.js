@@ -6,11 +6,11 @@
  *   - Messages are sealed DMs (v3.43, sealed.js: NIP-59 gift wraps in the
  *     app's shared mailbox) from the visitor's device key to the dev key
  *     (SkateConfig.devPubkey, else ownerPubkey). Nothing else reads them, and
- *     no relay can tell they are feedback or whose; our relay prunes them
- *     after 90 days (dell-nix timer).
+ *     no relay can tell they are feedback or whose. Our relay keeps them with
+ *     no time limit (the owner's call, 2026-12-17).
  *   - Screenshots and photos ride the same channel: shrunk in the browser
- *     (≤ 1024 px JPEG), base64-split into sealed parts of ≤ 24 000 characters
- *     (a relay event is capped at 64 KB), reassembled by the reader. On a computer, paste
+ *     (≤ 1024 px JPEG), base64-split into sealed parts of ≤ 13 500 characters
+ *     (each box stays under 32 KB, the strictest backup relay's cap), reassembled by the reader. On a computer, paste
  *     (Cmd/Ctrl+V) or drop the image onto the sheet. Videos: a link.
  *   - The first message carries a context line (app version, page, browser,
  *     installed or not). The visitor never sees it; the dev does.
@@ -75,7 +75,7 @@ window.SkateDev = (() => {
         const st = SkateChat.getState();
         const owner = isOwner();
         $('devchat-title').textContent = owner ? 'Dev inbox' : 'Report a bug or send feedback';
-        $('devchat-sub').textContent = owner ? 'Every visitor thread, newest first.' : 'Straight to the dev, private, kept 90 days.';
+        $('devchat-sub').textContent = owner ? 'Every visitor thread, newest first.' : 'Straight to the dev, private and sealed.';
 
         const picker = $('devchat-threads');
         picker.innerHTML = '';

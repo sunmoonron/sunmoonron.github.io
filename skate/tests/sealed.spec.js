@@ -130,16 +130,16 @@ test.describe('sealed chat', () => {
         const w = world();
         const A = person('Ann'), B = person('Ben');
         const a = await device(browser, w, A), b = await device(browser, w, B);
-        const url = 'data:image/jpeg;base64,' + crypto.randomBytes(45000).toString('base64');     // 60 000 characters: 3 parts
+        const url = 'data:image/jpeg;base64,' + crypto.randomBytes(45000).toString('base64');     // 60 000 characters: 5 parts
         expect(await a.page.evaluate(([pk, u]) => SkateChat.sendDmImage(pk, u, { toName: 'Ben' }), [B.pk, url])).toBe(true);
         await expect.poll(async () => (await thread(b.page, A.pk)).map(m => m.src === url), { timeout: 20000 }).toEqual([true]);
         const [pa] = await thread(a.page, B.pk), [pb] = await thread(b.page, A.pk);
         expect(pa.status).toBe('sent');
         expect(pb.id).toBe(pa.id);
         const boxes = w.events(OWN);
-        expect(boxes.filter(e => e.tags.some(t => t[1] === BULK)).length).toBe(6);   // 3 parts, to them and to me
+        expect(boxes.filter(e => e.tags.some(t => t[1] === BULK)).length).toBe(10);  // 5 parts, to them and to me
         expect(boxes.filter(e => e.tags.some(t => t[1] === MAILBOX)).length).toBe(2); // the announcement, both copies
-        for (const ev of boxes) expect(JSON.stringify(ev).length).toBeLessThan(65536);
+        for (const ev of boxes) expect(JSON.stringify(ev).length).toBeLessThan(32768);   // every box fits Primal's 32 KB
         nothingNames(w, [A, B]);
         // unsend a photo: every part's box goes
         await a.page.evaluate(([pk, id]) => SkateChat.unsend('dm', pk, id), [B.pk, pa.id]);
@@ -274,6 +274,25 @@ test.describe('sealed chat', () => {
         await expect.poll(async () => (await room(b.page, groupId)).map(m => m.text), { timeout: 20000 }).toEqual(expect.arrayContaining(['Ann created the group', 'rink at 7?']));
         nothingNames(w, [A, B]);
         expect(w.asked()).not.toContain(groupId);
+    });
+
+    test('"Load earlier" pages sealed history older than the month a device reads by itself', async ({ browser }) => {
+        const w = world();
+        const A = person('Ann'), B = person('Ben');
+        const box = (text, ago) => {
+            const pack = SkateSealNode.dm(B.sk, B.pk, A.pk, { type: 'chat', text, fromName: 'Ben' }, { at: NOW_S - ago });
+            const t = pack.wraps[0].tpl;
+            return N.finalizeEvent({ ...t, created_at: NOW_S - ago, tags: [...t.tags, ['nonce', '1', '8']] }, pack.wraps[0].sk);
+        };
+        w.seed([box('from last winter', 70 * DAY), box('from six weeks ago', 42 * DAY), box('from last week', 7 * DAY)], [OWN]);
+        const a = await device(browser, w, A);
+        await expect.poll(() => texts(a.page, B.pk), { timeout: 15000 }).toEqual(['from last week']);
+        expect(await a.page.evaluate((pk) => SkateChat.loadOlder('dm', pk), B.pk)).toBeGreaterThan(0);
+        await expect.poll(() => texts(a.page, B.pk), { timeout: 15000 }).toEqual(expect.arrayContaining(['from six weeks ago', 'from last week']));
+        // keep asking until the start of the conversation
+        for (let i = 0; i < 3 && (await texts(a.page, B.pk)).length < 3; i++) await a.page.evaluate((pk) => SkateChat.loadOlder('dm', pk), B.pk);
+        expect(await texts(a.page, B.pk)).toEqual(['from last winter', 'from six weeks ago', 'from last week']);
+        nothingNames(w, [A, B]);
     });
 
     test('Allow DMs off: their sealed DM is dropped; my own still go out', async ({ browser }) => {

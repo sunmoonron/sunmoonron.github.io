@@ -942,7 +942,7 @@ const SkateChat = (() => {
                 if (was > -1) { if (thread.messages[was].reacts) msg.reacts = thread.messages[was].reacts; thread.messages[was] = msg; }
                 else { thread.messages.push(msg); thread.messages.sort((x, y) => x.ts - y.ts); applyPending(msg, isFromMe ? me : otherPubkey); }
             }
-            if (thread.messages.length > 100) thread.messages = thread.messages.slice(-100);
+            if (thread.messages.length > CONFIG.MAX_IN_MEMORY) thread.messages = thread.messages.slice(-CONFIG.MAX_IN_MEMORY);
             saveState();
             notifyUpdate();
             return;
@@ -1269,8 +1269,8 @@ const SkateChat = (() => {
     }
 
     /**
-     * A photo as sealed parts (v3.43: ≤ 24 000 base64 characters each, so a
-     * part still fits a 64 KB event after two layers of encryption), in the
+     * A photo as sealed parts (v3.43: ≤ 13 500 base64 characters each, so a
+     * part's box stays under 32 KB, which every backup relay keeps), in the
      * second shared mailbox, then a small announcement in the main one.
      * Echoes locally at once.
      */
@@ -1910,13 +1910,12 @@ const SkateChat = (() => {
         }
     }
 
-    /** Every old-style chat event on our relay (newest first, paged), handled like live ones. false: the relay did not answer. */
+    /** Every old-style chat event on our relay, from the start (newest first, paged), handled like live ones. false: the relay did not answer. */
     async function fetchLegacy() {
-        const since = nowS() - 100 * 86400;
         let until = nowS() + 900;
-        for (let page = 0; page < 20; page++) {
+        for (let page = 0; page < 40; page++) {
             let oldest = until;
-            const r = await SkateNostr.subOnce([{ kinds: [CONFIG.KINDS.DM, CONFIG.KINDS.GROUP], since, until, limit: 500 }],
+            const r = await SkateNostr.subOnce([{ kinds: [CONFIG.KINDS.DM, CONFIG.KINDS.GROUP], until, limit: 500 }],
                 (ev) => { if (ev.created_at < oldest) oldest = ev.created_at; handleIncoming(ev); }, 15000, { only: [SkateNostr.OWN], fresh: true, detail: true });
             if (!r.eose) return false;
             if (r.n < 450 || oldest >= until) return true;

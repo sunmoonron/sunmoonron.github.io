@@ -31,11 +31,14 @@
     const BULK = 'b21288ff0751dbe72e4da29b29316e1045d253d25016e1ae71a024d97c4a8ffb';      // likewise for 'toronto-skating sealed bulk v1'
     const KIND = { WRAP: 1059, SEAL: 13, PING: 21059, DM: 14, GROUP: 42, PRESENCE: 20104 };
     // A rumor is padded up to the first of these (bytes of its JSON), so the
-    // size of a box says nothing about what is in it. The last one is the most
-    // that still fits a 64 KB event after two layers of NIP-44 (see PART).
-    const BUCKETS = [512, 1024, 2048, 4096, 8192, 16384, 28672];
-    const PART = 24000;        // base64 characters of a photo per part
-    const MAX_PARTS = 24;
+    // size of a box says nothing about what is in it. 14336 is the most that
+    // still makes a box under 32 KB after two layers of NIP-44 (Primal refuses
+    // gift wraps over 32 KB; checked 2026-12-17), so every photo part and all
+    // but the longest emoji-heavy messages are kept there too; 28672 is the
+    // most that fits a 64 KB event (our relay, nos.lol).
+    const BUCKETS = [512, 1024, 2048, 4096, 8192, 14336, 28672];
+    const PART = 13500;        // base64 characters of a photo per part (its box: about 27 KB)
+    const MAX_PARTS = 40;      // a photo of up to 540 000 characters (the app sends at most 420 000)
     const SKEW = 2 * 86400;    // wrap and seal times are drawn from the last two days (NIP-59)
     const HEX64 = /^[0-9a-f]{64}$/;
 
