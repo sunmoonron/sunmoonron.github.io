@@ -165,7 +165,10 @@ Internal structure:
   on, only women's and girls' sessions show and the ages ticked mean their
   real age (`wsubs`/`wkinds` counts). A filter saved with the old
   "Women & girls" age ticked comes back as the switch (`sanitizeWomen`).
-  Their cards say "Women only" or "Girls only" (`P.womenBadge`).
+  While it is on, the sheet says the ages are theirs (heading "Ages ·
+  women & girls only", a tinted rule and switch row) and so does the
+  pill's menu title. No tag on the cards (v3.47.1, the user: the filter
+  does that job).
 - **`Render.*`** — DOM generation. `bootstrap()` builds everything the
   HTML used to hardcode; `pills` (active filters as removable pills, plus
   the standing ⭐ My rinks toggle), `filters` (the sheet, with live

@@ -179,7 +179,7 @@ async function openSheet(page) {
     if (await expand.getAttribute('aria-expanded') !== 'true') await expand.click();
 }
 
-test.describe('women & girls only (v3.47)', () => {
+test.describe('women & girls only (v3.47, v3.47.1)', () => {
     test('a switch under the ages: off, the ages are as before; on, only sessions for women and girls at the ages ticked; cards and pill say so', async ({ page, app }) => {
         addWomen(app);
         await app.open();
@@ -196,17 +196,20 @@ test.describe('women & girls only (v3.47)', () => {
         await womenBox(page).check();
         expect(await shown(page)).toEqual(['Shinny (Women)']);
         expect(await agesOffered(page)).toEqual(['Child & family 1', 'Youth 1', 'Adult 1', 'Older adult 55+ 1']);
+        // the sheet says whose ages these are now: the heading, the rule beside them, the switch's row
+        await expect(page.locator('#filters-body .fsubs.women-on .fsubs-head.women')).toHaveText('Ages · women & girls only');
+        await expect(womenBox(page).locator('xpath=..')).toHaveClass(/\bon\b/);
         await ageBox(page, 'child').check();
         await ageBox(page, 'adult').uncheck();
         expect(await shown(page)).toEqual(['Shinny: Child (Girls)']);
         await page.click('#btn-filters-close').catch(() => page.keyboard.press('Escape'));
         await expect(pill(page).locator('.pill-label')).toHaveText('Hockey: Women & girls, Child & family');
-        const card = page.locator('.program-item', { hasText: 'Shinny: Child (Girls)' });
-        await expect(card.locator('.women-badge')).toHaveText('Girls only');
-        // off again: Child is everyone's child sessions; a session for girls still wears its tag under Every age group
+        await expect(page.locator('.women-badge')).toHaveCount(0);                            // no tag on the cards: the filter does that job
+        // off again: Child is everyone's child sessions, and the sheet's ages are everyone's again
         await openSheet(page);
         await womenBox(page).uncheck();
         expect(await shown(page)).toEqual(['Shinny: Child']);
+        await expect(page.locator('#filters-body .fsubs-head.women, #filters-body .fsubs.women-on, #filters-body .fwomen.on')).toHaveCount(0);
         await app.noErrors();
     });
 
@@ -216,17 +219,25 @@ test.describe('women & girls only (v3.47)', () => {
         await app.open();
         expect(await shown(page)).toEqual(ALL_WOMEN);
         await expect(pill(page).locator('.pill-label')).toHaveText('Hockey: Women & girls');
-        await expect(page.locator('.program-item .women-badge')).toHaveCount(4);
-        await expect(page.locator('.program-item', { hasText: 'Shinny (Women)' }).locator('.women-badge')).toHaveText('Women only');
-        const ratio = await page.locator('.program-item .women-badge').first().evaluate((e) => {
-            const cs = getComputedStyle(e), rgb = (s) => s.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number);
+        await expect(page.locator('.women-badge')).toHaveCount(0);
+        // the sheet says whose ages these are, readable in this theme
+        await openSheet(page);
+        const contrast = (loc) => loc.evaluate((e) => {
+            const parse = (s) => { const v = (s.match(/[\d.]+/g) || []).map(Number); return s.startsWith('color(') ? [...v.slice(0, 3).map(x => x * 255), v[3] ?? 1] : v; };
+            let n = e, bg = null;
+            while (n) { const c = parse(getComputedStyle(n).backgroundColor); if (c.length >= 3 && (c.length < 4 || c[3] > 0.5)) { bg = c.slice(0, 3); break; } n = n.parentElement; }
             const lum = (c) => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-            const a = lum(rgb(cs.color)), b = lum(rgb(cs.backgroundColor));
-            return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+            const x = lum(parse(getComputedStyle(e).color).slice(0, 3)), y = lum(bg || [255, 255, 255]);
+            return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
         });
-        expect(ratio).toBeGreaterThan(4.5);
+        const head = page.locator('#filters-body .fsubs-head.women');
+        await expect(head).toHaveText('Ages · women & girls only');
+        expect(await contrast(head)).toBeGreaterThan(4.5);
+        expect(await contrast(womenBox(page).locator('xpath=..').locator('.fcheck-label'))).toBeGreaterThan(4.5);
+        await page.click('#btn-filters-close');
         // the pill's menu: the switch is its last line, ticked; off shows every hockey session again
         await pill(page).click();
+        await expect(page.locator('#popover .popover-title')).toHaveText('Hockey: women & girls only');   // the menu says so too
         const sw = () => page.locator('#popover .popover-item', { hasText: 'Women & girls only' });
         await expect(sw()).toContainText('✓');
         await sw().click();

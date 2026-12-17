@@ -203,13 +203,6 @@ window.SkateApp = (() => {
             if (min != null) return `<span class="age-badge">${min >= 18 ? 'Adults' : 'Ages'} ${min}+</span>`;
             if (max != null) return `<span class="age-badge">Up to ${max}</span>`;
             return '<span class="age-badge all-ages">All Ages</span>';
-        },
-        /** v3.47: who may come, on a session only for women and girls ("Women only", "Girls only"): a hard limit, so it shows. */
-        womenBadge(p) {
-            if (!P.isWomen(p)) return '';
-            const ag = P.ageGroup(p);
-            const who = ag === 'child' || ag === 'youth' ? 'Girls only' : ag === 'adult' || ag === 'older' ? 'Women only' : 'Women & girls only';
-            return `<span class="women-badge" title="Only for women and girls">${who}</span>`;
         }
     };
 
@@ -1006,7 +999,8 @@ window.SkateApp = (() => {
         const sel = S.types[cat], known = (cat === 'hockey' && kindNow() ? (w ? d.kindWomen : d.kindAges).get(kindNow()) : (w ? d.womenAges : d.ages).get(cat)) || new Set();
         return CFG.subTypes.filter(x => x.id !== 'women' && (known.has(x.id) || (Array.isArray(sel) && sel.includes(x.id))));   // v3.47: Women & girls is the switch below them
     };
-    const subMenuTitle = (cat) => (cat === 'hockey' && kindsPresent().length > 1 ? 'Hockey: kind and age' : CAT_LABEL(cat) + ': age groups');
+    const subMenuTitle = (cat) => (womenOn(cat) ? `${CAT_LABEL(cat)}: women & girls only`        // v3.47.1: the menu's title says whose ages these are
+        : cat === 'hockey' && kindsPresent().length > 1 ? 'Hockey: kind and age' : CAT_LABEL(cat) + ': age groups');
 
     // The everyday kinds sit first; everything else is one "Other" group
     // (its members stay separate categories in S.types, the group is just
@@ -1061,7 +1055,10 @@ window.SkateApp = (() => {
             else row.appendChild(el('span', { class: 'fexpand-spacer', 'aria-hidden': 'true' }));   // keeps the counts in one column
             host.appendChild(row);
             if (hasSubs) {
-                const subs = el('div', { class: 'fsubs' + (open ? '' : ' hidden') });
+                // v3.47.1: with Women & girls only on, the ages under it are theirs, and the sheet says so (heading, rule, switch)
+                const wOn = !!sel && womenOn(cat.id);
+                const ageHead = `${cat.id === 'hockey' && kindNow() ? `Ages in ${KIND_OF(kindNow()).label.toLowerCase()}` : 'Ages'}${wOn ? ' · women & girls only' : ''}`;
+                const subs = el('div', { class: 'fsubs' + (open ? '' : ' hidden') + (wOn ? ' women-on' : '') });
                 if (hasKinds) {
                     // v3.14: ticks like everything else. Hockey on ticks both; untick one to hide its sessions.
                     subs.appendChild(el('div', { class: 'fsubs-head' }, ['Kind']));
@@ -1070,8 +1067,8 @@ window.SkateApp = (() => {
                         c.appendChild(count(((womenOn(cat.id) ? facet.wkinds : facet.kinds) || {})[k.id] || 0));   // v3.47: the switch's side when on
                         subs.appendChild(c);
                     });
-                    if (hasAges) subs.appendChild(el('div', { class: 'fsubs-head' }, [kindNow() ? `Ages in ${KIND_OF(kindNow()).label.toLowerCase()}` : 'Ages']));
-                }
+                    if (hasAges) subs.appendChild(el('div', { class: 'fsubs-head' + (wOn ? ' women' : '') }, [ageHead]));
+                } else if (hasAges && wOn) subs.appendChild(el('div', { class: 'fsubs-head women' }, [ageHead]));
                 if (hasAges) subsPresent.forEach(x => {
                     const on = sel === 'all' || (Array.isArray(sel) && sel.includes(x.id));
                     const c = check(x.label, !!sel && on, { type: cat.id, sub: x.id });
@@ -1080,7 +1077,7 @@ window.SkateApp = (() => {
                 });
                 if (hasW) {
                     // v3.47: only sessions for women and girls, at the ages ticked above
-                    const c = check('Women & girls only', !!sel && womenOn(cat.id), { women: cat.id }, ' fwomen');
+                    const c = check('Women & girls only', wOn, { women: cat.id }, ' fwomen' + (wOn ? ' on' : ''));
                     c.appendChild(count(womenCount(cat.id, facet)));
                     subs.appendChild(c);
                 }
@@ -1905,7 +1902,7 @@ window.SkateApp = (() => {
                 ${goHtml}
                 ${alertHtml}${unverifiedHtml}
                 <div class="program-footer">
-                    <div class="program-badges">${P.tagFor(p)}${P.ageBadge(p)}${P.womenBadge(p)}${isOutdoor(p) ? '<span class="ice-badge" title="Outdoor ice. It can close in warm, wet or very cold weather.">Outdoor</span>' : ''}${price}${padsBadge}${factsBadge}${lendBadge}${spotsBadge}</div>
+                    <div class="program-badges">${P.tagFor(p)}${P.ageBadge(p)}${isOutdoor(p) ? '<span class="ice-badge" title="Outdoor ice. It can close in warm, wet or very cold weather.">Outdoor</span>' : ''}${price}${padsBadge}${factsBadge}${lendBadge}${spotsBadge}</div>
                     <div class="program-actions">${actionHtml}</div>
                     <div class="program-links">${registerLink}</div>
                     ${noteBadge ? `<div class="program-note">${noteBadge}</div>` : ''}
