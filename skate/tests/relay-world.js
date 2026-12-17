@@ -17,7 +17,8 @@ const path = require('path');
 
 const N = new Function(fs.readFileSync(path.join(__dirname, '..', '..', 'assets', 'js', 'nostr.bundle.js'), 'utf8') + '\n; return NostrTools;')();
 const OWN = 'wss://skate-relay.ronishbhatt.com';
-const PUBLIC = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net'];
+const PUBLIC = ['wss://nostr.mom', 'wss://nos.lol', 'wss://relay.primal.net'];
+const CLEANUP = ['wss://relay.damus.io'];   // the relay the pool used before v3.44: old events there still get deletion requests
 const MAILBOX = 'aa6d5f74f41ae1b62ec9a51c24217cb772b39379550903b1738c6d3fcb66b217';
 const BULK = 'b21288ff0751dbe72e4da29b29316e1045d253d25016e1ae71a024d97c4a8ffb';
 const SKATE_KINDS = { 42: 8, 4: 8, 20104: 8, 1059: 8, 21059: 8, 1111: 12, 7: 16, 30023: 20, 5: 8, 30000: 0, 30001: 0 };
@@ -65,7 +66,7 @@ function matches(f, ev) {
 }
 
 function world({ policy = true, down = [] } = {}) {
-    const stores = new Map([OWN, ...PUBLIC].map(u => [u, new Map()]));
+    const stores = new Map([OWN, ...PUBLIC, ...CLEANUP].map(u => [u, new Map()]));
     const live = new Set();                      // { url, ws, id, filters }
     const log = { reqs: [], published: [], rejected: [], connections: [] };
 
@@ -133,4 +134,4 @@ function world({ policy = true, down = [] } = {}) {
     return api;
 }
 
-module.exports = { world, N, OWN, PUBLIC, MAILBOX, BULK, powBits, ownPolicy, matches };
+module.exports = { world, N, OWN, PUBLIC, CLEANUP, MAILBOX, BULK, powBits, ownPolicy, matches };

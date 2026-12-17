@@ -3868,9 +3868,9 @@ window.SkateApp = (() => {
     const COMMUNITY_SCRIPTS = [
         '../assets/js/nostr.bundle.js?v=1',
         'projects/js/moderation.js?v=8',
-        'projects/js/nostr-core.js?v=6',
+        'projects/js/nostr-core.js?v=7',
         'projects/js/sealed.js?v=1',
-        'projects/js/chat-v2.js?v=20',
+        'projects/js/chat-v2.js?v=21',
         'projects/js/devchat.js?v=10',
         'projects/js/guides.js?v=6',
         'projects/js/profanity-list.js?v=1'

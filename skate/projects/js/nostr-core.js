@@ -17,8 +17,12 @@ const SkateNostr = (() => {
     // kinds, each gated by the same NIP-13 proof-of-work tiers the client
     // mines (moderation.js POW) — unmined events get an OK:false from it,
     // which is harmless: publish() resolves on the first relay that accepts.
-    const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://skate-relay.ronishbhatt.com'];
+    // v3.44: nostr.mom took Damus's place. Tested 2026-12-17 with throwaway boxes: Damus answered OK to sealed
+    // boxes but kept none; nostr.mom keeps every size, hands them to anyone and still had gift wraps 228 days old.
+    const RELAYS = ['wss://nostr.mom', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://skate-relay.ronishbhatt.com'];
     const OWN = 'wss://skate-relay.ronishbhatt.com';
+    // Relays the pool used before, which may still hold old-style chat events: deletion requests go there too.
+    const CLEANUP = ['wss://relay.damus.io'];
     const wants = (sub, url) => !sub.only || sub.only.includes(url);
     const MAX_SEEN = 4000;
 
@@ -224,6 +228,23 @@ const SkateNostr = (() => {
     const isOpen = (url) => relays.get(url)?.status === 'open';
 
     /**
+     * v3.44: one event to relays outside the pool, each on a socket of its own that closes after the answer
+     * (deletion requests for old-style events still reach the relay the pool used to include). → [ok per url]
+     */
+    function publishOnce(urls, event, timeoutMs = 6000) {
+        return Promise.all((urls || []).map(url => new Promise((resolve) => {
+            let ws = null, done = false;
+            const finish = (ok) => { if (done) return; done = true; clearTimeout(timer); try { if (ws) ws.close(); } catch {} resolve(ok); };
+            const timer = setTimeout(() => finish(false), timeoutMs);
+            try { ws = new WebSocket(url); } catch { finish(false); return; }
+            ws.onopen = () => { try { ws.send(JSON.stringify(['EVENT', event])); } catch { finish(false); } };
+            ws.onmessage = (m) => { let d; try { d = JSON.parse(m.data); } catch { return; } if (d[0] === 'OK' && d[1] === event.id) finish(!!d[2]); };
+            ws.onerror = () => finish(false);
+            ws.onclose = () => finish(false);
+        })));
+    }
+
+    /**
      * Phones freeze sockets in the background and hand back a dead "open"
      * one: ask each open relay for one event and close any that stays silent
      * for 6 s, so the normal reconnect + subscription replay kicks in.
@@ -249,7 +270,7 @@ const SkateNostr = (() => {
 
     function onStatus(cb) { statusCbs.push(cb); cb({ connected: connectedCount(), total: RELAYS.length }); }
 
-    return { start, stop, sub, unsub, subOnce, publish, onStatus, connectedCount, checkAlive, forget, isOpen, OWN, RELAYS, get stopped() { return stopped; } };
+    return { start, stop, sub, unsub, subOnce, publish, publishOnce, onStatus, connectedCount, checkAlive, forget, isOpen, OWN, RELAYS, CLEANUP, get stopped() { return stopped; } };
 })();
 if (typeof window !== 'undefined') window.SkateNostr = SkateNostr;
 

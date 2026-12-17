@@ -1019,7 +1019,10 @@ const SkateChat = (() => {
         const r = kind === 'dm' ? await publishDm(convId, payload) : await publishToGroup(convId, payload);
         try {
             if (sealed) await dropWraps(w);
-            else if (/^[0-9a-f]{64}$/.test(msgId)) await signAndSend({ kind: 5, content: 'unsent', tags: [['e', msgId]], created_at: nowS() }, SkateMod.POW.chat);
+            else if (/^[0-9a-f]{64}$/.test(msgId)) {
+                const d = await signAndSend({ kind: 5, content: 'unsent', tags: [['e', msgId]], created_at: nowS() }, SkateMod.POW.chat);
+                await SkateNostr.publishOnce(SkateNostr.CLEANUP, d.event);   // an old message may sit on a relay the app no longer uses
+            }
         } catch {}
         return r.ok;
     }
@@ -2105,6 +2108,8 @@ const SkateChat = (() => {
             const chunk = ids.slice(i, i + 50);
             const r = await signAndSend({ kind: 5, content: '', tags: chunk.map(id => ['e', id]), created_at: nowS() }, SkateMod.POW.chat);
             if (r.ok) chunk.forEach(id => asked.add(id));
+            // and to the relays the app used before (v3.44: Damus), which may hold copies of the same old events
+            try { await SkateNostr.publishOnce(SkateNostr.CLEANUP, r.event); } catch {}
             await sleep(300);
         }
         mig.deleted = [...asked].slice(-5000);

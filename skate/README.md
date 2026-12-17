@@ -49,7 +49,7 @@ the whole UI with zero markup changes.
 │  moderation.js (profanity + PoW)         nostr-core.js (relay pool)    │
 │                                               │ WebSockets             │
 │  api.js ◄── storage.js   settings.js          ▼                        │
-│  (city data)  (cache)    (prefs)   damus / nos.lol / primal / own relay │
+│  (city data)  (cache)    (prefs)   nostr.mom / nos.lol / primal / own   │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -187,7 +187,8 @@ Internal structure:
 ### Social / network layer
 
 **`projects/js/nostr-core.js`** — `SkateNostr`, one shared relay pool for
-the whole app (4 sockets total: `relay.damus.io`, `nos.lol`,
+the whole app (4 sockets total: `nostr.mom` (v3.44, in place of
+`relay.damus.io`, which accepted sealed boxes but kept none), `nos.lol`,
 `relay.primal.net` and the site's own `skate-relay.ronishbhatt.com` — a
 strfry whose write policy admits only this app's kinds, each gated by the
 same NIP-13 proof-of-work tiers the client mines, plus the site owner's

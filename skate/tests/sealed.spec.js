@@ -6,7 +6,7 @@
 // brand-new device still restores the whole history.
 const crypto = require('crypto');
 const { test, expect, NOW_ISO, prepare } = require('./fixtures');
-const { world, N, OWN, PUBLIC, MAILBOX, BULK } = require('./relay-world');
+const { world, N, OWN, PUBLIC, CLEANUP, MAILBOX, BULK } = require('./relay-world');
 globalThis.NostrTools = N;
 const SkateSealNode = require('../projects/js/sealed.js');
 
@@ -182,6 +182,7 @@ test.describe('sealed chat', () => {
         const b2 = oldDm(B, A, { type: 'react', to: a2.id, e: '👍', on: 1, fromName: 'Ben' }, NOW_S - 8 * DAY + 100);
         const b3 = oldDm(B, A, { type: 'chat', text: 'yes!', fromName: 'Ben', toName: 'Ann' }, NOW_S - 7 * DAY);
         w.seed([a1, b1, a2, p0, p1, b2, b3]);
+        w.seed([a1, a2, p0, p1, b1], CLEANUP);                           // Damus, which the app no longer reads, kept some too
         const onlyHere = 'f'.repeat(56) + '00c0ffee';                  // Ann sent this while our relay was down: no event left anywhere
         // what Ann's old app had saved on her phone
         const saved = {
@@ -218,6 +219,9 @@ test.describe('sealed chat', () => {
         await open(a.page, a.app);
         await expect.poll(() => [a1, a2, p0, p1].map(ev => w.has(ev.id)), { timeout: 30000 }).toEqual([false, false, false, false]);
         for (const ev of [b1, b2, b3]) expect(w.has(ev.id)).toBe(true);           // Ben's are his to delete
+        // the relay the app used before still gets the deletion requests, and only for Ann's own events
+        await expect.poll(() => [a1, a2, p0, p1, b1].map(ev => w.has(ev.id, CLEANUP[0])), { timeout: 15000 }).toEqual([false, false, false, false, true]);
+        expect(w.log.reqs.some(r => r.url === CLEANUP[0])).toBe(false);          // and it is never asked anything
         const deletions = w.log.published.filter(p => p.ev.kind === 5 && p.ev.pubkey === A.pk);
         expect(deletions.length).toBeGreaterThan(0);
         expect(new Set(deletions.flatMap(d => d.ev.tags.filter(t => t[0] === 'e').map(t => t[1])))).toEqual(new Set([a1.id, a2.id, p0.id, p1.id, onlyHere]));
