@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.47.3',
+    version: '3.48',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,20 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.48', date: '2026-12-17', items: [
+                'Blue-jay stickers: twelve of our own little jay, from LOL and YAY! to Brrr in an ice cube, Oof on the ice and Beep beep on an ice resurfacer. Tap the jay next to the message box. More can be added any time.',
+                'Polls: Make a poll from a chat\'s menu (⋯). One tap to vote, and the results show as you go.',
+                'I\'m going: under a session someone shares, one tap says you are coming, and everyone sees who is.',
+                'Pin a message at the top of a DM or your group: for 24 hours, 7 days, or until unpinned.',
+                'Notifications per chat: every message, only mentions and replies, or off for 8 hours, a week, or for good.',
+                'Search a chat (from its menu), right on your device.',
+                'Chat text size in Settings: Normal, Large or Larger.',
+                'Several people joining or leaving in a row now read as one line.',
+                'Gone: the "online" dots and "here now". Nobody sees when you are around, and the app no longer sends anything to say so.',
+                'Fixed: on a phone, the names at the top of a busy room (like General) kept flickering.'
+            ]
+        },
         {
             v: '3.47.3', date: '2026-12-17', items: [
                 'Fixed: sending a photo made the chat flicker. Messages that did not change now stay put, photos included.'
@@ -681,10 +695,10 @@ window.SkateConfig = {
     ],
 
     // Settings → Privacy toggle buttons (nostr box). `on` = the settings
-    // value that renders the button ACTIVE (invisible is opt-in true,
-    // DMs are opt-out false).
+    // value that renders the button ACTIVE (DMs are opt-out false). v3.48: Invisible went with presence.
+    // v3.48: chat text size (Settings → Display)
+    chatTextSizes: [{ id: 'm', seg: 'Normal' }, { id: 'l', seg: 'Large' }, { id: 'xl', seg: 'Larger' }],
     privacyToggles: [
-        { id: 'invisible',        seg: 'Invisible',   on: true },
         { id: 'dmsAllowed',       seg: 'Allow DMs',   on: true, default: true },
         // third-party profanity APIs for PUBLIC rooms + guides (the on-device
         // word list is mandatory and always runs; private text never leaves)
@@ -1032,6 +1046,11 @@ window.SkateConfig = {
         unsend:       { label: 'Unsend', danger: true },
         edit:         { label: 'Edit' },
         invitePeople: { label: 'Invite people' },
+        pin:          { label: 'Pin to the top' },          // v3.48
+        unpin:        { label: 'Unpin' },
+        notifs:       { label: 'Notifications: {when}' },
+        makePoll:     { label: 'Make a poll' },
+        searchChat:   { label: 'Search this chat' },
         removePeople: { label: 'Remove people', danger: true },   // v3.47: only the one who made the group
         disappearing: { label: 'Disappearing messages: {when}' },
         unlist:       { label: 'Take off the public list' },

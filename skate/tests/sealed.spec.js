@@ -95,7 +95,7 @@ test.describe('sealed chat', () => {
         await a.app.noErrors(); await b.app.noErrors();
     });
 
-    test('a group post, a reaction, an unsend and the online dot: members see them, relays see anonymous boxes', async ({ browser }) => {
+    test('a group post, a reaction and an unsend: members see them, relays see anonymous boxes; no presence ping goes out at all', async ({ browser }) => {
         const w = world();
         const A = person('Ann'), B = person('Ben');
         const a = await device(browser, w, A), b = await device(browser, w, B);
@@ -105,8 +105,6 @@ test.describe('sealed chat', () => {
         await expect.poll(async () => (await room(b.page, gid)).map(m => m.text), { timeout: 15000 }).toContain('hello general');
         const post = (await room(b.page, gid)).find(m => m.text === 'hello general');
         expect(post.from).toBe(A.pk);                                    // members still see who wrote it
-        // the online dot: B sees Ann here now
-        await expect.poll(() => b.page.evaluate((g) => SkateChat.getRoster(g).find(r => r.name === 'Ann')?.online || false, gid), { timeout: 15000 }).toBe(true);
         // B reacts; A sees it
         await b.page.evaluate(([g, id]) => SkateChat.react('group', g, id, '👍'), [gid, post.id]);
         await expect.poll(async () => (await room(a.page, gid)).find(m => m.id === post.id)?.reacts?.['👍'] || [], { timeout: 15000 }).toEqual([B.pk]);
@@ -119,9 +117,9 @@ test.describe('sealed chat', () => {
         await expect.poll(async () => (await room(b.page, gid)).find(m => m.id === post.id)?.deleted, { timeout: 15000 }).toBe(true);
         await expect.poll(() => w.has(boxId), { timeout: 15000 }).toBe(false);
         expect(w.has(boxId, PUBLIC[1])).toBe(false);
-        const pings = w.log.published.filter(p => p.ev.kind === 21059);
-        expect(pings.length).toBeGreaterThan(0);
-        expect(w.events(OWN).some(e => e.kind === 21059)).toBe(false);   // ephemeral: passed on, never kept
+        // v3.48: nobody is shown online, so having a room open and writing in it sends no presence ping, old kind or sealed
+        expect(w.log.published.filter(p => p.ev.kind === 21059 || p.ev.kind === 20104).length).toBe(0);
+        expect(w.log.published.some(p => p.ev.kind === 1059)).toBe(true);
         nothingNames(w, [A, B]);
         await a.app.noErrors(); await b.app.noErrors();
     });

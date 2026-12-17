@@ -46,14 +46,15 @@ test.describe('settings', () => {
     test('privacy toggles flip and persist', async ({ page, app }) => {
         await app.open();
         await page.click('#btn-more'); await page.click('#btn-settings');
-        const inv = page.locator('#settings-privacy [data-priv="invisible"]');
-        await expect(inv).not.toHaveClass(/active/);
-        await inv.click();
-        await expect(inv).toHaveClass(/active/);
+        const dms = page.locator('#settings-privacy [data-priv="dmsAllowed"]');
+        await expect(dms).toHaveClass(/active/);
+        await dms.click();
+        await expect(dms).not.toHaveClass(/active/);
         await page.reload();
         await page.waitForSelector('.program-item');
         await page.click('#btn-more'); await page.click('#btn-settings');
-        await expect(page.locator('#settings-privacy [data-priv="invisible"]')).toHaveClass(/active/);
+        await expect(page.locator('#settings-privacy [data-priv="dmsAllowed"]')).not.toHaveClass(/active/);
+        await expect(page.locator('#settings-privacy [data-priv="invisible"]')).toHaveCount(0);   // v3.48: went with presence
         await app.noErrors();
     });
 

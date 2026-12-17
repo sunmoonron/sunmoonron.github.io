@@ -57,8 +57,6 @@ const SkateChat = (() => {
         IDENTITY_KEY: 'skate_identity_v1',
         FAVORITES_KEY: 'skate_favorites_v2',
         MUTED_KEY: 'skate_muted_v1',
-        PRESENCE_INTERVAL: 45000,
-        ONLINE_WINDOW: 90000,
         BACKFILL_DAYS: 7,
         // v3.43 sealed chat
         WINDOW_DAYS: 30,                       // how far back a device with nothing saved reads the sealed mailbox
@@ -97,7 +95,6 @@ const SkateChat = (() => {
         dmThreads: {},       // pubkey -> { name, messages[], lastReadTs }
         activeDmRecipient: null,
         callbacks: [],
-        presenceTimer: null,
         muted: new Set(),    // pubkeys muted by ME (local only)
         publicRoomSecrets: {},
         seededRooms: false,  // default rooms auto-joined once (leaving is respected forever)
@@ -324,6 +321,7 @@ const SkateChat = (() => {
             hiddenListings: state.hiddenListings.slice(-200),
             requestsV: state.requestsV,
             movedGroups: state.movedGroups || {},          // v3.47: old id → new id, so another tab cannot bring a moved group back
+            notif: state.notif || {},                      // v3.48: notification settings per conversation (this device only)
             v347: 1
         });
     }
@@ -396,6 +394,7 @@ const SkateChat = (() => {
             if (p.requestsV !== 1) Object.values(state.dmThreads).forEach(t => { if (t) { t.accepted = true; delete t.request; } });
             state.requestsV = 1;
             state.movedGroups = (p.movedGroups && typeof p.movedGroups === 'object') ? p.movedGroups : {};
+            state.notif = (p.notif && typeof p.notif === 'object') ? p.notif : {};   // v3.48
             // v3.47: once after the update, read the whole month again: a move that an older version passed over gets its turn
             if (p.v347 !== 1) state.fullOnce = true;
             Object.values(state.groups).concat(Object.values(state.publicRooms)).forEach(migrateGroupShape);
@@ -469,8 +468,7 @@ const SkateChat = (() => {
         let ownRead = false;
         SkateNostr.sub('skate-main', [
             { kinds: [K.WRAP], '#p': [SkateSeal.MAILBOX], since, limit: 500 },
-            { kinds: [K.WRAP], '#p': [SkateSeal.BULK], since, limit: 500 },
-            { kinds: [K.PING], '#p': [SkateSeal.MAILBOX], since: now - 120 }
+            { kinds: [K.WRAP], '#p': [SkateSeal.BULK], since, limit: 500 }
         ], handleIncoming, (url, how) => {
             if (gen !== state.subGeneration) return;
             notifyUpdate();
@@ -490,8 +488,7 @@ const SkateChat = (() => {
         if (legacyOpen()) {
             const lsince = (!full && legacySyncedAt()) ? Math.max(windowStart, legacySyncedAt() - 3600) : windowStart;
             SkateNostr.sub('skate-legacy', [
-                { kinds: [CONFIG.KINDS.DM, CONFIG.KINDS.GROUP], since: lsince, limit: 500 },
-                { kinds: [CONFIG.KINDS.PRESENCE], since: now - 120 }
+                { kinds: [CONFIG.KINDS.DM, CONFIG.KINDS.GROUP], since: lsince, limit: 500 }
             ], handleIncoming, () => {
                 if (gen !== state.subGeneration) return;
                 state.sync = { pk: state.myPublicKey, at: syncedAt(), legacyAt: now };
@@ -562,7 +559,7 @@ const SkateChat = (() => {
 
     function handleIncoming(event) {
         if (event.kind === SkateSeal.KIND.WRAP) return queueWrap(event);
-        if (event.kind === SkateSeal.KIND.PING) return handlePing(event);
+        if (event.kind === SkateSeal.KIND.PING) return;              // v3.48: presence is gone; older apps' pings are not read
         if (event.kind === CONFIG.KINDS.DM || event.kind === CONFIG.KINDS.GROUP) rememberLegacy(event);
         if (event.kind === CONFIG.KINDS.DM) return handleDm(event);
         const gTag = (event.tags || []).find(t => t[0] === 'g');
@@ -570,37 +567,12 @@ const SkateChat = (() => {
         const group = getGroupOrRoom(gTag[1]);
         if (!group) { if (event.kind === CONFIG.KINDS.GROUP) remember(state.unopened, event.id); return; }
 
-        if (event.kind === CONFIG.KINDS.PRESENCE) {
-            const plain = Crypto.decryptForGroup(event.content, group.secret);
-            if (!plain) return;
-            try { presenceFrom(group, event.pubkey, JSON.parse(plain), event.created_at); } catch {}
-            return;
-        }
-
         if (event.kind !== CONFIG.KINDS.GROUP) return;
         const plain = Crypto.decryptForGroup(event.content, group.secret);
         if (!plain) return;
         let c;
         try { c = JSON.parse(plain); } catch { return; }
         handleGroupPayload(group, { id: event.id, pubkey: event.pubkey, ts: event.created_at * 1000 }, c);
-    }
-
-    /** A presence ping, old-style or sealed: "here" (keep my last-seen fresh) or "bye" (gone now). */
-    function presenceFrom(group, pubkey, c, createdAt) {
-        if (!c || typeof c !== 'object') return;
-        if (c.s === 'bye') {
-            // explicit goodbye: drop them from the online window immediately,
-            // and wipe the roster entry outright when nothing they wrote is
-            // still in the history (👻 invisible must leave no trace).
-            if (group.roster?.[pubkey]) {
-                const wrote = (group.messages || []).some(m => m.fromPubkey === pubkey && !m.system);
-                if (wrote) group.roster[pubkey].last = 0;
-                else delete group.roster[pubkey];
-            }
-        } else {
-            trackMember(group, c.from, pubkey, createdAt * 1000);
-        }
-        notifyUpdate();
     }
 
     /**
@@ -615,7 +587,7 @@ const SkateChat = (() => {
         // 👻 A message from an invisible member must not flip them "online":
         // the payload says so (inv), and we then keep the name but never
         // the timestamp. (Old bug: any chat message counted as presence.)
-        trackMember(group, c.from, meta.pubkey, c.inv ? 0 : ts);
+        trackMember(group, c.from, meta.pubkey, ts, !!c.inv);
 
         if (c.type === 'vote') return;   // v3.2: time votes were cut; older clients may still send them
 
@@ -657,6 +629,7 @@ const SkateChat = (() => {
             return;
         }
 
+        if (onControl(group, c, meta.pubkey, ts, state.publicRooms[group.id] ? 'room' : 'group')) return;   // v3.48
         // v3.45: an edit (see editMessage): only the author's own counts
         if (c.type === 'react' && c.edit === 1) {
             if (typeof c.to !== 'string' || typeof c.text !== 'string') return;
@@ -712,6 +685,7 @@ const SkateChat = (() => {
         if (meta.sealed) { msg.sealed = true; if (mine && meta.wrapId) msg.w = { l: meta.id, ids: [['g', meta.wrapId]] }; }
         const re = sanitizeRe(c.re);                          // v3.47
         if (re) msg.re = re;
+        dressMessage(msg, c);                                 // v3.48: a sticker, or a poll
         if (expMs) msg.exp = expMs;
         if (!mine && !c.system && mentionsMe(msg.text)) msg.mention = true;
         const wasNew = addMessage(group, msg);
@@ -719,7 +693,11 @@ const SkateChat = (() => {
         if (wasNew && !mine && !c.system && ts > (group.lastReadTs || 0) && state.activeGroupId === group.id && state.viewOpen && document.visibilityState === 'visible') {
             group.lastReadTs = ts; // viewing it live: auto-read
         }
-        if (wasNew && msg.mention && ts > bootTs) maybeNotify('group', group.id, `${msg.from || 'Someone'} mentioned you in ${group.name}`, msg.text);
+        if (wasNew && !mine && !c.system && ts > bootTs) {   // v3.48: as this conversation's notification setting says
+            const nm = notifOf('group', group.id).mode;
+            const toMe = msg.mention || (Array.isArray(msg.re) && group.messages.some(x => x.mine && msg.re.includes(x.id)));
+            if (nm === 'all' || (nm === 'mentions' && toMe)) maybeNotify('group', group.id, msg.mention ? `${msg.from || 'Someone'} mentioned you in ${group.name}` : toMe ? `${msg.from || 'Someone'} replied to you in ${group.name}` : `${msg.from || 'Someone'} in ${group.name}`, msg.sticker ? 'sent a sticker' : msg.type === 'poll' ? 'made a poll' : msg.text);
+        }
         saveState();
         notifyUpdate();
     }
@@ -888,14 +866,6 @@ const SkateChat = (() => {
         handleDmPayload({ id: r.id, other, isFromMe, ts: clampTs(r.created_at), sealed: true, wrapId: fromMe ? ev.id : null, label: c.type === 'attach' ? `photo|${c.id}` : r.id }, c);
     }
 
-    function handlePing(ev) {
-        const hit = SkateSeal.trial(ev, groupKeys(), null);
-        if (!hit || !hit.gid) return;
-        const g = getGroupOrRoom(hit.gid);
-        const p = g && SkateSeal.unping(hit.json, hit.gid);
-        if (p) presenceFrom(g, p.pubkey, p.c, p.created_at);
-    }
-
     /**
      * An old event that came back inside a sealed copy: its own signature is
      * checked, then it is handled exactly as when it was live (same id, same
@@ -1031,6 +1001,8 @@ const SkateChat = (() => {
         if (by) { pendingDeletes.delete(msg.id); if (by === author && !msg.system) markDeleted(msg); }
         const ed = pendingEdits.get(msg.id);
         if (ed) { pendingEdits.delete(msg.id); if (ed.pk === author && !msg.system) applyEdit(msg, ed.text, ed.ts); }
+        const pv = pendingVotes.get(msg.id);                  // v3.48
+        if (pv) { pendingVotes.delete(msg.id); pv.forEach(x => castVote(msg, x.pk, x.picks, x.ts)); }
     }
     function setReaction(msg, pk, emoji, on) {
         msg.reacts ||= {};
@@ -1040,31 +1012,28 @@ const SkateChat = (() => {
         if (!Object.keys(msg.reacts).length) delete msg.reacts;
     }
 
-    function trackMember(group, name, pubkey, ts) {
+    /**
+     * Someone in a group: the name they wrote most recently (by when they wrote it, not by when it reached this phone:
+     * history arrives newest first and from several relays, so a name used to flip back to an old one, v3.48), and
+     * when they last wrote (`quiet`: an older app's invisible member, whose name counts but whose time does not).
+     */
+    function trackMember(group, name, pubkey, ts, quiet = false) {
         if (!pubkey) return;
         if (!group.roster) group.roster = {};
         const entry = group.roster[pubkey] || { name: 'Skater', last: 0 };
-        if (name) entry.name = String(name).slice(0, 24);
-        entry.last = Math.max(entry.last || 0, ts);
+        if (name && (ts || 0) >= (entry.nameAt || 0)) { entry.name = Array.from(String(name)).slice(0, 24).join(''); entry.nameAt = ts || 0; }
+        if (!quiet) entry.last = Math.max(entry.last || 0, ts || 0);
         group.roster[pubkey] = entry;
     }
 
-    function onlineCount(group) {
-        const cutoff = Date.now() - CONFIG.ONLINE_WINDOW;
-        return Object.entries(group.roster || {})
-            .filter(([pk, m]) => (m.last || 0) > cutoff && !(pk === state.myPublicKey && isInvisible()))
-            .length;
-    }
-
-    /** Members of a group, online first, me excluded (UI shows "you" separately). */
+    /** Members of a group by name, me excluded (UI shows "you" separately). v3.48: nobody is shown online or last seen. */
     function getRoster(groupId) {
         const group = getGroupOrRoom(groupId);
         if (!group?.roster) return [];
-        const cutoff = Date.now() - CONFIG.ONLINE_WINDOW;
         return Object.entries(group.roster)
             .filter(([pk]) => pk !== state.myPublicKey)
-            .map(([pubkey, m]) => ({ pubkey, name: m.name || 'Skater', online: (m.last || 0) > cutoff, last: m.last || 0, muted: Mutes.has(pubkey) }))
-            .sort((a, b) => (b.online - a.online) || (b.last - a.last));
+            .map(([pubkey, m]) => ({ pubkey, name: m.name || 'Skater', muted: Mutes.has(pubkey) }))
+            .sort((a, b) => a.name.localeCompare(b.name));
     }
 
     // ========== DMs ==========
@@ -1168,6 +1137,7 @@ const SkateChat = (() => {
             return;
         }
 
+        if (onControl(thread, c, isFromMe ? me : otherPubkey, ts, 'dm')) return;   // v3.48
         if (c.type === 'react' && c.edit === 1) {             // v3.45: an edit of a message by the same side
             if (typeof c.to !== 'string' || typeof c.text !== 'string') return;
             const target = thread.messages.find(m => m.id === c.to);
@@ -1202,6 +1172,7 @@ const SkateChat = (() => {
         if (expMs) msg.exp = expMs;
         const re = sanitizeRe(c.re);                          // v3.47
         if (re) msg.re = re;
+        dressMessage(msg, c);                                 // v3.48: a sticker, or a poll
         let fresh = false;
         if (localIdx > -1) thread.messages[localIdx] = msg;
         else { thread.messages.push(msg); thread.messages.sort((a, b) => a.ts - b.ts); fresh = !isFromMe; }
@@ -1210,12 +1181,170 @@ const SkateChat = (() => {
 
         if (!isFromMe && ts > (thread.lastReadTs || 0) && state.activeDmRecipient === otherPubkey && state.viewOpen && document.visibilityState === 'visible') thread.lastReadTs = ts;
         // (a request rings nothing: it waits in Pending)
-        if (fresh && ts > bootTs && !Mutes.has(otherPubkey) && !isRequest(thread)) maybeNotify('dm', otherPubkey, thread.name, msg.type === 'chat' ? msg.text : (msg.type === 'share' ? 'shared a session' : 'shared a guide'));
+        if (fresh && ts > bootTs && !Mutes.has(otherPubkey) && !isRequest(thread) && !quiet('dm', otherPubkey)) maybeNotify('dm', otherPubkey, thread.name, msg.sticker ? 'sent a sticker' : msg.type === 'poll' ? 'made a poll' : msg.type === 'chat' ? msg.text : (msg.type === 'share' ? 'shared a session' : 'shared a guide'));
         saveState();
         notifyUpdate();
     }
 
     // ========== v3.8: REACTIONS, UNSEND, PAGING ==========
+    // ---------- v3.48: stickers, polls, "I'm going", pins, notification settings ----------
+    // Going, votes and pins travel as reactions off the palette, like edits: an app from before v3.48 drops them.
+    const GOING = '__going';                                  // kept with the reactions, never drawn as a chip
+    const STICKER_RE = /^[a-z][a-z0-9-]{1,23}$/;
+    const pendingVotes = new Map();                           // poll id → [{pk, picks, ts}]
+    function sanitizePoll(p) {
+        if (!p || typeof p !== 'object') return null;
+        const clean = (v, n) => SkateMod.clean(String(v || '')).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+        const q = clean(p.q, 140);
+        const opts = [...new Set((Array.isArray(p.opts) ? p.opts : []).slice(0, 12).map(o => clean(o, 60)).filter(Boolean))].slice(0, 6);
+        return q && opts.length >= 2 ? { q, opts, multi: !!p.multi } : null;
+    }
+    /** A sticker (only its name travels; the drawing is in the app) or a poll, on a message being made. */
+    function dressMessage(msg, c) {
+        if (typeof c.sticker === 'string' && STICKER_RE.test(c.sticker)) msg.sticker = c.sticker;
+        if (c.type === 'poll') { const poll = sanitizePoll(c.poll); if (poll) { msg.type = 'poll'; msg.data = poll; } }
+    }
+    /** The newest vote of each person counts (one pick, or several on a poll that allows it). */
+    function castVote(poll, pk, picks, ts) {
+        if (poll.type !== 'poll' || !poll.data?.opts) return false;
+        let ok = picks.filter(i => i < poll.data.opts.length);
+        if (!poll.data.multi) ok = ok.slice(0, 1);
+        const v = (poll.votes ||= {});
+        if (v[pk] && v[pk].ts > ts) return false;
+        if (ok.length) v[pk] = { picks: ok, ts }; else delete v[pk];
+        return true;
+    }
+    function onControl(conv, c, pk, ts, kind) {
+        if (!c || c.type !== 'react') return false;
+        if (c.going === 1) {
+            if (typeof c.to !== 'string') return true;
+            const target = conv.messages.find(m => m.id === c.to);
+            if (target) { if (target.type === 'share') { setReaction(target, pk, GOING, !!c.on); saveState(); notifyUpdate(); } }
+            else park(c.to, { pk, emoji: GOING, on: !!c.on });
+            return true;
+        }
+        if (c.vote === 1) {
+            if (typeof c.to !== 'string' || !Array.isArray(c.picks)) return true;
+            const picks = [...new Set(c.picks.slice(0, 6).filter(i => Number.isInteger(i) && i >= 0 && i < 6))];
+            const target = conv.messages.find(m => m.id === c.to);
+            if (target) { if (castVote(target, pk, picks, ts)) { saveState(); notifyUpdate(); } }
+            else {
+                const l = pendingVotes.get(c.to) || [];
+                l.push({ pk, picks, ts });
+                pendingVotes.set(c.to, l.slice(-200));
+                if (pendingVotes.size > 300) pendingVotes.delete(pendingVotes.keys().next().value);
+            }
+            return true;
+        }
+        if (c.pin === 1) {
+            // the five default rooms have no pins: anyone could pin anything there
+            if (kind === 'room' || typeof c.to !== 'string' || !/^[0-9a-f_]{1,64}$/i.test(c.to)) return true;
+            if (ts >= (conv.pinAt || 0)) {
+                const until = Number(c.until) || 0;
+                conv.pinAt = ts;
+                conv.pin = c.on ? { to: c.to, until: until > nowS() && until < nowS() + 366 * 86400 ? until : 0, by: pk } : null;
+                saveState(); notifyUpdate();
+            }
+            return true;
+        }
+        return false;
+    }
+    const convOf = (kind, convId) => (kind === 'dm' ? state.dmThreads[convId] : getGroupOrRoom(convId));
+    async function publishControl(kind, convId, payload) {
+        const p = { ...payload, type: 'react', from: state.myName, fromName: state.myName };
+        const x = ttlExp(kind === 'dm' ? state.dmThreads[convId] : state.groups[convId]);
+        if (x) p.exp = x;
+        const r = kind === 'dm' ? await publishDm(convId, p) : await publishToGroup(convId, p);
+        return !!r.ok;
+    }
+    /** "I'm going" on a shared session, or not any more. */
+    async function setGoing(kind, convId, msgId, on) {
+        const { msg } = findMsg(kind, convId, msgId);
+        if (!msg || msg.type !== 'share' || msg.localId || msg.deleted || convOf(kind, convId)?.closed) return false;
+        const me = state.myPublicKey;
+        setReaction(msg, me, GOING, !!on); saveState(); notifyUpdate();
+        const ok = await publishControl(kind, convId, { e: 'going', going: 1, to: msgId, on: on ? 1 : 0 });
+        if (!ok) { setReaction(msg, me, GOING, !on); saveState(); notifyUpdate(); }
+        return ok;
+    }
+    /** A poll: the question and 2 to 6 answers, one pick each unless it allows several. */
+    async function sendPoll(kind, convId, q, opts, multi = false, reIds = null) {
+        const conv = convOf(kind, convId), poll = sanitizePoll({ q, opts, multi });
+        if (!conv || conv.closed || !poll) return false;
+        const verdict = await SkateMod.check([poll.q, ...poll.opts].join(' \n '), kind === 'dm' ? { remote: false } : moderationOpts(conv));
+        if (!verdict.ok) { Notify.toast('That poll will not fly here. Keep it friendly.', 'error', 3000); return false; }
+        const text = `📊 ${poll.q}`;                          // what an app from before v3.48 shows
+        const payload = kind === 'dm' ? { type: 'poll', text, poll, fromName: state.myName, toName: conv.name } : { type: 'poll', text, poll, from: state.myName };
+        applyReply(payload, reIds, conv);
+        const exp = ttlExp(kind === 'dm' ? conv : state.groups[convId]);
+        if (exp) payload.exp = exp;
+        const localId = 'local_' + Crypto.randomHex(6);
+        conv.messages.push({ id: localId, localId, type: 'poll', text, data: poll, from: state.myName, fromPubkey: state.myPublicKey, mine: true, ts: Date.now(), status: 'pending', payload, ...(payload.re ? { re: payload.re } : {}), ...(exp ? { exp: exp * 1000 } : {}) });
+        notifyUpdate();
+        const { ok, event, w } = kind === 'dm' ? await publishDm(convId, payload) : await publishToGroup(convId, payload);
+        settle(conv.messages.find(x => x.id === localId), ok, event, w);
+        saveState(); notifyUpdate();
+        return ok;
+    }
+    /** My vote on a poll (sending none takes it back). */
+    async function vote(kind, convId, pollId, picks) {
+        const { msg } = findMsg(kind, convId, pollId);
+        if (!msg || msg.type !== 'poll' || msg.localId || msg.deleted || convOf(kind, convId)?.closed) return false;
+        const me = state.myPublicKey, was = msg.votes?.[me] ? { ...msg.votes[me] } : null;
+        const clean = [...new Set((picks || []).filter(i => Number.isInteger(i) && i >= 0 && i < msg.data.opts.length))];
+        castVote(msg, me, clean, Date.now()); saveState(); notifyUpdate();
+        const ok = await publishControl(kind, convId, { e: 'vote', vote: 1, to: pollId, picks: clean });
+        if (!ok) { if (was) (msg.votes ||= {})[me] = was; else if (msg.votes) delete msg.votes[me]; saveState(); notifyUpdate(); }
+        return ok;
+    }
+    /** Pin a message at the top of a DM or a custom group (never the default rooms): for a while (until, unix s) or until unpinned (0). */
+    async function pin(kind, convId, msgId, untilS = 0) {
+        const conv = convOf(kind, convId);
+        if (!conv || conv.closed || state.publicRooms[convId]) return false;
+        const { msg } = findMsg(kind, convId, msgId);
+        if (!msg || msg.localId || msg.deleted || msg.system) return false;
+        const was = { pin: conv.pin || null, pinAt: conv.pinAt || 0 };
+        const until = untilS > nowS() ? Math.floor(untilS) : 0;
+        conv.pin = { to: msgId, until, by: state.myPublicKey }; conv.pinAt = Date.now();
+        saveState(); notifyUpdate();
+        const ok = await publishControl(kind, convId, { e: 'pin', pin: 1, to: msgId, until, on: 1 });
+        if (!ok) { conv.pin = was.pin; conv.pinAt = was.pinAt; saveState(); notifyUpdate(); }
+        return ok;
+    }
+    async function unpin(kind, convId) {
+        const conv = convOf(kind, convId);
+        if (!conv?.pin || conv.closed) return false;
+        const was = { pin: conv.pin, pinAt: conv.pinAt || 0 };
+        conv.pin = null; conv.pinAt = Date.now();
+        saveState(); notifyUpdate();
+        const ok = await publishControl(kind, convId, { e: 'pin', pin: 1, to: was.pin.to, on: 0 });
+        if (!ok) { conv.pin = was.pin; conv.pinAt = was.pinAt; saveState(); notifyUpdate(); }
+        return ok;
+    }
+    /** The pin on show, if any (one that ran out is gone). */
+    function pinOf(kind, convId) {
+        const p = convOf(kind, convId)?.pin;
+        return p && (!p.until || p.until > nowS()) ? p : null;
+    }
+    // Notifications per conversation, on this device only: every message, mentions and replies, or off (for a while).
+    // A DM tells you of every message by default; a group or room of mentions and replies to you.
+    const notifKey = (kind, id) => `${kind === 'dm' ? 'dm' : 'g'}:${id}`;
+    function notifOf(kind, id) {
+        const n = state.notif?.[notifKey(kind, id)];
+        const base = kind === 'dm' ? 'all' : 'mentions';
+        if (!n) return { mode: base, until: 0 };
+        if (n.mode === 'off' && n.until && n.until <= Date.now()) return { mode: base, until: 0 };   // the quiet time is over
+        return { mode: n.mode, until: n.until || 0 };
+    }
+    function setNotif(kind, id, mode, until = 0) {
+        if (!['all', 'mentions', 'off'].includes(mode)) return;
+        state.notif ||= {};
+        const k = notifKey(kind, id), base = kind === 'dm' ? 'all' : 'mentions';
+        if (mode === base) delete state.notif[k]; else state.notif[k] = { mode, until: mode === 'off' && until > Date.now() ? until : 0, at: Date.now() };
+        saveState(true); notifyUpdate();
+    }
+    const quiet = (kind, id) => notifOf(kind, id).mode === 'off';
+
     function findMsg(kind, convId, msgId) {
         const list = kind === 'dm' ? state.dmThreads[convId]?.messages : getGroupOrRoom(convId)?.messages;
         return { list, msg: (list || []).find(m => m.id === msgId) || null };
@@ -1440,7 +1569,6 @@ const SkateChat = (() => {
     async function publishToGroup(groupId, payload, powBits = SkateMod.POW.chat, opts = {}) {
         const group = getGroupOrRoom(groupId);
         if (!group || !state.mySecretKey) return { ok: false };
-        if (isInvisible()) payload = { ...payload, inv: 1 };   // receivers: keep my name, not my "last seen"
         if (payload.exp) opts = { ...opts, exp: payload.exp };   // v3.46: relays drop the box when the message ends
         let pack;
         try { pack = SkateSeal.group(state.mySecretKey, state.myPublicKey, groupId, Crypto.groupKey(group.secret), payload, opts); }
@@ -1470,7 +1598,7 @@ const SkateChat = (() => {
         return { remote: isPublic && remoteAllowed };
     }
 
-    async function sendMessage(text, replyTo = null) {
+    async function sendMessage(text, replyTo = null, extra = null) {
         const groupId = state.activeGroupId;
         const group = getGroupOrRoom(groupId);
         if (!group || group.closed || !text.trim()) return false;
@@ -1483,12 +1611,13 @@ const SkateChat = (() => {
         }
 
         const payload = { type: 'chat', text: trimmed, from: state.myName };
+        if (extra && STICKER_RE.test(extra.sticker || '')) payload.sticker = extra.sticker;   // v3.48
         applyReply(payload, replyTo, group);
         const exp = ttlExp(state.groups[groupId]);
         if (exp) payload.exp = exp;
 
         const localId = 'local_' + Crypto.randomHex(6);
-        const echo = { id: localId, localId, type: 'chat', text: trimmed, from: state.myName, fromPubkey: state.myPublicKey, mine: true, ts: Date.now(), replyTo: payload.replyTo || null, ...(payload.re ? { re: payload.re } : {}), status: 'pending', payload, ...(exp ? { exp: exp * 1000 } : {}) };
+        const echo = { id: localId, localId, type: 'chat', text: trimmed, from: state.myName, fromPubkey: state.myPublicKey, mine: true, ts: Date.now(), replyTo: payload.replyTo || null, ...(payload.re ? { re: payload.re } : {}), ...(payload.sticker ? { sticker: payload.sticker } : {}), status: 'pending', payload, ...(exp ? { exp: exp * 1000 } : {}) };
         group.messages.push(echo);
         notifyUpdate();
 
@@ -1499,7 +1628,7 @@ const SkateChat = (() => {
         return ok;
     }
 
-    async function sendDm(text, replyTo = null) {
+    async function sendDm(text, replyTo = null, extra = null) {
         const to = state.activeDmRecipient;
         const thread = state.dmThreads[to];
         if (!to || !thread || !text.trim()) return false;
@@ -1512,12 +1641,13 @@ const SkateChat = (() => {
         }
 
         const payload = { type: 'chat', text: trimmed, fromName: state.myName, toName: thread.name };
+        if (extra && STICKER_RE.test(extra.sticker || '')) payload.sticker = extra.sticker;   // v3.48
         applyReply(payload, replyTo, thread);
         const exp = ttlExp(thread);
         if (exp) payload.exp = exp;
 
         const localId = 'local_' + Crypto.randomHex(6);
-        thread.messages.push({ id: localId, localId, type: 'chat', text: trimmed, from: state.myName, mine: true, ts: Date.now(), replyTo: payload.replyTo || null, ...(payload.re ? { re: payload.re } : {}), status: 'pending', payload, ...(exp ? { exp: exp * 1000 } : {}) });
+        thread.messages.push({ id: localId, localId, type: 'chat', text: trimmed, from: state.myName, mine: true, ts: Date.now(), replyTo: payload.replyTo || null, ...(payload.re ? { re: payload.re } : {}), ...(payload.sticker ? { sticker: payload.sticker } : {}), status: 'pending', payload, ...(exp ? { exp: exp * 1000 } : {}) });
         notifyUpdate();
 
         const { ok, event, w } = await publishDm(to, payload);
@@ -1767,79 +1897,11 @@ const SkateChat = (() => {
         return ok;
     }
 
-    // ========== PRESENCE ==========
-    // v3.43: a ping is a sealed, ephemeral box by a one-time key in the shared
-    // mailbox: relays see that someone is somewhere, not who or where. Inside,
-    // it is signed by my chat key, so members can trust the name they see.
-    function pingWrap(group, gid, status) {
-        return SkateSeal.ping(state.mySecretKey, gid, Crypto.groupKey(group.secret), { from: state.myName, s: status });
-    }
-    /** Heartbeat with the cheap chat-tier PoW (a few ms) so the site's own
-     *  relay — which enforces the PoW table — accepts it too. */
-    async function publishBeat(group, gid) {
-        const w = pingWrap(group, gid, 'on');
-        let tpl = w.tpl;
-        try { tpl = await SkateMod.mine(tpl, SkateMod.POW.chat); } catch {}
-        state.beatGid = gid;
-        return SkateNostr.publish(NostrTools.finalizeEvent(tpl, w.sk), 3000);
-    }
-
-    // 👻 Invisible mode: skip every outgoing presence ping — others stop
-    // seeing you in rosters/"here now"; you still read & send normally.
-    const isInvisible = () => window.SkateSettings?.get('invisible') === true;
-
-    /**
-     * v3.8: presence means "in this room right now". One heartbeat for the
-     * room on screen (not one per joined room every 45 s, which at a few
-     * hundred visitors was most of the relay traffic), a goodbye when you
-     * leave it, nothing while the tab is hidden or a DM is open. The counts
-     * in the list and on the room cards become honest "here now" numbers.
-     */
-    const presenceGroupId = () =>
-        (state.viewOpen && !state.activeDmRecipient && document.visibilityState === 'visible' && !state.groups[state.activeGroupId]?.closed) ? state.activeGroupId : null;
-    function beatNow() {
-        if (isInvisible()) return;
-        const gid = presenceGroupId(), group = gid && getGroupOrRoom(gid);
-        if (group) publishBeat(group, gid).catch(() => {});
-    }
-    function startPresence() {
-        stopPresence();
-        beatNow();
-        state.presenceTimer = setInterval(beatNow, CONFIG.PRESENCE_INTERVAL);
-    }
-    /** The app says whether a conversation is on screen; leaving it says goodbye. */
-    function setViewOpen(open) {
-        const was = presenceGroupId();
-        state.viewOpen = !!open;
-        const now = presenceGroupId();
-        if (was && was !== now && !isInvisible()) sendBye([was]);
-        if (now && now !== was) beatNow();
-    }
-
-    /** Called when the privacy toggles flip: going invisible broadcasts a
-     *  bye so existing "online" entries clear instead of aging out. */
-    function applyPrivacy() {
-        if (isInvisible()) sendBye(byeTargets());
-        notifyUpdate();
-    }
-    function stopPresence() {
-        if (state.presenceTimer) { clearInterval(state.presenceTimer); state.presenceTimer = null; }
-    }
-
-    /** Goodbye pings, mined here and now (the page may be closing: 8 bits is a few ms). */
-    function sendBye(groupIds) {
-        groupIds.forEach(gid => {
-            const group = getGroupOrRoom(gid);
-            if (!group) return;
-            try {
-                const w = pingWrap(group, gid, 'bye');
-                SkateNostr.publish(NostrTools.finalizeEvent(SkateMod.minePreserve(w.tpl, SkateMod.POW.chat), w.sk), 800);
-            } catch {}
-            if (state.beatGid === gid) state.beatGid = null;
-        });
-    }
-    /** v3.43: a heartbeat only ever goes to the room on screen, so only that room needs a goodbye. */
-    const byeTargets = () => (state.beatGid && getGroupOrRoom(state.beatGid) ? [state.beatGid] : []);
+    // ========== PRESENCE: gone in v3.48 ==========
+    // Nobody is shown as online, "here now" or last seen (the user: nobody needs that anxiety), so nothing is sent
+    // for it either: no heartbeats, no goodbyes. Pings older apps still send are not read.
+    function setViewOpen(open) { state.viewOpen = !!open; }
+    function applyPrivacy() { notifyUpdate(); }
 
     // ========== v3.46: INVITES, PENDING, PUBLIC GROUPS, GROUP PHOTOS, DISAPPEARING MESSAGES ==========
     /**
@@ -2399,7 +2461,6 @@ const SkateChat = (() => {
         const isPublic = !!state.publicRooms[groupId];
         const group = isPublic ? state.publicRooms[groupId] : state.groups[groupId];
         if (!group) return;
-        if (!group.closed) sendBye([groupId]); // clear the "still online" ghost for everyone else (a closed group: nobody to tell)
         if (!isPublic && !group.closed) publishToGroup(groupId, { type: 'chat', text: `${state.myName} left the group`, from: state.myName, system: true });
         if (isPublic) delete state.publicRooms[groupId];
         else delete state.groups[groupId];
@@ -2414,13 +2475,10 @@ const SkateChat = (() => {
     function switchGroup(groupId) {
         const group = getGroupOrRoom(groupId);
         if (!group) return;
-        const was = presenceGroupId();
         state.activeGroupId = groupId;
         state.activeIsPublic = !!state.publicRooms[groupId];
         state.activeDmRecipient = null;
         group.lastReadTs = Date.now();
-        if (was && was !== groupId && !isInvisible()) sendBye([was]);
-        if (presenceGroupId() && presenceGroupId() !== was) beatNow();
         saveState();
         notifyUpdate();
     }
@@ -2455,15 +2513,13 @@ const SkateChat = (() => {
         // v3.46: starting a DM yourself accepts it; opening one from Pending to read it does not
         if (accept && isRequest(state.dmThreads[pubkey])) { state.dmThreads[pubkey].accepted = true; delete state.dmThreads[pubkey].request; }
         state.dmThreads[pubkey].lastReadTs = Date.now();
-        const was = presenceGroupId();
         state.activeDmRecipient = pubkey;
-        if (was && !isInvisible()) sendBye([was]);   // a DM on screen: not "in" the room any more
         saveState();
         notifyUpdate();
         return true;
     }
 
-    function closeDm() { state.activeDmRecipient = null; beatNow(); notifyUpdate(); }
+    function closeDm() { state.activeDmRecipient = null; notifyUpdate(); }
 
     function openConversation(kind, id) {
         return kind === 'dm' ? startDm(id, null, { accept: false }) : (switchGroup(id), true);
@@ -2502,14 +2558,14 @@ const SkateChat = (() => {
             out.push({
                 kind: 'group', isPublic: true, id: g.id, name: g.name, emoji: g.emoji || '🌐',
                 unread: unreadOfGroup(g), mentions: mentionsOfGroup(g), lastTs: g.messages.length ? g.messages[g.messages.length - 1].ts : (g.createdAt || 0),
-                preview: previewOf(g.messages) || 'Public room', online: onlineCount(g)
+                preview: previewOf(g.messages) || 'Public room'
             });
         }
         for (const g of Object.values(state.groups)) {
             out.push({
                 kind: 'group', isPublic: false, listed: !!g.listed, id: g.id, name: g.name, emoji: g.listed ? '🌐' : (g.hasPassword ? '🔐' : '🔒'),
                 unread: unreadOfGroup(g), mentions: mentionsOfGroup(g), lastTs: g.messages.length ? g.messages[g.messages.length - 1].ts : (g.createdAt || 0),
-                preview: previewOf(g.messages) || 'Invite friends to start chatting', online: onlineCount(g),
+                preview: previewOf(g.messages) || 'Invite friends to start chatting',
                 hasPassword: !!g.hasPassword
             });
         }
@@ -2811,6 +2867,7 @@ const SkateChat = (() => {
                 const mine = local[id];
                 if (g.closed && !mine.closed) { mine.closed = g.closed; mine.closedBy = g.closedBy; resub = true; }   // v3.47
                 if (okPk(g.owner) && !mine.owner) mine.owner = g.owner;
+                if ((g.pinAt || 0) > (mine.pinAt || 0)) { mine.pin = g.pin || null; mine.pinAt = g.pinAt; }   // v3.48
                 mergeMsgs(mine.messages, g.messages);
                 mine.lastReadTs = Math.max(mine.lastReadTs || 0, g.lastReadTs || 0);
                 if ((g.renamedAt || 0) > (mine.renamedAt || 0)) { mine.name = g.name; mine.renamedAt = g.renamedAt; }
@@ -2836,6 +2893,7 @@ const SkateChat = (() => {
             if (t.name) mine.name = t.name;
             if (t.accepted) { mine.accepted = true; delete mine.request; }                    // v3.46
             if ((t.ttlAt || 0) > (mine.ttlAt || 0)) { mine.ttl = t.ttl || 0; mine.ttlAt = t.ttlAt; }
+            if ((t.pinAt || 0) > (mine.pinAt || 0)) { mine.pin = t.pin || null; mine.pinAt = t.pinAt; }   // v3.48
         }
         state.publicRoomSecrets = { ...(p.publicRoomSecrets || {}), ...state.publicRoomSecrets };
         state.seededRooms = state.seededRooms || !!p.seededRooms;
@@ -2843,6 +2901,12 @@ const SkateChat = (() => {
         if (p.invites && p.invites.owner === state.invitesOwner && p.invites.items && typeof p.invites.items === 'object') state.invites = { ...p.invites.items };
         if (Array.isArray(p.hiddenListings)) state.hiddenListings = [...new Set([...state.hiddenListings, ...p.hiddenListings])].slice(-200);
         if (p.movedGroups && typeof p.movedGroups === 'object') state.movedGroups = { ...p.movedGroups, ...(state.movedGroups || {}) };   // v3.47
+        if (p.notif && typeof p.notif === 'object') {         // v3.48: the newer setting of each conversation
+            const mine = state.notif || {};
+            for (const [k, v] of Object.entries(p.notif)) if (!mine[k] || (v?.at || 0) > (mine[k].at || 0)) mine[k] = v;
+            for (const k of Object.keys(mine)) if (!p.notif[k] && (mine[k].at || 0) < Date.now() - 5000) delete mine[k];
+            state.notif = mine;
+        }
         // v3.43: the copy-over's progress, whichever tab made it
         for (const [pk, m] of Object.entries(p.migration || {})) {
             const mine = state.migration[pk];
@@ -2914,29 +2978,17 @@ const SkateChat = (() => {
 
         resubscribe();
         subscribed = true;
-        startPresence();
         purgeExpired();
         if (!purgeTimer) purgeTimer = setInterval(() => { if (booted) { purgeExpired(); echoMoves(); } }, 30000);
 
-        // Tell the room you're gone the moment the tab closes — kills the
-        // "2 online" ghost. pagehide (not visibilitychange) so tab switches
-        // don't flicker everyone offline.
         if (!pagehideHooked) {
             pagehideHooked = true;
-            window.addEventListener('pagehide', () => { if (booted) sendBye(byeTargets()); });
-            // Back from the background: sockets may be dead-but-open on phones;
-            // check them, replay the subscription with a fresh `since`, and
-            // say hello again in the room on screen.
+            // Back from the background: sockets may be dead-but-open on phones; check them and replay the
+            // subscription with a fresh `since`.
             document.addEventListener('visibilitychange', () => {
-                if (!booted) return;
-                if (document.visibilityState === 'visible') {
-                    try { SkateNostr.checkAlive(); } catch {}
-                    resubscribe();
-                    beatNow();
-                } else {
-                    const gid = state.viewOpen && !state.activeDmRecipient ? state.activeGroupId : null;
-                    if (gid && !isInvisible()) sendBye([gid]);
-                }
+                if (!booted || document.visibilityState !== 'visible') return;
+                try { SkateNostr.checkAlive(); } catch {}
+                resubscribe();
             });
         }
 
@@ -2951,8 +3003,6 @@ const SkateChat = (() => {
      */
     function shutdown({ keepRelays = false } = {}) {
         if (!booted) return;
-        sendBye(byeTargets());
-        stopPresence();
         state.callbacks = [];
         try { SkateNostr.unsub('skate-main'); } catch {}
         try { SkateNostr.unsub('skate-legacy'); } catch {}
@@ -2973,10 +3023,10 @@ const SkateChat = (() => {
         [...Object.values(state.groups), ...Object.values(state.publicRooms)].forEach(g => {
             const u = unreadOfGroup(g);
             perGroupUnread[g.id] = u;
-            totalGroupUnread += u;
+            if (!quiet('group', g.id)) totalGroupUnread += u;   // v3.48: a conversation with notifications off rings nothing
         });
         let totalDmUnread = 0;
-        Object.entries(state.dmThreads).forEach(([pk, t]) => { if (!isRequest(t)) totalDmUnread += unreadOfThread(t, pk); });
+        Object.entries(state.dmThreads).forEach(([pk, t]) => { if (!isRequest(t) && !quiet('dm', pk)) totalDmUnread += unreadOfThread(t, pk); });
         Notify.updateTitle(totalDmUnread + totalGroupUnread);
         const requestCount = Object.values(state.dmThreads).filter(isRequest).length + Object.keys(state.invites).length;
 
@@ -2988,7 +3038,6 @@ const SkateChat = (() => {
             activeGroup, dmThreads: state.dmThreads,
             activeDmRecipient: state.activeDmRecipient, activeDmThread,
             totalDmUnread, totalGroupUnread, perGroupUnread,
-            onlineCounts: Object.fromEntries(allGroupIds().map(id => [id, onlineCount(getGroupOrRoom(id))])),
             viewMode: state.activeDmRecipient ? 'dm' : 'group',
             favoritesCount: Favorites.count(),
             mutedCount: state.muted.size,
@@ -3016,6 +3065,8 @@ const SkateChat = (() => {
         acceptGroupInvite, declineGroupInvite, fetchListings, joinListed, hideListing, unlistGroup, setDisappearing,
         // v3.47
         groupMembers, canRemove, removeMembers, ownerOf: (gid) => ownerOf(state.groups[gid]), _echoMoves: echoMoves,
+        // v3.48
+        setGoing, sendPoll, vote, pin, unpin, pinOf, notifOf, setNotif, GOING,
         ttlOf: (kind, id) => ((kind === 'dm' ? state.dmThreads[id] : state.groups[id])?.ttl || 0),
         isRequest: (pk) => isRequest(state.dmThreads[pk]),
         exportBundle, importBundle,

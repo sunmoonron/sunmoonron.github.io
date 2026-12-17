@@ -17,7 +17,7 @@
     <meta name="apple-mobile-web-app-title" content="TO Skating">
     <link rel="stylesheet" href="assets/css/style.css?v=11">
     <link rel="stylesheet" href="assets/css/style-additions.css?v=4">
-    <link rel="stylesheet" href="assets/css/style-v3.css?v=90">
+    <link rel="stylesheet" href="assets/css/style-v3.css?v=92">
 </head>
 <body>
     <div class="app" id="app">
@@ -244,14 +244,25 @@
                         <div class="chat-header-info">
                             <h3 id="chat-title">…</h3>
                             <div class="chat-status">
-                                <span class="status-dot offline" id="chat-status-dot"></span>
                                 <span id="chat-status-text">--</span>
-                                <span id="chat-online" class="chat-online hidden"></span>
                             </div>
                         </div>
                         <button class="btn-icon" id="btn-chat-menu" title="Conversation options" aria-label="Conversation options">⋯</button>
                     </div>
 
+                    <!-- v3.48: search this conversation, on this device -->
+                    <div class="chat-search-bar hidden" id="chat-search-bar" role="search">
+                        <input type="search" id="chat-search-input" placeholder="Search this chat" aria-label="Search this chat" autocomplete="off" enterkeyhint="search">
+                        <span id="chat-search-count" class="chat-search-count" aria-live="polite"></span>
+                        <button class="btn-icon" id="btn-search-prev" type="button" title="Earlier match" aria-label="Earlier match">↑</button>
+                        <button class="btn-icon" id="btn-search-next" type="button" title="Later match" aria-label="Later match">↓</button>
+                        <button class="btn-icon" id="btn-search-close" type="button" title="Close search" aria-label="Close search">✕</button>
+                    </div>
+                    <!-- v3.48: a pinned message -->
+                    <div class="chat-pin-bar hidden" id="chat-pin-bar">
+                        <button class="chat-pin-main" id="btn-pin-jump" type="button" title="Show the pinned message">📌 <span id="chat-pin-text"></span> <span class="chat-pin-until" id="chat-pin-until"></span></button>
+                        <button class="btn-icon" id="btn-pin-x" type="button" title="Unpin" aria-label="Unpin">✕</button>
+                    </div>
                     <div class="chat-netbar hidden" id="chat-netbar" role="status">Offline: reconnecting to the relays. Messages you send now go out as soon as one is back.</div>
 
                     <div class="members-bar hidden" id="members-bar">
@@ -287,6 +298,7 @@
                     </div>
                     <div class="chat-input-bar" id="chat-input-bar">
                         <button class="hidden" id="btn-chat-photo" type="button" title="Send a photo" aria-label="Send a photo">📷</button>
+                        <button class="hidden" id="btn-chat-sticker" type="button" title="Send a sticker" aria-label="Send a sticker">🐦</button>
                         <input type="file" id="chat-photo-file" accept="image/*" hidden>
                         <textarea id="chat-input" rows="1" maxlength="500" placeholder="Type a message…" enterkeyhint="send" aria-label="Message"></textarea>
                         <button id="btn-send" title="Send">➤</button>
@@ -385,6 +397,10 @@
                 <div class="settings-field">
                     <span>Time format</span>
                     <div class="seg-control" id="settings-timefmt"></div>
+                </div>
+                <div class="settings-field">
+                    <span>Chat text</span>
+                    <div class="seg-control" id="settings-chattext"></div>
                 </div>
                 <div class="settings-field">
                     <span>Appearance</span>
@@ -539,6 +555,21 @@
         </div>
     </div>
 
+    <!-- v3.48: make a poll -->
+    <div class="modal-overlay hidden" id="poll-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Make a poll</h3>
+                <button class="btn-icon" id="btn-poll-close" aria-label="Close">✕</button>
+            </div>
+            <input type="text" id="poll-q" maxlength="140" placeholder="Ask something, like: Which rink on Saturday?" aria-label="Question" autocomplete="off">
+            <div id="poll-opts" class="poll-opts-edit"></div>
+            <button class="btn-small" id="btn-poll-add" type="button">+ Add an answer</button>
+            <label class="fcheck"><input type="checkbox" id="poll-multi"><span class="fcheck-label">People can pick more than one</span></label>
+            <button class="btn-primary" id="btn-poll-send" type="button" disabled>Send poll</button>
+        </div>
+    </div>
+
     <!-- Invite confirmation modal (no more silent autojoin) -->
     <div class="modal-overlay hidden" id="invite-modal">
         <div class="modal">
@@ -585,7 +616,7 @@
          app.js loads it on demand (COMMUNITY_SCRIPTS) the first time a
          community section, invite link or the feedback sheet needs it, and
          the service worker keeps it cache-first from then on. -->
-    <script src="projects/js/config.js?v=107"></script>
+    <script src="projects/js/config.js?v=109"></script>
     <script src="projects/js/settings.js?v=10"></script>
     <script src="projects/js/favorites.js?v=1"></script>
     <script src="projects/js/api.js?v=23"></script>
@@ -599,7 +630,7 @@
     <script src="projects/js/calendar2.js?v=9"></script>
     <script src="projects/js/map.js?v=14"></script>
     <script src="projects/js/tour.js?v=6"></script>
-    <script src="projects/js/app.js?v=112"></script>
+    <script src="projects/js/app.js?v=114"></script>
     <script src="projects/js/bird.js?v=11"></script>
     <script src="projects/js/refresh.js?v=5"></script>
     <script>

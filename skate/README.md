@@ -105,7 +105,7 @@ The tables and what consumes them:
 | `version`, `changelog` | The 🆕 What's new modal in Settings and the unseen-release dot on ⚙️ (this is the change ledger — there is no CHANGES.md) | `Render.bootstrap`, `Render.whatsNew` |
 | `dataBase` | Optional alternate origin for the data JSONs (home server); `null` = committed copies | `SkateAPI.dataUrl` |
 | `views` | The 3 tabs + which gets an unread badge | `Render.bootstrap`, keyboard `1..N` |
-| `privacyToggles` | 👻 Invisible / ✉️ Allow DMs / 🛡️ Cloud filter buttons in Settings | `Render.settings`, chat-v2, guides, moderation |
+| `privacyToggles` | ✉️ Allow DMs / 🛡️ Cloud filter / notification buttons in Settings (👻 Invisible went in v3.48) | `Render.settings`, chat-v2, guides, moderation |
 | `subTypes`, `cityOrder` | Age-group checkboxes under each category, and the city chip order in Filters | `Render.filters`, `P.subType`, `P.city` |
 | `tourSteps` | Spotlight steps (selector, copy, `sec` for the auto-playing guide); hidden targets auto-skip | `tour.js` |
 | `weatherSpots` | The pick-list behind the weather chip | `weather.js`, `Menus.weather` |
@@ -234,8 +234,8 @@ and a key derived from it for the box. The last 16 bytes of each box's
 NIP-44 nonce are an HMAC of the first 16 under the box's key, so a member
 spots its own boxes for a few microseconds per group key and one ECDH for
 DMs, and without the key nothing tells DMs, posts and groups apart.
-Presence pings are ephemeral **kind 21059** boxes holding a ping signed by
-the member. A box's one-time key is derived from the sender's key and the
+(Presence pings, ephemeral **kind 21059**, went in v3.48: nothing is sent
+or read for presence any more.) A box's one-time key is derived from the sender's key and the
 message, so unsend can delete it (NIP-09) from any of the sender's devices
 without anyone learning whose it was.
 
@@ -285,18 +285,11 @@ DMs, presence, votes, invites, mutes, favorites.
   checking the copies again, the device asks the relays (NIP-09, signed by
   its key) to delete the old events it wrote, and nothing else. One tab at
   a time (`skate_migrate_lock`). Progress: `skate_chat_v8.migration`.
-- *Presence.* Since v3.43 a sealed, ephemeral **kind 21059** ping by a
-  one-time key (relays see that someone is somewhere, not who or where);
-  before, **kind 20104** heartbeats signed by the member with a `#g` tag.
-  Every 45s for the room on screen (mined at the chat tier so the site's
-  own relay accepts them); members
-  count as online within a 90s window; an explicit `bye` payload on
-  `pagehide`/leave zeroes you immediately (kills the "2 online" ghost) and
-  wipes your roster entry if you never wrote anything. Rosters are keyed
-  by pubkey, not display name. **👻 Invisible** skips the heartbeats *and*
-  tags every outgoing payload with `inv`, so receivers keep your name but
-  never your "last seen" — a message from an invisible member no longer
-  flips them "online" for everyone else (the v3.0 bug).
+- *Presence: gone in v3.48.* Nobody is shown online, "here now" or last
+  seen (the user: nobody needs that anxiety), and nothing is sent for it:
+  no heartbeats, no goodbyes, no 👻 Invisible setting. Pings older apps
+  still send (kind 21059 sealed, kind 20104 before v3.43) are neither asked
+  for nor read. Rosters (members by name) come from what people write.
 - *Time votes* were cut in v3.2; incoming `vote` payloads from older
   clients are ignored.
 - *Edits (v3.45).* `editMessage()` sends `{type: 'react', e: 'edit',
@@ -363,6 +356,58 @@ DMs, presence, votes, invites, mutes, favorites.
   who were away still find it. Public groups cannot remove (anyone can join
   from the list). The removed keep what was said before; a member who
   stays away longer than the window stays behind and should be invited again.
+- *v3.48: stickers, polls, going, pins, notifications, search, text size.*
+  **Stickers** (`stickers.js`, `SkateStickers`): pictures in
+  `assets/stickers/` (one WebP each, 320 px, about 20 KB) listed in
+  `assets/stickers/stickers.json` (`id`, `label`, `emoji`, `v`), which the
+  app reads: a new sticker is a picture and a line there, no code. To add
+  one: draw it square on plain white (the first twelve came from Canva's AI,
+  "Cora", one prompt each in one conversation so the jay stays the same
+  bird), then on the server
+  `nix-shell -p 'python3.withPackages (p: [ p.pillow ])' --run "python3 -I skate/tests/tools/sticker-prep.py add <id> '<Label>' '<emoji>' <picture>"`:
+  the paper goes transparent, a white die-cut edge goes round the rest (so
+  the dark letters read on a dark chat), the margins are trimmed, and the
+  list gets the line (redoing an id raises its `v`, so phones fetch it
+  again). `sticker-prep.py check` matches pictures and list; so does a test.
+  The list is fetched with the app's version, so it changes with a release.
+  The look follows what LINE and KakaoTalk users send most (LINE's 2025 usage
+  review; the top packs Chiikawa, Milk & Mocha, Shimaenaga, Kakao's duck): a
+  soft mochi jay, mostly white, a light blue cap that dips to a point so the
+  face is a heart, a fluffy crest, a dark necklace, hatched pink blush, the
+  whole body squashed, stretched or melted for the feeling, one short word in
+  chunky letters, ice gags (an ice cube, a splat on the ice, an ice
+  resurfacer: "Beep beep", never the trademark). Two drawn-in-code sets were
+  turned down first. Every picture is fetched together when the chat code
+  loads (the service worker keeps them), never one by one as messages show
+  them, so the host cannot tell which sticker anyone looks at. A message
+  carries only `sticker: '<id>'` plus words an older app shows ("😂 LOL");
+  an id this copy of the list lacks, or a picture that cannot load, shows
+  those words.
+  **Polls**: `{type: 'poll', poll: {q, opts (2-6),
+  multi}}` with `📊 <question>` as the words older apps show; votes,
+  **I'm going** on a shared session and **pins** travel as off-palette
+  reactions (`vote: 1, picks`, `going: 1, on`, `pin: 1, to, until, on`)
+  that older apps drop. The newest vote of each person counts (several
+  picks only where the poll allows); going is kept with the reactions under
+  `__going` and never drawn as a chip; one pin per DM or custom group, the
+  newest wins, `until` (unix s) or 0 for until unpinned; the default rooms
+  take no pins. **Notifications** per conversation, this device only
+  (`state.notif`): every message (DM default), mentions and replies (group
+  default), or off for 8 hours, a week or for good; off also keeps it out
+  of the unread totals. **Search** looks through the conversation's loaded
+  messages on the device. **Chat text** size in Settings (`chatText`:
+  m/l/xl → `body.chat-text-l/xl`). Several **joined/left** lines in a row
+  are drawn as one (`Render.joinRun`).
+- *Holding still (v3.48).* A room's member bar is remade only when what it
+  shows changes (`Render.members` keeps a signature), and the chat header,
+  hint and pinned line are written only when their words change. In v3.47
+  every "here" or "bye" from anyone reordered the two names in the bar
+  (online first, latest first), and a "bye" from someone who had only
+  reacted took their chip away until their next "here": on a phone the
+  names at the top of General kept flickering. Presence is gone, and a
+  person's name is the one they wrote most recently (`trackMember` keeps
+  `nameAt`), not the last to arrive: history comes newest first and from
+  several relays, so a renamed person's old name used to come back.
 - *Painting the thread (v3.47.3).* `paintThread` keeps the element of every
   piece whose HTML did not change (keys: `m:<id>`, `a:<photo id>` for photos,
   day lines, the unread line), and a photo keeps its <img> even when its
@@ -554,8 +599,8 @@ Skip always outranks: first button in the card, Esc, tap on the backdrop.
 city's own `ClassesV2` widget endpoint; records carry `ExtLocationKey`
 (per-venue key) so one multi-venue calendar becomes many locations.
 Adding a venue's coordinates = one line in `venues{}`. Privacy toggles
-(👻 invisible, ✉️ DMs) gate presence pings / incoming DM ingestion in
-chat-v2 via `SkateSettings`.
+(✉️ DMs; 👻 invisible went with presence in v3.48) gate incoming DM
+ingestion in chat-v2 via `SkateSettings`.
 
 ### v3.4 layer (the readable schedule)
 
@@ -807,8 +852,8 @@ writeups live in the module headers.
    → schedule renders. A pending `#p=` deep-link resolves here.
 4. `SkateChat.init()`: load/migrate state → identity → derive room
    secrets → **seed default rooms if first run** → connect relays →
-   subscribe (group kind 42 + presence 20104 by `#g`, DMs kind 4 both
-   directions) → start presence heartbeat. Every state change fans out
+   subscribe (the sealed mailbox; until 2027-02 also the old kinds 42/4 on
+   our relay). Every state change fans out
    through `onUpdate` → `Render.chatUI` (throttled to one repaint per
    animation frame).
 5. `SkateGuides.load()`: subscribe kind 30023 by tag + owner pin lists;
@@ -833,7 +878,7 @@ publish → revert + toast on total relay failure) → module `notifyUpdate`
 | `skate_muted_v1` | chat-v2 | Muted pubkeys (local only) |
 | `skate_migrate_lock` | chat-v2 | v3.43: the tab copying old messages into sealed form, and since when (two minutes at most) |
 | `skate_dmpeek_v2` | dmpeek | v3.43: what the DM check (Chats off) already looked at: box ids not ours, one line per message of ours (who, when), unsent ids |
-| `skate_settings_v1` | settings | timeFormat, displayName, typeSel, cities, paidVisible, rinkScope, myRinks, sort, calMode, userLoc, theme, showGuides/showChats, setupDone, tourDone, invisible, dmsAllowed, remoteModeration, weatherSpot, lastSeenVersion |
+| `skate_settings_v1` | settings | timeFormat, displayName, typeSel, cities, paidVisible, rinkScope, myRinks, sort, calMode, userLoc, theme, showGuides/showChats, setupDone, tourDone, dmsAllowed, chatText (v3.48), remoteModeration, weatherSpot, lastSeenVersion |
 | `darkMode` | app | `'true'`/`'false'` |
 | `skate_<dataset>` + `_meta` | storage | Cached city JSON with TTL |
 | *(session)* `skate_seen_this_session` | app | Suppresses the guides-first redirect for returning "new skater" users within a tab session |

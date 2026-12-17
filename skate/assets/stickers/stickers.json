@@ -1,0 +1,77 @@
+{
+  "about": "Chat stickers, in picker order. Add one with skate/tests/tools/sticker-prep.py add.",
+  "stickers": [
+    {
+      "id": "lol",
+      "label": "LOL",
+      "emoji": "😂",
+      "v": 1
+    },
+    {
+      "id": "love",
+      "label": "Love u",
+      "emoji": "🥰",
+      "v": 1
+    },
+    {
+      "id": "yay",
+      "label": "YAY!",
+      "emoji": "🙌",
+      "v": 1
+    },
+    {
+      "id": "ok",
+      "label": "OK!",
+      "emoji": "👍",
+      "v": 1
+    },
+    {
+      "id": "thx",
+      "label": "Thank you",
+      "emoji": "🙏",
+      "v": 1
+    },
+    {
+      "id": "omw",
+      "label": "On my way",
+      "emoji": "⛸️",
+      "v": 1
+    },
+    {
+      "id": "beep",
+      "label": "Beep beep",
+      "emoji": "🚜",
+      "v": 1
+    },
+    {
+      "id": "brrr",
+      "label": "Brrr",
+      "emoji": "🥶",
+      "v": 1
+    },
+    {
+      "id": "wipeout",
+      "label": "Oof",
+      "emoji": "💫",
+      "v": 1
+    },
+    {
+      "id": "nooo",
+      "label": "Noooo",
+      "emoji": "😭",
+      "v": 1
+    },
+    {
+      "id": "what",
+      "label": "WHAT?!",
+      "emoji": "😱",
+      "v": 1
+    },
+    {
+      "id": "zzz",
+      "label": "Zzz",
+      "emoji": "😴",
+      "v": 1
+    }
+  ]
+}

@@ -545,6 +545,7 @@ window.SkateApp = (() => {
             items.forEach(it => host.appendChild(el('button', { dataset: { [attr]: it.id } }, [it.seg || it.label])));
         };
         seg($('settings-timefmt'), CFG.timeFormats, 'fmt');
+        seg($('settings-chattext'), CFG.chatTextSizes, 'ctext');   // v3.48
         seg($('settings-theme'), CFG.themes, 'theme');
         seg($('settings-sections'), CFG.sectionToggles, 'vis');
         seg($('settings-privacy'), CFG.privacyToggles, 'priv');
@@ -1959,9 +1960,6 @@ window.SkateApp = (() => {
             el('span', { class: 'conv-time' }, [c.lastTs ? SkateSettings.formatWhen(c.lastTs) : ''])
         ]);
         if (c.unread) meta.appendChild(el('span', { class: 'dm-unread-badge' + (c.mentions ? ' mention' : ''), title: c.mentions ? `${c.mentions} mention${c.mentions === 1 ? '' : 's'} of you` : '' }, [c.mentions ? `@ ${c.unread}` : String(c.unread)]));
-        else if (c.kind === 'group' && c.online > 1) {
-            meta.appendChild(el('span', { class: 'conv-online', html: `<span class="online-dot"></span>${c.online}` }));
-        }
         li.append(icon, info, meta);
         return li;
     };
@@ -2046,8 +2044,35 @@ window.SkateApp = (() => {
         $('chats-convo-mode').classList.toggle('hidden', !S.chatOpen);
     };
 
+    /**
+     * v3.48: a poll: each answer a button with its bar (share of the voters) and count, yours ticked; who picked what
+     * in each answer's title. A poll waiting in Pending, or in a closed group, cannot be voted on.
+     */
+    Render.poll = function (m, opts) {
+        const p = m.data, votes = m.votes || {}, me = opts.me;
+        const counts = p.opts.map(() => 0), who = p.opts.map(() => []);
+        Object.entries(votes).forEach(([pk, v]) => (v.picks || []).forEach(i => { if (i < counts.length) { counts[i]++; who[i].push(pk); } }));
+        const voters = Object.keys(votes).length, mine = new Set(votes[me]?.picks || []);
+        const nameOf = (pk) => (pk === me ? 'You' : (opts.nameOf ? opts.nameOf(pk) : 'Skater'));
+        const off = !!(opts.request || m.localId || opts.closed);
+        const rows = p.opts.map((o, i) => {
+            const pct = voters ? Math.round(counts[i] / voters * 100) : 0;
+            return `<button class="poll-opt${mine.has(i) ? ' mine' : ''}" type="button" data-vote="${i}"${off ? ' disabled' : ''} aria-pressed="${mine.has(i)}" title="${escapeHtml(who[i].map(nameOf).join(', ') || 'No votes yet')}"><span class="poll-bar" style="width:${pct}%"></span><span class="poll-label">${mine.has(i) ? '✓ ' : ''}${escapeHtml(o)}</span><span class="poll-n">${counts[i]}</span></button>`;
+        }).join('');
+        return `<div class="poll"><div class="poll-q">📊 ${escapeHtml(p.q)}</div>${rows}<div class="poll-foot">${voters} ${voters === 1 ? 'vote' : 'votes'}${p.multi ? ' · pick any' : ' · pick one'}</div></div>`;
+    };
+    /** v3.48: "I'm going" under a shared session, and who is. */
+    Render.going = function (m, opts) {
+        if (m.localId || opts.request) return '';
+        const pks = (m.reacts && m.reacts[SkateChat.GOING]) || [], me = opts.me, mine = pks.includes(me);
+        const nameOf = (pk) => (pk === me ? 'You' : (opts.nameOf ? opts.nameOf(pk) : 'Skater'));
+        const names = pks.slice(0, 4).map(nameOf).join(', ') + (pks.length > 4 ? ` and ${pks.length - 4} more` : '');
+        return `<div class="going-row"><button class="going-btn${mine ? ' on' : ''}" type="button" data-going="${mine ? 0 : 1}"${opts.closed ? ' disabled' : ''} aria-pressed="${mine}">${mine ? '✓ Going' : "I'm going"}</button>${pks.length ? `<span class="going-who">${pks.length} going: ${escapeHtml(names)}</span>` : ''}</div>`;
+    };
     /** What a message says in one short line (a reply chip, a quote). */
     function gistOf(m) {
+        if (m.sticker && window.SkateStickers && SkateStickers.label(m.sticker)) return `🐦 ${SkateStickers.label(m.sticker)} sticker`;
+        if (m.type === 'poll' && m.data?.q) return `📊 ${m.data.q}`;
         const t = m.type === 'image' ? '📷 Photo' : m.type === 'share' ? `📍 ${m.data?.activity || 'A session'}` : m.type === 'guide' ? `📘 ${m.data?.title || 'A guide'}` : String(m.text || '');
         return t.replace(/\s+/g, ' ').slice(0, 120);
     }
@@ -2159,6 +2184,10 @@ window.SkateApp = (() => {
         if (m.deleted) {
             return `<div class="${cls} deleted" data-mid="${escapeHtml(m.id)}"><div class="bubble">Message unsent</div></div>`;
         }
+        // v3.48: a sticker (only its name travelled) is a picture from this app's own copy, with no bubble; a name this
+        // copy does not list (yet) shows the words it came with
+        const stkUrl = m.sticker && window.SkateStickers ? SkateStickers.url(m.sticker) : null;
+        if (stkUrl) cls += ' sticker-msg';
 
         // v3.46: in a request (someone you have not accepted), links stay text and photos stay hidden
         let content = opts.request ? highlightMentions(escapeHtml(m.text || ''), opts.myName) : richText(m.text || '', opts.myName);
@@ -2188,6 +2217,9 @@ window.SkateApp = (() => {
                 (m.data.excerpt ? `<br><em>“${escapeHtml(m.data.excerpt)}”</em>` : '') +
                 `<br><span class="share-open" data-open-guide="${escapeHtml(m.data.guideId || '')}">Read the guide →</span>`;
         }
+        if (stkUrl) content = `<img class="sticker" src="${stkUrl}" alt="${escapeHtml(SkateStickers.label(m.sticker))} sticker" data-words="${escapeHtml(m.text || '')}" width="160" height="160" decoding="async" draggable="false">`;
+        else if (m.type === 'poll' && m.data?.opts) content = Render.poll(m, opts);
+        if (m.type === 'share' && m.data) content += Render.going(m, opts);
 
         const tick = !m.mine ? '' :
             m.status === 'pending' ? '<span class="msg-tick pending" title="Sending…">⏳</span>' :
@@ -2198,7 +2230,7 @@ window.SkateApp = (() => {
             ? `<div class="sender" ${m.fromPubkey ? `data-pk="${m.fromPubkey}"` : ''} data-name="${escapeHtml(m.from || 'Skater')}" title="Tap for message / mute">${!isDm ? hueDot(m.fromPubkey) : ''}${escapeHtml(m.from || 'Skater')}</div>`
             : '';
         // v3.8: reaction chips under the bubble; yours are outlined, tap to toggle
-        const reacts = Object.entries(m.reacts || {}).filter(([, pks]) => pks && pks.length);
+        const reacts = Object.entries(m.reacts || {}).filter(([e, pks]) => pks && pks.length && !String(e).startsWith('__'));   // (__going is not a reaction)
         const reactsHtml = reacts.length
             ? `<div class="reacts">${reacts.map(([emoji, pks]) => {
                 const mine = opts.me && pks.includes(opts.me);
@@ -2236,6 +2268,9 @@ window.SkateApp = (() => {
      * empty until it is decoded again (slow on a phone), so every update while a photo went out made the thread jump.
      * A new photo grows as it decodes; if the reader was at the bottom, the thread stays there.
      */
+    /** v3.48: change a node only when its words (or markup) differ: an update that rewrites the same thing still repaints. */
+    const setText = (node, text) => { if (node.textContent !== text || node.__html !== undefined) { node.textContent = text; node.__html = undefined; } };
+    const setHtml = (node, html) => { if (node.__html !== html) { node.innerHTML = html; node.__html = html; } };
     function paintThread(box, items, stick) {
         const old = new Map();
         for (const node of box.children) if (node.__key) old.set(node.__key, node);
@@ -2277,18 +2312,43 @@ window.SkateApp = (() => {
             parts.push({ key: 'le', html: `<div class="load-earlier-wrap"><button class="load-earlier" type="button" data-load-earlier${conv.loadingOlder ? ' disabled' : ''}>${conv.loadingOlder ? 'Loading…' : CFG.actions.loadEarlier.label}</button></div>` });
         }
         let prevDay = null, prevKey = null, prevTs = 0;
-        visible.forEach((m, i) => {
+        for (let i = 0; i < visible.length; i++) {
+            const m = visible[i];
             const day = new Date(m.ts).toDateString();
             if (day !== prevDay) { parts.push({ key: 'd:' + day, html: `<div class="chat-day"><span>${escapeHtml(dayLabel(m.ts))}</span></div>` }); prevDay = day; prevKey = null; }
             const key = m.system ? null : (m.mine ? 'me' : (m.fromPubkey || m.from || 'them'));
             if (i === lineAt) { parts.push({ key: 'u', html: '<div class="chat-unread" id="chat-unread-line"><span>New messages</span></div>' }); prevKey = null; }
+            // v3.48: people joining or leaving in a row read as one line ("Ann, Ben and 3 others joined")
+            if (isJoinLine(m)) {
+                let j = i;
+                while (j + 1 < visible.length && j + 1 !== lineAt && isJoinLine(visible[j + 1]) && new Date(visible[j + 1].ts).toDateString() === day) j++;
+                if (j > i) { parts.push({ key: 'j:' + m.id, html: Render.joinRun(visible.slice(i, j + 1)) }); prevKey = null; prevTs = visible[j].ts; i = j; continue; }
+            }
             const cont = !!key && key === prevKey && (m.ts - prevTs) < 5 * 60000;
             // (a photo is keyed by its photo id, the same while it goes out and once it is sent)
-            parts.push({ key: m.attachId ? 'a:' + m.attachId : 'm:' + m.id, html: Render.msg(m, isDm, { cont, me, myName: chatState.myName, nameOf, pool, request: isDm && chatState.activeIsRequest }) });
+            parts.push({ key: m.attachId ? 'a:' + m.attachId : 'm:' + m.id, html: Render.msg(m, isDm, { cont, me, myName: chatState.myName, nameOf, pool, request: isDm && chatState.activeIsRequest, closed: !isDm && !!conv?.closed }) });
             prevKey = key; prevTs = m.ts;
-        });
+        }
         return parts;
     }
+    const JOIN_LINE = / (joined|left) the group$/;
+    const isJoinLine = (m) => !!(m && m.system && !m.deleted && JOIN_LINE.test(m.text || ''));
+    /** Who, in a few words: "Ann", "Ann and Ben", "Ann, Ben and Cal", "Ann, Ben and 3 others". */
+    function fewNames(list) {
+        const u = [...new Set(list)];
+        if (u.length < 2) return u[0] || 'Someone';
+        if (u.length <= 3) return `${u.slice(0, -1).join(', ')} and ${u[u.length - 1]}`;
+        return `${u.slice(0, 2).join(', ')} and ${u.length - 2} others`;
+    }
+    /** v3.48: a run of "joined" / "left" lines as one ("Ann, Ben and 3 others joined · Cal left"); every line is in its title. */
+    Render.joinRun = function (run) {
+        const joined = [], left = [];
+        run.forEach(m => { const x = JOIN_LINE.exec(m.text); (x[1] === 'joined' ? joined : left).push(m.text.slice(0, x.index)); });
+        const bits = [];
+        if (joined.length) bits.push(`${fewNames(joined)} joined`);
+        if (left.length) bits.push(`${fewNames(left)} left`);
+        return `<div class="chat-msg system join-run" data-mid="${escapeHtml(run[0].id)}" title="${escapeHtml(run.map(m => m.text).join('\n'))}"><div class="bubble">${escapeHtml(bits.join(' · '))}</div></div>`;
+    };
 
     Render.activeChat = function (chatState) {
         if (!S.chatOpen) return;
@@ -2300,30 +2360,26 @@ window.SkateApp = (() => {
 
         const hint = $('chat-privacy-hint');
         const cloud = SkateSettings.get('remoteModeration') !== false;
+        // v3.48: write only what changed (every update used to rewrite the header, the hint and the member chips)
+        const hintAs = (text, cls) => { if (text !== null && hint.textContent !== text) hint.textContent = text; if (hint.className !== cls) hint.className = cls; };
         if (viewMode === 'dm' && activeDmThread) {
-            hint.textContent = 'Private message. Sealed: no relay can see who it is from or to, or read it. Never sent to any third party (on-device word filter only).';
-            hint.className = 'chat-privacy-hint private';
+            hintAs('Private message. Sealed: no relay can see who it is from or to, or read it. Never sent to any third party (on-device word filter only).', 'chat-privacy-hint private');
         } else if (activeGroup && activeGroup.listed) {
-            hint.textContent = 'Public group: anyone can find it in New, join and read everything here. Nobody moderates it.' + (cloud ? ' Messages are checked by a third-party profanity filter before sending.' : '');
-            hint.className = 'chat-privacy-hint public';
+            hintAs('Public group: anyone can find it in New, join and read everything here. Nobody moderates it.' + (cloud ? ' Messages are checked by a third-party profanity filter before sending.' : ''), 'chat-privacy-hint public');
         } else if (activeGroup && !activeGroup.isPublic) {
-            hint.textContent = 'Private group. Never sent to any third party (on-device word filter only).';
-            hint.className = 'chat-privacy-hint private';
+            hintAs('Private group. Never sent to any third party (on-device word filter only).', 'chat-privacy-hint private');
         } else if (activeGroup) {
-            hint.textContent = cloud
+            hintAs(cloud
                 ? 'Public room. Messages are checked by a third-party profanity filter before sending (switch it off in Settings).'
-                : 'Public room. On-device word filter only (the cloud check is off in Settings).';
-            hint.className = 'chat-privacy-hint public';
+                : 'Public room. On-device word filter only (the cloud check is off in Settings).', 'chat-privacy-hint public');
         } else {
-            hint.className = 'chat-privacy-hint hidden';
+            hintAs(null, 'chat-privacy-hint hidden');
         }
         if (viewMode === 'dm' && activeDmThread) {
             convKey = 'dm:' + activeDmRecipient;
-            $('chat-title').innerHTML = `${hueDot(activeDmRecipient)}${escapeHtml(activeDmThread.name)} <span class="pk-tag" title="Identity tag: the same tag is the same person, whatever they rename themselves">${shortPk(activeDmRecipient)}</span>`;
-            $('chat-status-dot').className = 'status-dot online';
+            setHtml($('chat-title'), `${hueDot(activeDmRecipient)}${escapeHtml(activeDmThread.name)} <span class="pk-tag" title="Identity tag: the same tag is the same person, whatever they rename themselves">${shortPk(activeDmRecipient)}</span>`);
             const dttl = SkateChat.ttlOf('dm', activeDmRecipient);
-            $('chat-status-text').textContent = (chatState.activeIsRequest ? 'Waiting in Pending' : SkateChat.Mutes.has(activeDmRecipient) ? 'Muted. You will not be pinged.' : 'Private message') + (dttl ? ` · ⏱ ${ttlLabel(dttl)}` : '');
-            $('chat-online').classList.add('hidden');
+            setText($('chat-status-text'), (chatState.activeIsRequest ? 'Waiting in Pending' : SkateChat.Mutes.has(activeDmRecipient) ? 'Muted. You will not be pinged.' : 'Private message') + (dttl ? ` · ⏱ ${ttlLabel(dttl)}` : ''));
             $('members-bar').classList.add('hidden');
             visible = activeDmThread.messages || [];
             paintThread(msgs, visible.length
@@ -2333,15 +2389,11 @@ window.SkateApp = (() => {
             $('btn-chat-photo').classList.toggle('hidden', !!chatState.activeIsRequest);
         } else if (activeGroup) {
             convKey = 'g:' + activeGroup.id;
-            $('chat-title').textContent = `${activeGroup.emoji || (activeGroup.hasPassword ? '🔐' : activeGroup.isPublic ? '🌐' : '🔒')} ${activeGroup.name || 'Skating Group'}`;
+            setText($('chat-title'), `${activeGroup.emoji || (activeGroup.hasPassword ? '🔐' : activeGroup.isPublic ? '🌐' : '🔒')} ${activeGroup.name || 'Skating Group'}`);
             const status = SkateChat.getConnectionStatus();
             const shut = !activeGroup.isPublic && !!activeGroup.closed;   // v3.47: removed, or moved on without this device
-            $('chat-status-dot').className = `status-dot ${status === 'connected' && !shut ? 'online' : 'offline'}`;
             const gttl = activeGroup.isPublic || shut ? 0 : SkateChat.ttlOf('group', activeGroup.id);
-            $('chat-status-text').textContent = `#${activeGroup.id.slice(0, 6).toUpperCase()} • ${shut ? 'closed' : status}${gttl ? ` · ⏱ ${ttlLabel(gttl)}` : ''}`;
-            const online = shut ? 0 : (chatState.onlineCounts?.[activeGroup.id] || 0);
-            $('chat-online').classList.toggle('hidden', online < 2);
-            $('chat-online').innerHTML = `<span class="online-dot"></span>${online} here now`;
+            setText($('chat-status-text'), `#${activeGroup.id.slice(0, 6).toUpperCase()} • ${shut ? 'closed' : status}${gttl ? ` · ⏱ ${ttlLabel(gttl)}` : ''}`);
 
             visible = (activeGroup.messages || []).filter(m => m.mine || !SkateChat.Mutes.has(m.fromPubkey));
             paintThread(msgs, visible.length
@@ -2371,6 +2423,15 @@ window.SkateApp = (() => {
             : `This group has a new key and this device was not given it. Ask ${activeGroup.closedBy || 'the person who made it'} to invite you again.`;
         if (closed && (S.replyTos.length || S.editing)) Actions.clearReply();
         $('chat-input-bar').classList.toggle('hidden', isReq || !!closed);
+        // v3.48: the pinned message (DMs and your own groups), stickers anywhere you can write, search kept across updates
+        const pk_ = viewMode === 'dm' ? activeDmRecipient : activeGroup?.id, kind_ = viewMode === 'dm' ? 'dm' : 'group';
+        Render.pinBar(kind_, pk_, viewMode === 'dm' ? activeDmThread : activeGroup);
+        $('btn-chat-sticker').classList.toggle('hidden', !!isReq || !!closed || !window.SkateStickers);
+        if (window.SkateStickers && !$('btn-chat-sticker').dataset.drawn && SkateStickers.has('love')) {
+            $('btn-chat-sticker').innerHTML = `<img src="${SkateStickers.url('love')}" alt="" width="28" height="28" draggable="false">`;
+            $('btn-chat-sticker').dataset.drawn = '1';
+        }
+        if (S.search && S.search.conv === convKey) Actions.searchMark(false); else if (S.search) Actions.closeSearch();
         if (isReq) $('chat-request-text').textContent = `${activeDmThread.name || 'Someone'} wants to message you. Photos and links stay off until you accept.`;
         // scroll position + jump-to-latest pill
         S.lastVisibleCount = visible.length;
@@ -2405,6 +2466,12 @@ window.SkateApp = (() => {
         const roster = SkateChat.getRoster(groupId);
         $('members-bar').classList.remove('hidden');
         const ml = $('members-list');
+        // v3.48: remade only when what it shows changed. It was remade on every update, and in v3.47 every "here" or
+        // "bye" from anyone reordered it (online first, the latest first) or took a chip away and put it back: on a phone
+        // the two names in the bar kept flickering.
+        const sig = JSON.stringify([groupId, membersExpanded, roster.map(r => [r.pubkey, r.name, r.muted])]);
+        if (ml.__sig === sig) return;
+        ml.__sig = sig;
         ml.classList.toggle('expanded', membersExpanded);
         ml.innerHTML = '';
         if (!roster.length) {
@@ -2418,7 +2485,7 @@ window.SkateApp = (() => {
                 dataset: { pk: r.pubkey, name: r.name },
                 title: `${r.name}: message or mute`
             });
-            chip.innerHTML = `${hueDot(r.pubkey)}${r.online ? '<span class="online-dot"></span>' : ''}${escapeHtml(r.name)}${r.muted ? ' 🔇' : ''}`;
+            chip.innerHTML = `${hueDot(r.pubkey)}${escapeHtml(r.name)}${r.muted ? ' 🔇' : ''}`;
             ml.appendChild(chip);
         });
         if (roster.length > MEMBERS_CAP) {
@@ -2444,7 +2511,6 @@ window.SkateApp = (() => {
             const secret = chatState.publicRoomSecrets?.[key];
             const roomId = secret ? SkateChat.Crypto.deriveGroupId(secret) : null;
             const isJoined = roomId && joinedIds.includes(roomId);
-            const online = roomId ? (chatState.onlineCounts?.[roomId] || 0) : 0;
 
             const card = el('div', { class: 'room-card' + (isJoined ? ' joined' : ''), dataset: { room: key } });
             card.innerHTML = `
@@ -2452,7 +2518,7 @@ window.SkateApp = (() => {
                 <div class="room-info">
                     <div class="room-name">${escapeHtml(room.name)}</div>
                     <div class="room-desc">${escapeHtml(room.desc)}</div>
-                    ${isJoined ? `<div class="room-members">✓ Joined${online ? ` • <span class="online-dot"></span>${online} online` : ''}</div>` : ''}
+                    ${isJoined ? '<div class="room-members">✓ Joined</div>' : ''}
                 </div>
                 <span class="room-cta">${isJoined ? 'Open →' : 'Join →'}</span>`;
             if (isJoined && roomId) {
@@ -2484,6 +2550,7 @@ window.SkateApp = (() => {
         const fmt = SkateSettings.get('timeFormat');
         const theme = themeSetting();   // resolved: unchosen 'system' shows as Light
         $$('#settings-timefmt button').forEach(b => b.classList.toggle('active', b.dataset.fmt === fmt));
+        $$('#settings-chattext button').forEach(b => b.classList.toggle('active', b.dataset.ctext === (SkateSettings.get('chatText') || 'm')));   // v3.48
         $$('#settings-theme button').forEach(b => b.classList.toggle('active', b.dataset.theme === theme));
         $$('#settings-sections button').forEach(b => b.classList.toggle('active', SkateSettings.get(b.dataset.vis) !== false));
         // privacy toggles: 'active' means the setting equals its `on` value
@@ -2931,7 +2998,7 @@ window.SkateApp = (() => {
                 items.push({ reactions: SkateChat.REACTIONS, active: Object.keys(m.reacts || {}).filter(e => (m.reacts[e] || []).includes(chatState.myPublicKey)), onPick: (emoji) => SkateChat.react(kind, convId, m.id, emoji) });
             }
             // v3.45: who reacted with what (on a phone this is where the names are; a computer also shows them on hover)
-            const reacted = Object.entries(m.reacts || {}).filter(([, pks]) => pks && pks.length);
+            const reacted = Object.entries(m.reacts || {}).filter(([e, pks]) => pks && pks.length && !String(e).startsWith('__'));
             if (reacted.length) {
                 const conv = isDm ? chatState.activeDmThread : chatState.activeGroup;
                 const nameOf = (pk) => (conv?.roster?.[pk]?.name) || (isDm && pk === convId ? conv?.name : null) || SkateChat.nameOf(pk) || `Skater ${pk.slice(0, 4)}`;
@@ -2941,6 +3008,12 @@ window.SkateApp = (() => {
             if (!m.system && !m.localId && !(isDm && chatState.activeIsRequest) && !(!isDm && chatState.activeGroup?.closed)) {
                 const inReply = S.replyTos.some(r => r.id === m.id);   // v3.47: one reply, up to 5 messages
                 items.push({ ...A(inReply ? 'replyOut' : S.replyTos.length ? 'replyAdd' : 'reply'), onClick: () => Actions.setReply(m) });
+            }
+            // v3.48: pin it at the top (DMs and your own groups, never the default rooms)
+            if (!m.system && !m.localId && !(isDm && chatState.activeIsRequest) && !(!isDm && (chatState.activeGroup?.isPublic || chatState.activeGroup?.closed))) {
+                const cur = SkateChat.pinOf(kind, convId);
+                if (cur && cur.to === m.id) items.push({ ...A('unpin'), onClick: () => SkateChat.unpin(kind, convId) });
+                else items.push({ ...A('pin'), onClick: () => Actions.pickPin(kind, convId, m.id) });
             }
             if (m.text) items.push({ ...A('copyText'), onClick: () => copyText(m.text) });
             if (m.type === 'share' && m.data?.programId) items.push({ ...A('openProgram'), onClick: () => { Actions.switchView('programs'); Actions.focusProgram(m.data.programId); } });
@@ -2968,11 +3041,17 @@ window.SkateApp = (() => {
                 const pk = s.activeDmRecipient, name = s.activeDmThread?.name || 'Skater';
                 const muted = SkateChat.Mutes.has(pk);
                 if (!s.activeIsRequest) items.push({ ...A('disappearing', { when: ttlLabel(SkateChat.ttlOf('dm', pk)) }), onClick: () => Actions.pickTimer('dm', pk) });
+                items.push({ ...A('notifs', { when: notifLabel('dm', pk) }), onClick: () => Actions.pickNotif('dm', pk) });   // v3.48
+                if (!s.activeIsRequest) items.push({ ...A('makePoll'), onClick: () => Actions.openPoll('dm', pk) });
+                items.push({ ...A('searchChat'), onClick: () => Actions.openSearch() });
                 items.push({ ...A(muted ? 'unmute' : 'mute', { name }), danger: false, onClick: () => SkateChat.Mutes.toggle(pk, name) });
                 items.push({ ...A('clearHistory'), onClick: () => { if (confirm('Clear this conversation on this device?')) SkateChat.clearHistory('dm', pk); } });
                 items.push({ ...A('deleteThread'), onClick: () => { if (confirm('Delete this DM thread from this device?')) { SkateChat.deleteDmThread(pk); Actions.backToList(); } } });
             } else if (s.activeGroup) {
                 const g = s.activeGroup;
+                items.push({ ...A('notifs', { when: notifLabel('group', g.id) }), onClick: () => Actions.pickNotif('group', g.id) });   // v3.48
+                if (!g.closed) items.push({ ...A('makePoll'), onClick: () => Actions.openPoll('group', g.id) });
+                items.push({ ...A('searchChat'), onClick: () => Actions.openSearch() });
                 if (!g.isPublic && !g.closed) {
                     items.push({ ...A('invitePeople'), onClick: () => Actions.openInvitePicker(g.id) });
                     if (SkateChat.canRemove(g.id)) items.push({ ...A('removePeople'), onClick: () => Actions.openRemovePicker(g.id) });   // v3.47: the one who made it
@@ -4141,7 +4220,8 @@ window.SkateApp = (() => {
         'projects/js/moderation.js?v=8',
         'projects/js/nostr-core.js?v=7',
         'projects/js/sealed.js?v=2',
-        'projects/js/chat-v2.js?v=24',
+        'projects/js/chat-v2.js?v=26',
+        'projects/js/stickers.js?v=2',
         'projects/js/devchat.js?v=11',
         'projects/js/guides.js?v=6',
         'projects/js/profanity-list.js?v=1'
@@ -4331,6 +4411,7 @@ window.SkateApp = (() => {
                 chatBooted = true;
                 SkateChat.setViewOpen(chatsViewOnScreen());
                 SkateChat.onUpdate(Render.chatUI);
+                SkateStickers.onReady(() => Render.chatUI(SkateChat.getState()));   // v3.48: stickers already on screen become pictures
                 if (!netbarHooked) { netbarHooked = true; SkateNostr.onStatus(st => Render.netbar(st.connected)); }
                 SkateDev.attach();
                 if (SkateSettings.get('showGuides') !== false) {
@@ -4751,6 +4832,146 @@ window.SkateApp = (() => {
      * v3.47: one reply can answer up to 5 messages. Reply on a message starts it; on more ("Add to reply") adds
      * them; ✕ on a chip, or the menu on one already in, takes it out. Only ids go out (chat-v2.js sanitizeRe).
      */
+    /** v3.48: the pinned message's bar: who said it and what (from this device's copy); hidden when it is not here or ran out. */
+    Render.pinBar = function (kind, id, conv) {
+        const bar = $('chat-pin-bar');
+        const p = id && conv && !conv.isPublic ? SkateChat.pinOf(kind, id) : null;
+        const t = p && (conv.messages || []).find(x => x.id === p.to && !x.deleted);
+        bar.classList.toggle('hidden', !t);
+        if (!t) return;
+        bar.dataset.mid = t.id;
+        setText($('chat-pin-text'), `${t.mine ? 'You' : (t.from || 'Skater')}: ${gistOf(t)}`);
+        setText($('chat-pin-until'), p.until ? `until ${new Date(p.until * 1000).toLocaleString('en-CA', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : '');
+    };
+    /** v3.48: pin a message for a day, a week, or until someone unpins it. */
+    Actions.pickPin = function (kind, convId, mid) {
+        const node = document.querySelector(`.chat-msg[data-mid="${CSS.escape(mid)}"] .bubble`) || $('btn-chat-menu');
+        const now = Math.floor(Date.now() / 1000);
+        const go = async (until) => { if (!await SkateChat.pin(kind, convId, mid, until)) SkateUI.toast('The relays did not confirm. Try again.', 'error', 3000); };
+        Popover.open(node, [
+            { label: 'Pin for 24 hours', onClick: () => go(now + 86400) },
+            { label: 'Pin for 7 days', onClick: () => go(now + 7 * 86400) },
+            { label: 'Pin until unpinned', onClick: () => go(0) }
+        ], 'Pin to the top');
+    };
+    /** v3.48: notifications for this conversation (on this device only). */
+    const notifLabel = (kind, id) => {
+        const n = SkateChat.notifOf(kind, id);
+        if (n.mode === 'off') return n.until ? `off until ${new Date(n.until).toLocaleString('en-CA', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : 'off';
+        return n.mode === 'all' ? 'every message' : 'mentions and replies';
+    };
+    Actions.pickNotif = function (kind, id) {
+        const n = SkateChat.notifOf(kind, id), tick = (on) => (on ? '✓ ' : '\u2007\u2007 ');
+        const set = (mode, until = 0) => SkateChat.setNotif(kind, id, mode, until);
+        const items = [{ label: `${tick(n.mode === 'all')}Every message`, onClick: () => set('all') }];
+        if (kind !== 'dm') items.push({ label: `${tick(n.mode === 'mentions')}Mentions and replies to you`, onClick: () => set('mentions') });
+        items.push(
+            { label: `${tick(n.mode === 'off' && !!n.until)}Off for 8 hours`, onClick: () => set('off', Date.now() + 8 * 3600000) },
+            { label: `${tick(false)}Off for 1 week`, onClick: () => set('off', Date.now() + 7 * 86400000) },
+            { label: `${tick(n.mode === 'off' && !n.until)}Off`, onClick: () => set('off') }
+        );
+        Popover.open($('btn-chat-menu'), items, 'Notifications');
+    };
+    /** v3.48: make a poll: a question and 2 to 6 answers (one pick each, unless it allows more). */
+    let pollFor = null;
+    Actions.openPoll = function (kind, id) {
+        pollFor = { kind, id };
+        $('poll-q').value = '';
+        $('poll-multi').checked = false;
+        const box = $('poll-opts');
+        box.innerHTML = '';
+        Actions.pollAdd(); Actions.pollAdd();
+        Actions.pollCheck();
+        Modal.open('poll-modal');
+        setTimeout(() => $('poll-q').focus(), 60);
+    };
+    Actions.pollAdd = function () {
+        const box = $('poll-opts'), n = box.children.length;
+        if (n >= 6) return;
+        box.appendChild(el('input', { type: 'text', class: 'poll-opt-in', maxlength: '60', placeholder: `Answer ${n + 1}`, 'aria-label': `Answer ${n + 1}`, autocomplete: 'off' }));
+        $('btn-poll-add').classList.toggle('hidden', box.children.length >= 6);
+    };
+    Actions.pollCheck = function () {
+        const opts = [...$$('#poll-opts input')].map(i => i.value.trim()).filter(Boolean);
+        $('btn-poll-send').disabled = !$('poll-q').value.trim() || new Set(opts).size < 2;
+    };
+    Actions.sendPoll = async function () {
+        if (!pollFor) return;
+        const q = $('poll-q').value.trim(), opts = [...$$('#poll-opts input')].map(i => i.value.trim()).filter(Boolean);
+        const re = S.replyTos.map(r => r.id);
+        Modal.close('poll-modal');
+        if (re.length) Actions.clearReply();
+        if (!await SkateChat.sendPoll(pollFor.kind, pollFor.id, q, opts, $('poll-multi').checked, re.length ? re : null)) SkateUI.toast('The poll did not reach the relays. Try again.', 'error', 3000);
+    };
+    /** v3.48: search this conversation, on this device: every match marked, one at a time in view (↑ earlier, ↓ later). */
+    Actions.openSearch = function () {
+        const st = SkateChat.getState();
+        S.search = { conv: st.viewMode === 'dm' ? 'dm:' + st.activeDmRecipient : 'g:' + st.activeGroup?.id, q: '', hits: [], at: -1 };
+        $('chat-search-bar').classList.remove('hidden');
+        $('chat-search-input').value = '';
+        $('chat-search-count').textContent = '';
+        setTimeout(() => $('chat-search-input').focus(), 30);
+    };
+    Actions.closeSearch = function () {
+        S.search = null;
+        $('chat-search-bar').classList.add('hidden');
+        $$('#chat-messages .search-match, #chat-messages .search-hit').forEach(n => n.classList.remove('search-match', 'search-hit'));
+    };
+    Actions.searchRun = function () {
+        if (!S.search) return;
+        const q = $('chat-search-input').value.trim().toLowerCase();
+        S.search.q = q;
+        const st = SkateChat.getState();
+        const list = (st.viewMode === 'dm' ? st.activeDmThread?.messages : st.activeGroup?.messages) || [];
+        S.search.hits = q.length < 2 ? [] : list.filter(m => !m.deleted && !m.system && `${m.text || ''} ${gistOf(m)} ${m.data?.activity || ''} ${(m.data?.opts || []).join(' ')}`.toLowerCase().includes(q)).map(m => m.id);
+        S.search.at = S.search.hits.length - 1;          // the latest first
+        Actions.searchMark(true);
+    };
+    Actions.searchStep = function (d) {
+        if (!S.search || !S.search.hits.length) return;
+        S.search.at = Math.min(S.search.hits.length - 1, Math.max(0, S.search.at + d));
+        Actions.searchMark(true);
+    };
+    Actions.searchMark = function (scroll) {
+        const sr = S.search;
+        if (!sr) return;
+        $$('#chat-messages .search-match, #chat-messages .search-hit').forEach(n => n.classList.remove('search-match', 'search-hit'));
+        const n = sr.hits.length;
+        $('chat-search-count').textContent = sr.q.length < 2 ? '' : n ? `${sr.at + 1} of ${n}` : 'None here';
+        sr.hits.forEach((id, i) => {
+            const node = document.querySelector(`#chat-messages .chat-msg[data-mid="${CSS.escape(id)}"]`);
+            if (!node) return;
+            node.classList.add(i === sr.at ? 'search-hit' : 'search-match');
+            if (i === sr.at && scroll) node.scrollIntoView({ block: 'center' });
+        });
+    };
+    /** v3.48: the sticker picker: every sticker in assets/stickers/stickers.json, in its order. */
+    Actions.openStickers = function () {
+        if (SkateStickers.state === 'loading') { SkateUI.toast('The stickers are on their way. Try again in a moment.', 'info', 2500); return; }
+        const list = SkateStickers.list;
+        if (!list.length) { SkateUI.toast('The stickers could not load. Try again online.', 'error', 3000); return; }
+        const grid = el('div', { class: 'sticker-grid' });
+        list.forEach(st => {
+            const b = el('button', { class: 'sticker-pick', type: 'button', title: st.label, 'aria-label': `Send the ${st.label} sticker`, html: `<img src="${SkateStickers.url(st.id)}" alt="" width="68" height="68" decoding="async" draggable="false">` });
+            b.onclick = (e) => { e.stopPropagation(); Popover.close(); Actions.sendSticker(st.id); };
+            grid.appendChild(b);
+        });
+        Popover.open($('btn-chat-sticker'), [{ node: grid }], 'Stickers');
+    };
+    Actions.sendSticker = async function (id) {
+        const st = SkateChat.getState(), re = S.replyTos.map(r => r.id);
+        if (re.length) Actions.clearReply();
+        const fallback = `${SkateStickers.emoji(id)} ${SkateStickers.label(id)}`;   // what an app from before v3.48 shows
+        if (st.viewMode === 'dm') await SkateChat.sendDm(fallback, re.length ? re : null, { sticker: id });
+        else await SkateChat.sendMessage(fallback, re.length ? re : null, { sticker: id });
+    };
+    /** v3.48: chat text size (Settings → Display). */
+    Actions.applyChatText = function () {
+        const v = SkateSettings.get('chatText') || 'm';
+        document.body.classList.toggle('chat-text-l', v === 'l');
+        document.body.classList.toggle('chat-text-xl', v === 'xl');
+    };
+
     Actions.setReply = function (m) {
         if (S.editing) Actions.cancelEdit();
         if (!m || m.system || m.localId) return;
@@ -5586,6 +5807,9 @@ window.SkateApp = (() => {
         delegate($('settings-timefmt'), [
             ['button[data-fmt]', (b) => { SkateSettings.set('timeFormat', b.dataset.fmt); Render.settings(); }]
         ]);
+        delegate($('settings-chattext'), [                   // v3.48
+            ['button[data-ctext]', (b) => { SkateSettings.set('chatText', b.dataset.ctext); Actions.applyChatText(); Render.settings(); }]
+        ]);
         delegate($('settings-theme'), [
             ['button[data-theme]', (b) => { SkateSettings.set('theme', b.dataset.theme); Actions.applyTheme(); Render.settings(); }]
         ]);
@@ -5641,6 +5865,19 @@ window.SkateApp = (() => {
         $('chat-input').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); Actions.sendCurrent(); } };
         $('chat-input').oninput = () => { const ta = $('chat-input'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; };
         $('btn-reply-cancel').onclick = Actions.clearReply;
+        // v3.48: stickers, polls, pins, search
+        $('btn-chat-sticker').onclick = () => { if (window.SkateStickers) Actions.openStickers(); };
+        $('btn-poll-close').onclick = () => Modal.close('poll-modal');
+        $('btn-poll-add').onclick = () => { Actions.pollAdd(); Actions.pollCheck(); };
+        $('poll-modal').addEventListener('input', () => Actions.pollCheck());
+        $('btn-poll-send').onclick = () => Actions.sendPoll();
+        $('btn-pin-jump').onclick = () => { const mid = $('chat-pin-bar').dataset.mid; if (mid) Actions.scrollToMsg(mid); };
+        $('btn-pin-x').onclick = () => { const st = SkateChat.getState(); SkateChat.unpin(st.viewMode === 'dm' ? 'dm' : 'group', st.viewMode === 'dm' ? st.activeDmRecipient : st.activeGroup?.id); };
+        $('chat-search-input').addEventListener('input', () => Actions.searchRun());
+        $('chat-search-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); Actions.searchStep(e.shiftKey ? 1 : -1); } else if (e.key === 'Escape') Actions.closeSearch(); });
+        $('btn-search-prev').onclick = () => Actions.searchStep(-1);
+        $('btn-search-next').onclick = () => Actions.searchStep(1);
+        $('btn-search-close').onclick = () => Actions.closeSearch();
         $('chat-reply-chips').addEventListener('click', (e) => { const b = e.target.closest('[data-unreply]'); if (b) Actions.unReply(b.dataset.unreply); });   // v3.47
         // v3.46: a conversation waiting in Pending
         const reqPk = () => SkateChat.getState().activeDmRecipient;
@@ -5732,6 +5969,16 @@ window.SkateApp = (() => {
         const showTip = (chip) => ReactTip.show(chip);
         const hideTip = () => ReactTip.hide();
         const msgsEl = $('chat-messages');
+        // v3.48: a sticker whose picture cannot be had (offline, never fetched) shows the words it came with
+        msgsEl.addEventListener('error', (e) => {
+            const im = e.target;
+            if (!(im instanceof HTMLImageElement) || !im.classList.contains('sticker')) return;
+            const words = document.createElement('span');
+            words.className = 'sticker-words';
+            words.textContent = im.dataset.words || im.alt;
+            im.closest('.chat-msg')?.classList.remove('sticker-msg');
+            im.replaceWith(words);
+        }, true);
         msgsEl.addEventListener('mouseover', (e) => { const chip = e.target.closest('.react-chip'); if (chip && matchMedia('(hover: hover)').matches) showTip(chip); });
         msgsEl.addEventListener('mouseout', (e) => { if (e.target.closest('.react-chip') && !e.relatedTarget?.closest?.('.react-chip')) hideTip(); });
         msgsEl.addEventListener('scroll', hideTip, { passive: true });
@@ -5764,6 +6011,24 @@ window.SkateApp = (() => {
         ]);
         delegate($('chat-messages'), [
             ['a', () => { /* links behave like links */ }],
+            // v3.48: a vote on a poll, "I'm going" on a shared session (before the message's own menu)
+            ['[data-vote]', (b, e) => {
+                e.stopPropagation();
+                const st = SkateChat.getState(), node = b.closest('.chat-msg'), mid = node?.dataset.mid;
+                const kind = st.viewMode === 'dm' ? 'dm' : 'group', convId = kind === 'dm' ? st.activeDmRecipient : st.activeGroup?.id;
+                const m = findMessage(st, mid);
+                if (!m || m.type !== 'poll' || b.disabled) return;
+                const i = Number(b.dataset.vote), mine = new Set(m.votes?.[st.myPublicKey]?.picks || []);
+                const picks = m.data.multi ? (mine.has(i) ? [...mine].filter(x => x !== i) : [...mine, i]) : (mine.has(i) ? [] : [i]);
+                SkateChat.vote(kind, convId, mid, picks);
+            }],
+            ['[data-going]', (b, e) => {
+                e.stopPropagation();
+                if (b.disabled) return;
+                const st = SkateChat.getState(), mid = b.closest('.chat-msg')?.dataset.mid;
+                const kind = st.viewMode === 'dm' ? 'dm' : 'group', convId = kind === 'dm' ? st.activeDmRecipient : st.activeGroup?.id;
+                SkateChat.setGoing(kind, convId, mid, b.dataset.going === '1');
+            }],
             ['[data-load-earlier]', async (b, e) => {
                 e.stopPropagation();
                 const st = SkateChat.getState();
@@ -6002,6 +6267,7 @@ window.SkateApp = (() => {
     async function init() {
         Render.bootstrap();
         Actions.applyTheme();
+        Actions.applyChatText();                 // v3.48
         watchViewport();
         // installed iPhone/iPad copies only: the bar's content starts below iOS 26's
         // status-bar band (see the CSS). A Mac web app also reports standalone, and an
