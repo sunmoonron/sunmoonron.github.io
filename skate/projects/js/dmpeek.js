@@ -43,17 +43,24 @@ window.SkateDmPeek = (() => {
         } catch { return null; }
     }
 
-    /** What the chat last saved on this device: when each DM thread was last read, and who is muted. */
+    /**
+     * What the chat last saved on this device: when each DM thread was last read, who is muted, and (v3.46) which
+     * conversations are accepted. Someone with no accepted conversation here is a request: it waits in Pending,
+     * and rings nothing, here either.
+     */
     function known(pk) {
-        const lastRead = {}, muted = new Set();
+        const lastRead = {}, muted = new Set(), accepted = new Set();
         try {
             const st = JSON.parse(localStorage.getItem(CHAT_KEY) || 'null');
             if (st && (!st.threadsOwner || st.threadsOwner === pk)) {
-                for (const [who, t] of Object.entries(st.dmThreads || {})) lastRead[who] = Number(t && t.lastReadTs) || 0;
+                for (const [who, t] of Object.entries(st.dmThreads || {})) {
+                    lastRead[who] = Number(t && t.lastReadTs) || 0;
+                    if (t && !(t.request && !t.accepted)) accepted.add(who);
+                }
             }
         } catch { /* no saved chat: every DM in the window is new */ }
         try { (JSON.parse(localStorage.getItem(MUTED_KEY) || '[]') || []).forEach(k => muted.add(k)); } catch { /* nobody muted */ }
-        return { lastRead, muted };
+        return { lastRead, muted, accepted };
     }
 
     /**
@@ -119,7 +126,7 @@ window.SkateDmPeek = (() => {
         if (!id || !opts || !opts.relay) return null;
         const now = Number(opts.now) || Date.now();
         const nowS = Math.floor(now / 1000);
-        const { lastRead, muted } = known(id.pk);
+        const { lastRead, muted, accepted } = known(id.pk);
         const mem = memory(id.pk);
         const since = mem.at ? Math.max(nowS - WINDOW_S, mem.at - REREAD_S) : nowS - WINDOW_S;
         const filters = [{ kinds: [WRAP], '#p': [MAILBOX], since, limit: 500 }];
@@ -205,7 +212,7 @@ window.SkateDmPeek = (() => {
         const from = [];
         Object.entries(per).sort((a, b) => b[1].ts - a[1].ts).forEach(([who, o]) => {
             if (isDevDevice || who === devKey) dev += o.n;
-            else { chats += o.n; from.push(who); }
+            else if (accepted.has(who)) { chats += o.n; from.push(who); }   // v3.46: a stranger's first message waits in Pending, unrung
         });
         return { total: chats + dev, chats, dev, from };
     }

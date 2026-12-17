@@ -174,27 +174,31 @@
     function sealOf(rumor, authorSk, key) {
         return NT().finalizeEvent({ kind: KIND.SEAL, created_at: skewed(), tags: [], content: NT().nip44.encrypt(JSON.stringify(rumor), key) }, authorSk);
     }
-    function wrapOf(innerJson, key, wrapSk, kind, p, createdAt) {
+    function wrapOf(innerJson, key, wrapSk, kind, p, createdAt, exp) {
+        // v3.46: a box of a disappearing conversation carries a NIP-40 expiration, so relays drop it then too
+        const tags = [['p', p]];
+        if (Number.isInteger(exp) && exp > 0) tags.push(['expiration', String(exp)]);
         return {
             sk: wrapSk,
-            tpl: { kind, pubkey: NT().getPublicKey(wrapSk), created_at: createdAt, tags: [['p', p]], content: NT().nip44.encrypt(innerJson, key, keyedNonce(key)) }
+            tpl: { kind, pubkey: NT().getPublicKey(wrapSk), created_at: createdAt, tags, content: NT().nip44.encrypt(innerJson, key, keyedNonce(key)) }
         };
     }
 
     /**
      * A DM: one rumor, sealed and wrapped twice, to them and to me (my other
      * devices and a restored backup read my side from that copy).
-     * opts: { at (rumor time, s), p (mailbox tag), label (wrap-key label), selfOnly (an archive copy for me alone) }
+     * opts: { at (rumor time, s), p (mailbox tag), label (wrap-key label), selfOnly (an archive copy for me alone),
+     *         peerOnly (v3.46: no copy for me, e.g. an invite), exp (v3.46: NIP-40 expiration, s) }
      * → { id, rumor, wraps: [{ to, sk, tpl }] }   (templates unsigned: the caller mines and signs with sk)
      */
     function dm(mySk, myPk, toPk, payload, opts = {}) {
         const rumor = rumorOf(myPk, KIND.DM, [['p', toPk]], payload, opts.at || now());
         const label = opts.label || rumor.id;
         const wraps = [];
-        for (const who of opts.selfOnly ? [myPk] : [toPk, myPk]) {
+        for (const who of opts.selfOnly ? [myPk] : opts.peerOnly ? [toPk] : [toPk, myPk]) {
             const seal = sealOf(rumor, mySk, NT().nip44.getConversationKey(mySk, who));
             const wsk = wrapSecret(mySk, `${label}|${who}`);
-            const w = wrapOf(JSON.stringify(seal), NT().nip44.getConversationKey(wsk, who), wsk, KIND.WRAP, opts.p || MAILBOX, skewed());
+            const w = wrapOf(JSON.stringify(seal), NT().nip44.getConversationKey(wsk, who), wsk, KIND.WRAP, opts.p || MAILBOX, skewed(), opts.exp);
             wraps.push({ to: who === myPk ? 'me' : who, sk: w.sk, tpl: w.tpl });
         }
         return { id: rumor.id, rumor, label, wraps };
@@ -205,7 +209,7 @@
         const label = opts.label || rumor.id;
         const seal = sealOf(rumor, mySk, groupKey);
         const wsk = wrapSecret(mySk, `${label}|g`);
-        const w = wrapOf(JSON.stringify(seal), groupWrapKey(groupKey), wsk, KIND.WRAP, MAILBOX, skewed());
+        const w = wrapOf(JSON.stringify(seal), groupWrapKey(groupKey), wsk, KIND.WRAP, opts.p || MAILBOX, skewed(), opts.exp);
         return { id: rumor.id, rumor, label, wraps: [{ to: 'g', sk: w.sk, tpl: w.tpl }] };
     }
     /**

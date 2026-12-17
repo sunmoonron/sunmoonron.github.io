@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.45',
+    version: '3.46',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,17 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.46', date: '2026-12-17', items: [
+                'A new Pending tab: a conversation started by someone you have not talked to, and an invite to a group, wait there until you say yes. They ring nothing, and their photos and links stay off until you accept. Block stops someone for good.',
+                'Invite people to your groups from the group menu: anyone you message, or have seen in the rooms. People who switched off private messages never get invites.',
+                'New groups can be public: listed in New for anyone to find and join. They are not moderated, and it says so. Private groups stay invite only.',
+                'Photos in your own groups (not in the five main rooms).',
+                'Disappearing messages for a DM or your own group: after an hour, a day or a week, for everyone in it, and the relays drop them too.',
+                'Notifications can leave out who wrote and what (Settings, Previews off). Backups can have a password.',
+                'Fixed: the All and Free switch sat off-centre on some iPhones, and the New button was hard to see in dark mode.'
+            ]
+        },
         {
             v: '3.45', date: '2026-12-17', items: [
                 'See who reacted: point at a reaction on a computer, hold it on a phone, or tap the message.',
@@ -662,7 +673,9 @@ window.SkateConfig = {
         // word list is mandatory and always runs; private text never leaves)
         { id: 'remoteModeration', seg: 'Cloud filter', on: true, default: true },
         // v3.8: system notifications for DMs and @mentions while the tab is in the background
-        { id: 'notifyDesktop',    seg: 'Notify',       on: true, default: false }
+        { id: 'notifyDesktop',    seg: 'Notify',       on: true, default: false },
+        // v3.46: what a notification shows: off = "New message" only, no name, no words
+        { id: 'notifyPreview',    seg: 'Previews',     on: true, default: true }
     ],
 
     // Canonical URL the QR code + share links point at (location.href
@@ -933,7 +946,9 @@ window.SkateConfig = {
         { id: 'all',    label: 'All' },
         { id: 'groups', label: 'Groups', badgeId: 'cf-groups-badge' },
         { id: 'dms',    label: 'DMs',    badgeId: 'cf-dms-badge' },
-        { id: 'muted',  label: 'Muted',  chipId: 'cf-muted', dynamic: true }
+        { id: 'muted',  label: 'Muted',  chipId: 'cf-muted', dynamic: true },
+        // v3.46: new conversations from people you have not talked to, and group invites, wait here (shown when there are some)
+        { id: 'pending', label: 'Pending', chipId: 'cf-pending', dynamic: true }
     ],
 
     // Default public rooms. autoJoin rooms are seeded once on first run
@@ -1000,6 +1015,10 @@ window.SkateConfig = {
         shareChat:    { label: 'Share to chat' },
         unsend:       { label: 'Unsend', danger: true },
         edit:         { label: 'Edit' },
+        invitePeople: { label: 'Invite people' },
+        disappearing: { label: 'Disappearing messages: {when}' },
+        unlist:       { label: 'Take off the public list' },
+        blockUser:    { label: 'Block {name}', danger: true },
         loadEarlier:  { label: 'Load earlier messages' }
     },
 

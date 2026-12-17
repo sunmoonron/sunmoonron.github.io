@@ -75,6 +75,8 @@ test.describe('settings', () => {
         await page.click('#btn-more'); await page.click('#btn-settings');
         await page.click('#settings-timefmt [data-fmt="24h"]');
         await page.click('#btn-export-bundle');
+        await expect(page.locator('#backup-pw-modal')).toBeVisible({ timeout: 20000 });   // v3.46: a password is offered first
+        await page.click('#btn-backup-pw-skip');
         await expect(page.locator('.toast')).toContainText('Backup copied', { timeout: 20000 });
         const json = await page.evaluate(() => navigator.clipboard.readText());
         const bundle = JSON.parse(json);
@@ -94,5 +96,45 @@ test.describe('settings', () => {
         await page.waitForSelector('.program-item');
         await expect(page.locator('.program-time').first()).not.toContainText(/[AP]M/);
         expect(await page.evaluate(() => JSON.parse(localStorage.getItem('skate_identity_v1')).pk)).toBe(pk);
+    });
+
+    test('a backup with a password: the file shows no key, a wrong password opens nothing, the right one restores it', async ({ page, app }) => {
+        await app.open();
+        await page.click('#btn-more'); await page.click('#btn-settings');
+        await page.click('#btn-export-bundle');
+        await expect(page.locator('#backup-pw-modal')).toBeVisible({ timeout: 20000 });
+        await page.fill('#backup-pw-input', 'short');
+        await page.click('#btn-backup-pw-ok');
+        await expect(page.locator('#backup-pw-error')).toContainText('8 characters');
+        await page.fill('#backup-pw-input', 'skate at seven');
+        await page.fill('#backup-pw-again', 'skate at eight');
+        await page.click('#btn-backup-pw-ok');
+        await expect(page.locator('#backup-pw-error')).toContainText('not the same');
+        await page.fill('#backup-pw-again', 'skate at seven');
+        await page.click('#btn-backup-pw-ok');
+        await expect(page.locator('.toast')).toContainText('Locked backup copied', { timeout: 20000 });
+        const locked = await page.evaluate(() => navigator.clipboard.readText());
+        const o = JSON.parse(locked);
+        expect(o.locked).toBe(1);
+        const { sk, pk } = await page.evaluate(() => JSON.parse(localStorage.getItem('skate_identity_v1')));
+        expect(locked).not.toContain(sk);
+        expect(locked).not.toContain('identity');
+        await page.evaluate(() => { localStorage.clear(); });
+        await page.reload();
+        await page.waitForSelector('.program-item');
+        page.once('dialog', (d) => d.accept(locked));
+        await page.click('#btn-more'); await page.click('#btn-settings');
+        await page.click('#btn-import-key');
+        await expect(page.locator('#backup-pw-modal')).toBeVisible();
+        await expect(page.locator('#backup-pw-again')).toBeHidden();
+        await page.fill('#backup-pw-input', 'skate at eight');
+        await page.click('#btn-backup-pw-ok');
+        await expect(page.locator('#backup-pw-error')).toContainText('does not open', { timeout: 20000 });
+        await page.fill('#backup-pw-input', 'skate at seven');
+        await page.click('#btn-backup-pw-ok');
+        await page.waitForEvent('load');
+        await page.waitForSelector('.program-item');
+        expect(await page.evaluate(() => JSON.parse(localStorage.getItem('skate_identity_v1')).pk)).toBe(pk);
+        await app.noErrors();
     });
 });

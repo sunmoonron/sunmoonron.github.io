@@ -291,6 +291,33 @@ DMs, presence, votes, invites, mutes, favorites.
   Only the author's own edit counts; the newest edit wins whatever order
   they arrive in; one that comes before its message waits for it
   (`pendingEdits`). The message keeps its id, and shows "edited".
+- *Pending (v3.46).* A DM thread started by someone else is a request
+  (`thread.request`) until this device answers in it or accepts it
+  (`accepted`); threads saved before v3.46 count as accepted. Requests
+  ring nothing (no notification, no unread count, nothing in dmpeek's
+  badge), render photos as "hidden" and links as text, and are capped (50
+  threads, 30 messages each). Block = mute + drop their requests and
+  invites. Group invites are sealed DMs (no copy for the sender) encoded
+  as an off-palette reaction (`{type: 'react', e: 'invite', invite: 1, g}`)
+  that older apps drop; they wait in `state.invites` (newest per group, 30
+  at most), are dropped with Allow DMs off, from blocked people, for groups
+  already joined and for the default rooms.
+- *Public groups (v3.46).* A custom group can be listed: an addressable
+  **kind 30142** event (`d` = group id, `t` = `toronto-skating-group`,
+  content `{v, name, secret}`) signed by a key derived from the lister's
+  key and the group (`listing|<gid>`), so it cannot be tied to them, with
+  20 bits of work (guide tier; our relay requires it). New lists them:
+  work checked, id matches secret, clean name, the newest word per lister
+  (an empty one withdraws only its own lister's listing). Hidden ones stay
+  hidden on that device. Not moderated, and the app says so.
+- *Photos in custom groups (v3.46).* Parts as off-palette reactions
+  (`attach: 1`) under the group key in the photo mailbox; dropped in the
+  five default rooms whoever sends them.
+- *Disappearing messages (v3.46).* `setDisappearing()` sends an
+  off-palette `ttlSet` reaction (newest wins, a line says who set it);
+  while on, every payload carries `exp` and every box a NIP-40
+  `expiration` tag (relays drop it then); devices sweep expired messages
+  every 30 s. DMs and custom groups only.
 - *Photos in DMs (v3.45).* The 📷 button (DMs only) and a paste into the
   message box shrink the picture on the device (`SkateDev.shrink`, as the
   feedback sheet does) and send it with `sendDmImage()`.

@@ -1955,8 +1955,43 @@ window.SkateApp = (() => {
         return li;
     };
 
+    /** v3.46: what waits in Pending: group invites first, then conversations started by people you have not talked to. */
+    function renderPending(list) {
+        const req = SkateChat.getRequests();
+        if (!req.count) {
+            list.appendChild(el('li', { class: 'conv-empty' }, ['Nothing waiting. New conversations from people you have not talked to, and invites to groups, wait here until you say yes.']));
+            return;
+        }
+        const btn = (label, data, cls = '') => el('button', { class: 'btn-small pending-btn' + (cls ? ' ' + cls : ''), type: 'button', dataset: data }, [label]);
+        req.invites.forEach(i => {
+            list.appendChild(el('li', { class: 'conv-item pending-item', dataset: { invite: i.gid } }, [
+                el('span', { class: 'conv-icon' }, [i.listed ? '🌐' : '📨']),
+                el('div', { class: 'conv-info' }, [
+                    el('strong', {}, [i.name]),
+                    el('span', { class: 'conv-preview' }, [`Invite from ${i.fromName} · ${i.listed ? 'public group' : 'private group'} · ${SkateSettings.formatWhen(i.ts)}`]),
+                    el('div', { class: 'pending-actions' }, [btn('Join', { inviteJoin: i.gid }, 'btn-primary'), btn('Decline', { inviteNo: i.gid }), btn('Block', { block: i.from, name: i.fromName }, 'danger')])
+                ])
+            ]));
+        });
+        req.dms.forEach(d => {
+            list.appendChild(el('li', { class: 'conv-item pending-item', dataset: { kind: 'dm', id: d.pk } }, [
+                el('span', { class: 'conv-icon', html: hueDot(d.pk) }),
+                el('div', { class: 'conv-info' }, [
+                    el('strong', {}, [`${d.name} `, el('span', { class: 'pk-tag' }, [shortPk(d.pk)])]),
+                    el('span', { class: 'conv-preview' }, [`${d.count} message${d.count === 1 ? '' : 's'} · tap to read`]),
+                    el('div', { class: 'pending-actions' }, [btn('Accept', { reqYes: d.pk }, 'btn-primary'), btn('Delete', { reqNo: d.pk }), btn('Block', { block: d.pk, name: d.name }, 'danger')])
+                ])
+            ]));
+        });
+    }
+
     Render.conversations = function (chatState) {
         const all = SkateChat.getConversations();
+        // v3.46: the last thing in Pending was handled: back to everything (an empty Pending tab says nothing)
+        if (S.chatFilter === 'pending' && !(chatState.requestCount || 0)) {
+            S.chatFilter = 'all';
+            $$('#chat-filters .filter-chip').forEach(c => c.classList.toggle('active', c.dataset.cf === 'all'));
+        }
         const f = S.chatFilter;
         const shown = all.filter(c => {
             if (f === 'groups') return c.kind === 'group';
@@ -1967,7 +2002,9 @@ window.SkateApp = (() => {
 
         const list = $('conversation-list');
         list.innerHTML = '';
-        if (!shown.length) {
+        const pendingN = chatState.requestCount || 0;
+        if (f === 'pending') renderPending(list);
+        else if (!shown.length) {
             const li = el('li', { class: 'conv-empty' });
             if (f === 'muted') li.textContent = 'Nothing muted.';
             else if (f === 'dms') li.textContent = 'No DMs yet. Tap someone\'s name in any chat to message them.';
@@ -1989,6 +2026,10 @@ window.SkateApp = (() => {
         const mutedThreads = all.filter(c => c.muted).length;
         $('cf-muted').classList.toggle('hidden', !mutedThreads && f !== 'muted');
         $('cf-muted').textContent = `Muted${mutedThreads ? ` (${mutedThreads})` : ''}`;
+        // v3.46: the Pending tab shows up when something waits there
+        $('cf-pending').classList.toggle('hidden', !pendingN && f !== 'pending');
+        $('cf-pending').textContent = `Pending${pendingN ? ` (${pendingN})` : ''}`;
+        $('cf-pending').classList.toggle('has-pending', !!pendingN);
 
         $('chats-list-mode').classList.toggle('hidden', S.chatOpen);
         $('chats-convo-mode').classList.toggle('hidden', !S.chatOpen);
@@ -2064,6 +2105,8 @@ window.SkateApp = (() => {
         }
     };
 
+    const ttlLabel = (s) => ({ 3600: '1 hour', 86400: '1 day', 604800: '1 week' }[s] || 'off');
+
     /** "You, Ann and Ben" (at most eight names, then "and N more"). */
     function namesList(names) {
         const shown = names.slice(0, 8), more = names.length - shown.length;
@@ -2089,7 +2132,8 @@ window.SkateApp = (() => {
             return `<div class="${cls} deleted" data-mid="${escapeHtml(m.id)}"><div class="bubble">Message unsent</div></div>`;
         }
 
-        let content = richText(m.text || '', opts.myName);
+        // v3.46: in a request (someone you have not accepted), links stay text and photos stay hidden
+        let content = opts.request ? highlightMentions(escapeHtml(m.text || ''), opts.myName) : richText(m.text || '', opts.myName);
         if (m.type === 'share' && m.data) {
             const loc = m.data.location;
             const town = String(m.data.city || 'Toronto').slice(0, 40);   // rode the wire — clamp it
@@ -2105,6 +2149,8 @@ window.SkateApp = (() => {
             const offUrl = httpOnly(m.data.official);
             if (offUrl) content += `<br><a class="share-official" href="${escapeHtml(offUrl)}" target="_blank" rel="noopener">Verify on ${escapeHtml(String(m.data.site || 'official site').slice(0, 30))} ↗</a>`;
             if (m.data.programId) content += `<br><span class="share-open" data-open-program="${escapeHtml(m.data.programId)}">Open in Programs →</span>`;
+        } else if (m.type === 'image' && opts.request) {
+            content = '<span class="msg-hidden-photo">📷 Photo hidden until you accept</span>';
         } else if (m.type === 'image' && m.data && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(m.data.src || '')) {
             content = `<img class="msg-img" src="${m.data.src}" alt="photo" loading="lazy">`;
         } else if (m.type === 'guide' && m.data) {
@@ -2178,7 +2224,7 @@ window.SkateApp = (() => {
             const key = m.system ? null : (m.mine ? 'me' : (m.fromPubkey || m.from || 'them'));
             if (i === lineAt) { parts.push('<div class="chat-unread" id="chat-unread-line"><span>New messages</span></div>'); prevKey = null; }
             const cont = !!key && key === prevKey && (m.ts - prevTs) < 5 * 60000;
-            parts.push(Render.msg(m, isDm, { cont, me, myName: chatState.myName, nameOf }));
+            parts.push(Render.msg(m, isDm, { cont, me, myName: chatState.myName, nameOf, request: isDm && chatState.activeIsRequest }));
             prevKey = key; prevTs = m.ts;
         });
         return parts.join('');
@@ -2197,6 +2243,9 @@ window.SkateApp = (() => {
         if (viewMode === 'dm' && activeDmThread) {
             hint.textContent = 'Private message. Sealed: no relay can see who it is from or to, or read it. Never sent to any third party (on-device word filter only).';
             hint.className = 'chat-privacy-hint private';
+        } else if (activeGroup && activeGroup.listed) {
+            hint.textContent = 'Public group: anyone can find it in New, join and read everything here. Nobody moderates it.' + (cloud ? ' Messages are checked by a third-party profanity filter before sending.' : '');
+            hint.className = 'chat-privacy-hint public';
         } else if (activeGroup && !activeGroup.isPublic) {
             hint.textContent = 'Private group. Never sent to any third party (on-device word filter only).';
             hint.className = 'chat-privacy-hint private';
@@ -2212,7 +2261,8 @@ window.SkateApp = (() => {
             convKey = 'dm:' + activeDmRecipient;
             $('chat-title').innerHTML = `${hueDot(activeDmRecipient)}${escapeHtml(activeDmThread.name)} <span class="pk-tag" title="Identity tag: the same tag is the same person, whatever they rename themselves">${shortPk(activeDmRecipient)}</span>`;
             $('chat-status-dot').className = 'status-dot online';
-            $('chat-status-text').textContent = SkateChat.Mutes.has(activeDmRecipient) ? 'Muted. You will not be pinged.' : 'Private message';
+            const dttl = SkateChat.ttlOf('dm', activeDmRecipient);
+            $('chat-status-text').textContent = (chatState.activeIsRequest ? 'Waiting in Pending' : SkateChat.Mutes.has(activeDmRecipient) ? 'Muted. You will not be pinged.' : 'Private message') + (dttl ? ` · ⏱ ${ttlLabel(dttl)}` : '');
             $('chat-online').classList.add('hidden');
             $('members-bar').classList.add('hidden');
             visible = activeDmThread.messages || [];
@@ -2220,13 +2270,14 @@ window.SkateApp = (() => {
                 ? renderThread(visible, true, activeDmThread, chatState, S.unreadMark?.key === convKey ? S.unreadMark.ts : 0)
                 : '<div class="chat-empty"><p>Start a private conversation. It reaches them even if they are offline now.</p></div>';
             $('chat-input').placeholder = `Message ${activeDmThread.name}…`;
-            $('btn-chat-photo').classList.remove('hidden');
+            $('btn-chat-photo').classList.toggle('hidden', !!chatState.activeIsRequest);
         } else if (activeGroup) {
             convKey = 'g:' + activeGroup.id;
             $('chat-title').textContent = `${activeGroup.emoji || (activeGroup.hasPassword ? '🔐' : activeGroup.isPublic ? '🌐' : '🔒')} ${activeGroup.name || 'Skating Group'}`;
             const status = SkateChat.getConnectionStatus();
             $('chat-status-dot').className = `status-dot ${status === 'connected' ? 'online' : 'offline'}`;
-            $('chat-status-text').textContent = `#${activeGroup.id.slice(0, 6).toUpperCase()} • ${status}`;
+            const gttl = activeGroup.isPublic ? 0 : SkateChat.ttlOf('group', activeGroup.id);
+            $('chat-status-text').textContent = `#${activeGroup.id.slice(0, 6).toUpperCase()} • ${status}${gttl ? ` · ⏱ ${ttlLabel(gttl)}` : ''}`;
             const online = chatState.onlineCounts?.[activeGroup.id] || 0;
             $('chat-online').classList.toggle('hidden', online < 2);
             $('chat-online').innerHTML = `<span class="online-dot"></span>${online} here now`;
@@ -2238,7 +2289,7 @@ window.SkateApp = (() => {
 
             Render.members(activeGroup.id);
             $('chat-input').placeholder = 'Type a message…';
-            $('btn-chat-photo').classList.add('hidden');      // photos travel in DMs only
+            $('btn-chat-photo').classList.toggle('hidden', !!activeGroup.isPublic);   // v3.46: photos in DMs and custom groups, never the default rooms
         } else {
             // conversation vanished (left the group elsewhere) — back to list
             S.chatOpen = false;
@@ -2247,6 +2298,12 @@ window.SkateApp = (() => {
         }
 
         ReactTip.refresh();
+        // v3.46: a conversation waiting in Pending: read it, then accept, block or delete before you can answer
+        const reqBar = $('chat-request-bar');
+        const isReq = viewMode === 'dm' && !!chatState.activeIsRequest;
+        reqBar.classList.toggle('hidden', !isReq);
+        $('chat-input-bar').classList.toggle('hidden', isReq);
+        if (isReq) $('chat-request-text').textContent = `${activeDmThread.name || 'Someone'} wants to message you. Photos and links stay off until you accept.`;
         // scroll position + jump-to-latest pill
         S.lastVisibleCount = visible.length;
         if (convKey !== S.lastRenderedConv) {
@@ -2839,12 +2896,19 @@ window.SkateApp = (() => {
             if (s.viewMode === 'dm' && s.activeDmRecipient) {
                 const pk = s.activeDmRecipient, name = s.activeDmThread?.name || 'Skater';
                 const muted = SkateChat.Mutes.has(pk);
+                if (!s.activeIsRequest) items.push({ ...A('disappearing', { when: ttlLabel(SkateChat.ttlOf('dm', pk)) }), onClick: () => Actions.pickTimer('dm', pk) });
                 items.push({ ...A(muted ? 'unmute' : 'mute', { name }), danger: false, onClick: () => SkateChat.Mutes.toggle(pk, name) });
                 items.push({ ...A('clearHistory'), onClick: () => { if (confirm('Clear this conversation on this device?')) SkateChat.clearHistory('dm', pk); } });
                 items.push({ ...A('deleteThread'), onClick: () => { if (confirm('Delete this DM thread from this device?')) { SkateChat.deleteDmThread(pk); Actions.backToList(); } } });
             } else if (s.activeGroup) {
                 const g = s.activeGroup;
                 if (!g.isPublic) {
+                    items.push({ ...A('invitePeople'), onClick: () => Actions.openInvitePicker(g.id) });
+                    items.push({ ...A('disappearing', { when: ttlLabel(SkateChat.ttlOf('group', g.id)) }), onClick: () => Actions.pickTimer('group', g.id) });
+                    if (g.listed && g.listedBy) items.push({ ...A('unlist'), onClick: async () => {
+                        if (!confirm('Take this group off the public list? People already in it stay; new people can only join with the link or an invite.')) return;
+                        SkateUI.toast(await SkateChat.unlistGroup(g.id) ? 'Taken off the public list.' : 'The relays did not confirm. Try again.', 'info', 3000);
+                    } });
                     items.push({ ...A('copyInvite'), onClick: () => {
                         const inv = SkateChat.getInviteInfo(g.id);
                         if (inv) copyText(inv.url, inv.hasPassword ? 'Invite copied. They will also need the password.' : 'Invite link copied');
@@ -3968,8 +4032,8 @@ window.SkateApp = (() => {
         '../assets/js/nostr.bundle.js?v=1',
         'projects/js/moderation.js?v=8',
         'projects/js/nostr-core.js?v=7',
-        'projects/js/sealed.js?v=1',
-        'projects/js/chat-v2.js?v=22',
+        'projects/js/sealed.js?v=2',
+        'projects/js/chat-v2.js?v=23',
         'projects/js/devchat.js?v=11',
         'projects/js/guides.js?v=6',
         'projects/js/profanity-list.js?v=1'
@@ -4026,7 +4090,7 @@ window.SkateApp = (() => {
      * view (projects/js/dmpeek.js: fetched only then). Allow DMs off, or no key: no connection at all, as before.
      * With the chat itself up (a section is on) the same count comes from the chat's own state and nothing is asked.
      */
-    const DM_PEEK_SCRIPT = 'projects/js/dmpeek.js?v=2';
+    const DM_PEEK_SCRIPT = 'projects/js/dmpeek.js?v=3';
     const SEAL_SCRIPT = COMMUNITY_SCRIPTS.find(s => s.includes('/sealed.js'));
     /** v3.43: the peek opens sealed boxes: the nostr bundle and sealed.js, fetched only when there is a box to try. */
     const ensureSealTools = async () => { await ensureNostrTools(); if (!window.SkateSeal) await loadScript(SEAL_SCRIPT); };
@@ -4602,6 +4666,76 @@ window.SkateApp = (() => {
     };
     Actions.cancelEdit = () => Actions.clearReply();
 
+    /** v3.46: disappearing messages for this DM or custom group (everyone in it gets the same timer). */
+    Actions.pickTimer = function (kind, id) {
+        const cur = SkateChat.ttlOf(kind, id);
+        const opts = [[0, 'Off: keep messages'], [3600, 'After 1 hour'], [86400, 'After 1 day'], [604800, 'After 1 week']];
+        Popover.open($('btn-chat-menu'), opts.map(([sec, label]) => ({
+            label: (sec === cur ? '✓ ' : '') + label,
+            onClick: async () => {
+                if (sec === cur) return;
+                const ok = await SkateChat.setDisappearing(kind, id, sec);
+                SkateUI.toast(ok ? (sec ? `New messages here disappear ${label.toLowerCase()}, for everyone in it.` : 'Disappearing messages are off here.') : 'The relays did not confirm. Try again.', ok ? 'success' : 'error', 3500);
+            }
+        })), 'Disappearing messages');
+    };
+
+    /** v3.46: pick people to invite to a custom group (my DMs, people seen in rooms and my other groups). */
+    let invitePick = { gid: null, chosen: new Set(), all: [] };
+    Actions.openInvitePicker = function (gid) {
+        invitePick = { gid, chosen: new Set(), all: SkateChat.inviteCandidates(gid) };
+        $('invite-pick-search').value = '';
+        Render.invitePicker();
+        Modal.open('invite-pick-modal');
+    };
+    Render.invitePicker = function () {
+        const q = $('invite-pick-search').value.trim().toLowerCase();
+        const list = $('invite-pick-list');
+        list.innerHTML = '';
+        const shown = invitePick.all.filter(c => !q || c.name.toLowerCase().includes(q));
+        if (!shown.length) list.appendChild(el('li', { class: 'conv-empty' }, [invitePick.all.length ? 'Nobody by that name.' : 'Nobody to invite yet. People you message, and people seen in the rooms, show up here.']));
+        shown.forEach(c => {
+            const id = `inv-${c.pk.slice(0, 16)}`;
+            const box = el('input', { type: 'checkbox', id, dataset: { pk: c.pk } });
+            box.checked = invitePick.chosen.has(c.pk);
+            list.appendChild(el('li', { class: 'invite-pick-row' }, [
+                box,
+                el('label', { for: id }, [el('span', { html: hueDot(c.pk) }), el('strong', {}, [c.name]), ' ', el('span', { class: 'pk-tag' }, [shortPk(c.pk)]), el('span', { class: 'invite-where' }, [c.where])])
+            ]));
+        });
+        $('btn-invite-send').disabled = !invitePick.chosen.size;
+        $('btn-invite-send').textContent = invitePick.chosen.size ? `Send ${invitePick.chosen.size} invite${invitePick.chosen.size === 1 ? '' : 's'}` : 'Send invites';
+    };
+
+    /** v3.46: New → Create a group: private (invite only) or public (listed for anyone). */
+    Actions.setGroupVis = function (vis) {
+        S.groupVis = vis === 'public' ? 'public' : 'private';
+        $$('#group-vis button').forEach(b => { const on = b.dataset.gvis === S.groupVis; b.classList.toggle('active', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
+        $('group-password-input').classList.toggle('hidden', S.groupVis === 'public');
+        $('group-vis-hint').textContent = S.groupVis === 'public'
+            ? 'Public: listed below for anyone using the app to find, join and read. Nobody moderates it. No password.'
+            : 'Private: only people you invite, or send the link to, can join. With a password, the link alone will not get anyone in.';
+    };
+    /** v3.46: the public groups list in New (one question to the relays, naming nobody). */
+    Actions.loadPublicGroups = async function () {
+        const wrap = $('discover-public');
+        wrap.innerHTML = '<p class="settings-hint">Looking for public groups…</p>';
+        if (!chatBooted) { wrap.innerHTML = '<p class="settings-hint">Open Chats to see public groups.</p>'; return; }
+        let listings = [];
+        try { listings = await SkateChat.fetchListings(); } catch { /* none */ }
+        S.listings = listings;
+        wrap.innerHTML = '';
+        if (!listings.length) { wrap.appendChild(el('p', { class: 'settings-hint' }, ['No public groups yet. Make the first one above.'])); return; }
+        listings.forEach(l => {
+            wrap.appendChild(el('div', { class: 'room-card public-group-card', dataset: { listing: l.gid } }, [
+                el('span', { class: 'room-emoji' }, ['🌐']),
+                el('div', { class: 'room-info' }, [el('div', { class: 'room-name' }, [l.name]), el('div', { class: 'room-desc' }, [`Listed ${SkateSettings.formatWhen(l.at)} · not moderated`])]),
+                l.joined ? el('span', { class: 'room-cta' }, ['✓ Joined']) : el('button', { class: 'btn-small btn-primary', type: 'button', dataset: { listJoin: l.gid } }, ['Join']),
+                el('button', { class: 'btn-icon room-leave', type: 'button', title: 'Hide this group on this device', 'aria-label': `Hide ${l.name}`, dataset: { listHide: l.gid } }, ['✕'])
+            ]));
+        });
+    };
+
     Actions.sendCurrent = async function () {
         const input = $('chat-input');
         const text = input.value;
@@ -5105,28 +5239,100 @@ window.SkateApp = (() => {
         $('btn-devchat').onclick = Actions.openDevChat;
         $('btn-feedback').onclick = Actions.openDevChat;
         $('devchat-link').onclick = Actions.openDevChat;
-        // v3.9: one backup to carry everything to another browser or phone
-        $('btn-export-bundle').onclick = async () => {
-            try { await loadCommunityCode(); } catch { SkateUI.toast('Could not load the chat code. Try again online.', 'error', 3000); return; }
-            if (!window.SkateChat.booted) await Actions.bootCommunity().catch(() => {});
-            const json = JSON.stringify(SkateChat.exportBundle());
+        // v3.9: one backup to carry everything to another browser or phone. v3.46: optionally locked with a password
+        // (PBKDF2-SHA-256, 310 000 rounds, then AES-GCM): the file alone gives nobody the chat key
+        const BackupLock = {
+            b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); },
+            unb64(s) { return Uint8Array.from(atob(s), c => c.charCodeAt(0)); },
+            async key(pw, salt, iter) {
+                const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+                return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+            },
+            async lock(json, pw) {
+                const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), iter = 310000;
+                const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this.key(pw, salt, iter), new TextEncoder().encode(json)));
+                return JSON.stringify({ app: 'toronto-skating', locked: 1, kdf: 'pbkdf2-sha256', iter, salt: this.b64(salt), iv: this.b64(iv), data: this.b64(data) });
+            },
+            /** the backup's text, or throws (a wrong password fails the AES-GCM check) */
+            async unlock(o, pw) {
+                const iter = Number(o.iter);
+                if (o.kdf !== 'pbkdf2-sha256' || !(iter >= 100000 && iter <= 5000000)) throw new Error('not a backup this app can open');
+                const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this.unb64(o.iv) }, await this.key(pw, this.unb64(o.salt), iter), this.unb64(o.data));
+                return new TextDecoder().decode(plain);
+            }
+        };
+        const deliverBackup = (json, locked) => {
             try {
                 const a = document.createElement('a');
                 a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-                a.download = `toronto-skating-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                a.download = `toronto-skating-backup-${new Date().toISOString().slice(0, 10)}${locked ? '-locked' : ''}.json`;
                 document.body.appendChild(a); a.click(); a.remove();
             } catch {}
-            copyText(json, 'Backup copied (and downloaded). On the other device: Settings → Import, paste it. It holds your private chat key: keep it to yourself.');
+            copyText(json, locked
+                ? 'Locked backup copied (and downloaded). On the other device: Settings → Import, paste it, then type the password.'
+                : 'Backup copied (and downloaded). On the other device: Settings → Import, paste it. It holds your private chat key: keep it to yourself.');
+        };
+        let backupMode = null;   // { kind: 'export', json } | { kind: 'import', locked }
+        const finishImport = (text) => {
+            const res = SkateChat.importBundle(text);
+            if (!res.ok) { SkateUI.toast(`That backup could not be used: ${res.error}`, 'error', 5000); return; }
+            SkateUI.toast('Backup imported. Reloading…', 'success', 1500);
+            setTimeout(() => location.reload(), 900);
+        };
+        const openBackupPw = (mode) => {
+            backupMode = mode;
+            const exp = mode.kind === 'export';
+            $('backup-pw-title').textContent = exp ? 'Protect the backup' : 'Unlock the backup';
+            $('backup-pw-hint').textContent = exp
+                ? 'The backup holds your private chat key. With a password, the file is useless to anyone who finds it without the password. There is no way to recover a forgotten one.'
+                : 'This backup is locked. Type the password it was exported with.';
+            $('backup-pw-input').value = ''; $('backup-pw-again').value = ''; $('backup-pw-error').textContent = '';
+            $('backup-pw-input').autocomplete = exp ? 'new-password' : 'current-password';
+            $('backup-pw-again').classList.toggle('hidden', !exp);
+            $('btn-backup-pw-skip').classList.toggle('hidden', !exp);
+            $('btn-backup-pw-ok').textContent = exp ? 'Export with password' : 'Unlock and import';
+            Modal.open('backup-pw-modal');
+            setTimeout(() => $('backup-pw-input').focus(), 60);
+        };
+        $('btn-backup-pw-close').onclick = () => { backupMode = null; Modal.close('backup-pw-modal'); };
+        $('btn-backup-pw-skip').onclick = () => { const m = backupMode; backupMode = null; Modal.close('backup-pw-modal'); if (m && m.kind === 'export') deliverBackup(m.json, false); };
+        $('btn-backup-pw-ok').onclick = async () => {
+            const m = backupMode, pw = $('backup-pw-input').value;
+            if (!m) return;
+            const err = (t) => { $('backup-pw-error').textContent = t; };
+            if (m.kind === 'export') {
+                if (pw.length < 8) return err('At least 8 characters, please.');
+                if (pw !== $('backup-pw-again').value) return err('The two passwords are not the same.');
+                $('btn-backup-pw-ok').disabled = true;
+                try { const locked = await BackupLock.lock(m.json, pw); backupMode = null; Modal.close('backup-pw-modal'); deliverBackup(locked, true); }
+                catch (e) { err('This browser could not lock the backup: ' + (e.message || e)); }
+                finally { $('btn-backup-pw-ok').disabled = false; }
+                return;
+            }
+            $('btn-backup-pw-ok').disabled = true;
+            let text;
+            try { text = await BackupLock.unlock(m.locked, pw); }
+            catch { $('btn-backup-pw-ok').disabled = false; return err('That password does not open this backup.'); }
+            $('btn-backup-pw-ok').disabled = false;
+            backupMode = null;
+            Modal.close('backup-pw-modal');
+            finishImport(text);
+        };
+        $('backup-pw-input').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('btn-backup-pw-ok').click(); } };
+        $('btn-export-bundle').onclick = async () => {
+            try { await loadCommunityCode(); } catch { SkateUI.toast('Could not load the chat code. Try again online.', 'error', 3000); return; }
+            if (!window.SkateChat.booted) await Actions.bootCommunity().catch(() => {});
+            openBackupPw({ kind: 'export', json: JSON.stringify(SkateChat.exportBundle()) });
         };
         $('btn-import-key').onclick = async () => {
             try { await loadCommunityCode(); } catch { SkateUI.toast('Could not load the chat code. Try again online.', 'error', 3000); return; }
             const v = prompt('Paste a backup from Export (to move your settings, saved sessions and chat identity here), or the dev key (nsec or 64-character hex).');
             if (!v) return;
             if (/^\s*\{/.test(v)) {
-                const res = SkateChat.importBundle(v);
-                if (!res.ok) { SkateUI.toast(`That backup could not be used: ${res.error}`, 'error', 5000); return; }
-                SkateUI.toast('Backup imported. Reloading…', 'success', 1500);
-                setTimeout(() => location.reload(), 900);
+                let o = null;
+                try { o = JSON.parse(v); } catch { /* importBundle says why */ }
+                if (o && o.app === 'toronto-skating' && o.locked === 1) { openBackupPw({ kind: 'import', locked: o }); return; }   // v3.46
+                finishImport(v);
                 return;
             }
             const pk = SkateChat.importIdentity(v);   // works before the chat stack boots: the key is saved, init picks it up
@@ -5256,8 +5462,24 @@ window.SkateApp = (() => {
         ]);
 
         // ---- Chats — list ----
-        $('btn-discover').onclick = () => Modal.open('discover-modal');
+        $('btn-discover').onclick = () => { Modal.open('discover-modal'); Actions.loadPublicGroups(); };
         delegate($('conversation-list'), [
+            // v3.46: Pending's buttons
+            ['[data-invite-join]', async (b, e) => {
+                e.stopPropagation();
+                try {
+                    const r = await SkateChat.acceptGroupInvite(b.dataset.inviteJoin);
+                    if (r && r.groupId) { S.chatFilter = 'all'; Actions.openConversation('group', r.groupId); }
+                } catch (err) { SkateUI.toast(err.message, 'error', 3500); }
+            }],
+            ['[data-invite-no]', (b, e) => { e.stopPropagation(); SkateChat.declineGroupInvite(b.dataset.inviteNo); }],
+            ['[data-req-yes]', (b, e) => { e.stopPropagation(); SkateChat.acceptRequest(b.dataset.reqYes); SkateUI.toast('Accepted. It is in your conversations now.', 'success', 2500); }],
+            ['[data-req-no]', (b, e) => { e.stopPropagation(); SkateChat.declineRequest(b.dataset.reqNo); }],
+            ['[data-block]', (b, e) => {
+                e.stopPropagation();
+                if (confirm(`Block ${b.dataset.name || 'this person'}? Their requests and invites go, nothing new from them reaches you, and their messages in rooms are hidden. You can unblock them in Settings (muted people).`)) SkateChat.block(b.dataset.block);
+            }],
+            ['.conv-item[data-invite]', () => { /* an invite card: its buttons do the work */ }],
             ['.conv-item', (row) => Actions.openConversation(row.dataset.kind, row.dataset.id)]
         ]);
 
@@ -5272,20 +5494,68 @@ window.SkateApp = (() => {
         $('chat-input').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); Actions.sendCurrent(); } };
         $('chat-input').oninput = () => { const ta = $('chat-input'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; };
         $('btn-reply-cancel').onclick = Actions.clearReply;
+        // v3.46: a conversation waiting in Pending
+        const reqPk = () => SkateChat.getState().activeDmRecipient;
+        $('btn-req-accept').onclick = () => { const pk = reqPk(); if (pk) SkateChat.acceptRequest(pk); Actions.focusChatInput(); };
+        $('btn-req-delete').onclick = () => { const pk = reqPk(); if (pk && confirm('Delete this request? Nothing is sent to them.')) { SkateChat.declineRequest(pk); Actions.backToList(); } };
+        $('btn-req-block').onclick = () => {
+            const st = SkateChat.getState(), pk = st.activeDmRecipient;
+            if (pk && confirm(`Block ${st.activeDmThread?.name || 'this person'}? Nothing new from them reaches you, and their messages in rooms are hidden.`)) { SkateChat.block(pk); Actions.backToList(); }
+        };
+        // v3.46: the invite picker
+        $('btn-invite-pick-close').onclick = () => Modal.close('invite-pick-modal');
+        $('invite-pick-search').oninput = () => Render.invitePicker();
+        $('invite-pick-list').addEventListener('change', (e) => {
+            const box = e.target.closest('input[type=checkbox]');
+            if (!box) return;
+            if (box.checked && invitePick.chosen.size >= 25) { box.checked = false; SkateUI.toast('Up to 25 at a time.', 'info', 2500); return; }
+            if (box.checked) invitePick.chosen.add(box.dataset.pk); else invitePick.chosen.delete(box.dataset.pk);
+            Render.invitePicker();
+        });
+        $('btn-invite-send').onclick = async () => {
+            const btn = $('btn-invite-send');
+            btn.disabled = true; btn.textContent = 'Sending…';
+            const n = await SkateChat.sendInvites(invitePick.gid, [...invitePick.chosen]);
+            Modal.close('invite-pick-modal');
+            SkateUI.toast(n ? `Invite${n === 1 ? '' : 's'} sent (${n}). They wait in Pending until each person says yes.` : 'The invites did not reach the relays. Try again.', n ? 'success' : 'error', 4000);
+        };
+        // v3.46: New: private or public, and the public groups list
+        $$('#group-vis button').forEach(b => { b.onclick = () => Actions.setGroupVis(b.dataset.gvis); });
+        Actions.setGroupVis('private');
+        delegate($('discover-public'), [
+            ['[data-list-join]', async (b) => {
+                const l = (S.listings || []).find(x => x.gid === b.dataset.listJoin);
+                try {
+                    const { groupId } = SkateChat.joinListed(l);
+                    Modal.close('discover-modal');
+                    S.chatOpen = true;
+                    Actions.switchView('chats');
+                    Actions.openConversation('group', groupId);
+                } catch (err) { SkateUI.toast(err.message, 'error', 3500); }
+            }],
+            ['[data-list-hide]', (b) => { SkateChat.hideListing(b.dataset.listHide); b.closest('.public-group-card')?.remove(); }]
+        ]);
         // v3.45: a photo in a DM (shrunk on the device first, like the feedback sheet's), from the button or a paste
-        const sendPhoto = async (file) => {
+        const photoTarget = () => {
             const st = SkateChat.getState();
-            if (!file || st.viewMode !== 'dm' || !st.activeDmRecipient) return;
+            if (st.viewMode === 'dm') return st.activeDmRecipient && !st.activeIsRequest ? { kind: 'dm', id: st.activeDmRecipient, st } : null;
+            return st.activeGroup && !st.activeGroup.isPublic ? { kind: 'group', id: st.activeGroup.id, st } : null;   // v3.46: custom groups, not the default rooms
+        };
+        const sendPhoto = async (file) => {
+            const t = photoTarget();
+            if (!file || !t) return;
             if (!/^image\//.test(file.type)) { SkateUI.toast('Photos only. For a video, paste a link.', 'info', 3000); return; }
             let dataUrl;
             try { dataUrl = await SkateDev.shrink(file); } catch (e) { SkateUI.toast(e.message, 'error', 4000); return; }
-            const ok = await SkateChat.sendDmImage(st.activeDmRecipient, dataUrl, { toName: st.activeDmThread?.name, fromName: st.myName });
+            const ok = t.kind === 'dm'
+                ? await SkateChat.sendDmImage(t.id, dataUrl, { toName: t.st.activeDmThread?.name, fromName: t.st.myName })
+                : await SkateChat.sendGroupImage(t.id, dataUrl);
             if (!ok) SkateUI.toast('The photo did not reach the relays. Try again.', 'error', 3500);
         };
         $('btn-chat-photo').onclick = () => $('chat-photo-file').click();
         $('chat-photo-file').onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; sendPhoto(f); };
         $('chat-input').addEventListener('paste', (e) => {
-            if (SkateChat.getState().viewMode !== 'dm') return;
+            if (!photoTarget()) return;
             const item = [...(e.clipboardData?.items || [])].find(i => i.kind === 'file' && /^image\//.test(i.type));
             if (item) { e.preventDefault(); sendPhoto(item.getAsFile()); }
         });
@@ -5379,9 +5649,11 @@ window.SkateApp = (() => {
         $('btn-create-group').onclick = async () => {
             try {
                 const name = $('group-name-input').value.trim();
-                const password = $('group-password-input').value.trim() || null;
+                const listed = S.groupVis === 'public';
+                const password = listed ? null : ($('group-password-input').value.trim() || null);
                 if (!name) return SkateUI.toast('Give your group a name first', 'error', 2000);
-                const { invite } = await SkateChat.createGroup({ name, password });
+                const { invite, listing } = await SkateChat.createGroup({ name, password, listed });
+                if (listing) listing.then(ok => SkateUI.toast(ok ? `${name} is on the public list now.` : `${name} is made, but the public list did not take it. Rename it later to try again.`, ok ? 'success' : 'info', 4500));
                 $('group-name-input').value = ''; $('group-password-input').value = '';
                 Modal.close('discover-modal');
                 S.chatOpen = true;

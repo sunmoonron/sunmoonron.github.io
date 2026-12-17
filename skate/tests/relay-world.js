@@ -21,7 +21,7 @@ const PUBLIC = ['wss://nostr.mom', 'wss://nos.lol', 'wss://relay.primal.net'];
 const CLEANUP = ['wss://relay.damus.io'];   // the relay the pool used before v3.44: old events there still get deletion requests
 const MAILBOX = 'aa6d5f74f41ae1b62ec9a51c24217cb772b39379550903b1738c6d3fcb66b217';
 const BULK = 'b21288ff0751dbe72e4da29b29316e1045d253d25016e1ae71a024d97c4a8ffb';
-const SKATE_KINDS = { 42: 8, 4: 8, 20104: 8, 1059: 8, 21059: 8, 1111: 12, 7: 16, 30023: 20, 5: 8, 30000: 0, 30001: 0 };
+const SKATE_KINDS = { 42: 8, 4: 8, 20104: 8, 1059: 8, 21059: 8, 1111: 12, 7: 16, 30023: 20, 30142: 20, 5: 8, 30000: 0, 30001: 0 };
 
 function powBits(id) {
     let bits = 0;
@@ -77,6 +77,15 @@ function world({ policy = true, down = [] } = {}) {
             for (const t of ev.tags || []) if (t[0] === 'e' && st.get(t[1])?.pubkey === ev.pubkey) st.delete(t[1]);
         }
         const ephemeral = ev.kind >= 20000 && ev.kind < 30000;
+        // addressable events (30000-39999): one per author, kind and d tag, the newest (a tie: the lower id), as relays keep them
+        if (ev.kind >= 30000 && ev.kind < 40000) {
+            const d = (ev.tags || []).find(t => t[0] === 'd')?.[1] || '';
+            for (const [id, old] of st) {
+                if (old.pubkey !== ev.pubkey || old.kind !== ev.kind || ((old.tags || []).find(t => t[0] === 'd')?.[1] || '') !== d) continue;
+                if (old.created_at > ev.created_at || (old.created_at === ev.created_at && old.id < ev.id)) return;   // what is kept is newer
+                st.delete(id);
+            }
+        }
         if (!ephemeral) st.set(ev.id, ev);
         for (const s of live) if (s.url === url && s.filters.some(f => matches(f, ev))) { try { s.ws.send(JSON.stringify(['EVENT', s.id, ev])); } catch {} }
     }

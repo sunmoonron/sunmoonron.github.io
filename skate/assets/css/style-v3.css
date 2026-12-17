@@ -1886,13 +1886,17 @@ body.dark-mode .more-menu { background: #1b2530; border-color: #38485a; box-shad
 body.dark-mode .more-item:hover, body.dark-mode .more-item:focus-visible { background: #26313e; }
 
 /* Free only as a labelled switch: All | Free inside the track, the knob on the one in force */
-.fswitch { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; box-sizing: border-box; flex: none;
-    width: 104px; height: 34px; padding: 3px; margin: 0; border: 0; border-radius: 17px; background: #d5dce3;
-    cursor: pointer; font: inherit; -webkit-tap-highlight-color: transparent; }
+/* v3.46: older iPhone Safari ignores grid (and some flex) layout on a <button> (WebKit bug 209656): "All" and
+   "Free" bunched up off-centre there. The labels are now each placed over their half, like the knob. */
+.fswitch { position: relative; display: inline-block; vertical-align: middle; box-sizing: border-box; flex: none;
+    width: 104px; height: 34px; padding: 0; margin: 0; border: 0; border-radius: 17px; background: #d5dce3;
+    cursor: pointer; font: inherit; line-height: 1; text-align: left; -webkit-tap-highlight-color: transparent; -webkit-appearance: none; appearance: none; }
 .fswitch::before { content: ''; position: absolute; top: 3px; left: 3px; width: calc(50% - 3px); height: calc(100% - 6px); box-sizing: border-box;
     border-radius: 14px; background: var(--paid); box-shadow: 0 1px 3px rgba(0, 0, 0, .28); transition: transform .2s ease, background-color .2s ease; }
-.fswitch-opt { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700;
+.fswitch-opt { position: absolute; z-index: 1; top: 3px; bottom: 3px; width: calc(50% - 3px); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700;
     line-height: 1; color: #5b6774; transition: color .2s; pointer-events: none; }
+.fswitch-opt:first-child { left: 3px; }
+.fswitch-opt:last-child { left: 50%; }
 .fswitch-opt:first-child { color: #fff; }   /* All, on gold */
 .fswitch[aria-checked="true"]::before, .ios-switch input:checked + .fswitch::before { transform: translateX(100%); background: #15803d; }
 .fswitch[aria-checked="true"] .fswitch-opt:first-child, .ios-switch input:checked + .fswitch .fswitch-opt:first-child { color: #5b6774; }
@@ -2547,3 +2551,35 @@ body.dark-mode .to-top .tt-ice::before {
     background: var(--alert-red, #d9534f); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; pointer-events: none;
 }
 .top-bar .btn-kebab .kebab-badge.hidden { display: none; }
+
+/* ---------- v3.46: dark mode "+ New" and every small primary button: dark text sat on a dark fill (.btn-small's dark background won) ---------- */
+body.dark-mode .btn-primary.btn-small { background: var(--primary); border: none; color: #0d141b; }
+body.dark-mode .btn-primary.btn-small:hover { filter: brightness(1.08); }
+
+/* ---------- v3.46: Pending, requests, invites, public groups, group photos ---------- */
+#cf-pending.has-pending { border-color: var(--acc-chats); color: var(--acc-chats); font-weight: 700; }
+.pending-item { align-items: flex-start; cursor: pointer; }
+.pending-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pending-btn, .chat-request-bar .btn-small { min-height: 32px; padding: 5px 12px; font-weight: 600; }
+.btn-small.danger { color: var(--danger, #c62828); border-color: color-mix(in srgb, var(--danger, #c62828) 45%, var(--border)); }
+body.dark-mode .btn-small.danger { color: #ff8a80; border-color: #6b3a3a; }
+.chat-request-bar { padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: color-mix(in srgb, var(--acc-chats) 10%, var(--bg-white)); }
+.chat-request-bar p { margin: 0; font-size: 13px; color: var(--text); }
+body.dark-mode .chat-request-bar { background: #1f2a33; }
+.msg-hidden-photo { font-style: italic; color: var(--text-muted); }
+.invite-pick-list { list-style: none; margin: 10px 0; padding: 0; max-height: min(50vh, 360px); overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
+.invite-pick-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.invite-pick-row:last-child { border-bottom: 0; }
+.invite-pick-row input { width: 20px; height: 20px; flex: none; margin: 0; }
+.invite-pick-row label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1; cursor: pointer; font-size: 14px; }
+.invite-where { flex-basis: 100%; font-size: 12px; color: var(--text-muted); padding-left: 18px; }
+#invite-pick-search { width: 100%; box-sizing: border-box; font-size: 16px; }
+.group-vis { margin: 8px 0; }
+.group-vis button { flex: 1; }
+.public-disclaimer { margin-top: 0; }
+.public-group-card { gap: 10px; }
+body.dark-mode .invite-pick-list, body.dark-mode .invite-pick-row { border-color: #38485a; }
+/* v3.46: the ✕ on a room or public-group card is its own item at the end of the row: floating over the corner, it covered
+   "Open →" on the room cards and the whole Join button on a public group's card */
+.room-card .room-leave { position: static; flex: none; align-self: center; }
+.public-group-card .btn-small { flex: none; }

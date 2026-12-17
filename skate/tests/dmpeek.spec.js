@@ -70,8 +70,9 @@ test.describe('a DM count while Chats is off', () => {
         await chatKey(context, { threads: { [ann.pk]: { name: 'Ann', messages: [], lastReadTs: (NOW_S - 86400) * 1000 } }, muted: [carl.pk] });
         await app.open();
         await expect(badge(page)).toBeHidden();                                                          // nothing asked yet: the schedule goes first
-        await expect(badge(page)).toHaveText('3', { timeout: 12000 });                                  // Ann's two and Bob's photo
-        await expect(page.locator('#btn-more')).toHaveAttribute('aria-label', /3 new messages$/);
+        // Ann's two. Bob's photo is from someone this device never talked to: it waits in Pending (v3.46) and rings nothing
+        await expect(badge(page)).toHaveText('2', { timeout: 12000 });
+        await expect(page.locator('#btn-more')).toHaveAttribute('aria-label', /2 new messages$/);
         // one socket, to our relay; one question; nothing published; no other relay touched
         expect(world.own).toBe(1);
         expect(world.others).toBe(0);
@@ -91,10 +92,10 @@ test.describe('a DM count while Chats is off', () => {
         const line = page.locator('#btn-dms');
         await expect(line).toBeVisible();
         await expect(line).toContainText('Chats');
-        await expect(page.locator('#dms-badge')).toHaveText('3 new');
+        await expect(page.locator('#dms-badge')).toHaveText('2 new');
         await expect(page.locator('#feedback-badge')).toBeHidden();                                     // none of these is from the dev
         await page.click('#btn-settings');
-        await expect(page.locator('#settings-sections button[data-vis="showChats"]')).toHaveText('Chats (3)');
+        await expect(page.locator('#settings-sections button[data-vis="showChats"]')).toHaveText('Chats (2)');
         await expect(page.locator('#settings-modal')).toContainText('with one exception: if you have used chat on this device and Allow DMs is on');
         await page.keyboard.press('Escape');
 
@@ -102,7 +103,10 @@ test.describe('a DM count while Chats is off', () => {
         await openMore(page);
         await line.click();
         await expect.poll(() => page.evaluate(() => SkateSettings.get('showChats'))).toBe(true);
-        await expect(page.locator('#chats-badge')).toHaveText('3', { timeout: 15000 });
+        // one sender (Bob waits in Pending): the line opens Ann's conversation itself, which reads it
+        await expect(page.locator('#chat-title')).toContainText('Ann', { timeout: 15000 });
+        await expect(page.locator('#chats-badge')).toBeHidden();
+        expect(await page.evaluate(() => SkateChat.getRequests().dms.length)).toBe(1);
         await expect(badge(page)).toBeHidden();                                                          // the Chats tab carries it now
         await openMore(page);
         await expect(line).toBeHidden();
@@ -156,9 +160,10 @@ test.describe('a DM count while Chats is off', () => {
         const world = await relays(context, events);
         await chatKey(context, { threads: { [ann.pk]: { name: 'Ann', messages: [], lastReadTs: (NOW_S - 86400) * 1000 } } });
         await app.open();
-        await expect(badge(page)).toHaveText('5', { timeout: 12000 });                                  // Ann: 2 + the photo + the old-app one; Dan: 1; Bob: 0
+        // Ann: 2 + the photo + the old-app one; Bob: 0 (unsent); Dan: never talked to on this device, so Pending (v3.46)
+        await expect(badge(page)).toHaveText('4', { timeout: 12000 });
         await openMore(page);
-        await expect(page.locator('#dms-badge')).toHaveText('5 new');
+        await expect(page.locator('#dms-badge')).toHaveText('4 new');
         expect(world.published).toEqual([]);
         expect(world.reqs).toHaveLength(1);
         expect(JSON.stringify(world.reqs)).not.toContain(me.pk);

@@ -168,10 +168,17 @@ test.describe('chat features (v3.45)', () => {
         await expect(a.page.locator('#btn-chat-photo')).toBeVisible();
         await a.page.locator('#chat-photo-file').setInputFiles({ name: 'rink.png', mimeType: 'image/png', buffer: PNG });
         await expect.poll(async () => (await dmMsgs(b.page, A.pk)).map(m => [m.type, /^data:image\/jpeg;base64,/.test(m.src || '')]), { timeout: 20000 }).toEqual([['image', true]]);
+        // the sender's copy settles once its last box is confirmed (Ben may already have the photo by then)
+        await expect.poll(async () => (await dmMsgs(a.page, B.pk))[0].id, { timeout: 20000 }).not.toMatch(/^local_/);
         const [pa] = await dmMsgs(a.page, B.pk), [pb] = await dmMsgs(b.page, A.pk);
         expect(pb.id).toBe(pa.id);
         await expect(b.page.locator('.msg-img')).toHaveCount(0);           // (Ben has not opened the thread)
+        // v3.46: Ben never talked to Ann: her conversation waits in his Pending, the photo hidden until he accepts
         await openConv(b, 'dm', A.pk);
+        await expect(b.page.locator('#chat-request-bar')).toBeVisible();
+        await expect(b.page.locator('.msg-img')).toHaveCount(0);
+        await expect(b.page.locator('.msg-hidden-photo')).toHaveCount(1);
+        await b.page.click('#btn-req-accept');
         await expect(b.page.locator('.msg-img')).toHaveCount(1);
         await a.app.noErrors(); await b.app.noErrors();
     });
@@ -183,6 +190,10 @@ test.describe('chat features (v3.45)', () => {
         await a.page.evaluate((pk) => SkateApp.Actions.startDm(pk, 'Ben'), B.pk);
         await a.page.evaluate(() => SkateChat.sendDm('times at https://www.toronto.ca/rink?a=1&b=2. not javascript:alert(1) or www.example.com (see https://x.org/p)'));
         await openConv(b, 'dm', A.pk);
+        // v3.46: from someone Ben has not accepted, addresses stay text
+        await expect(b.page.locator('.chat-msg .bubble').first()).toContainText('https://www.toronto.ca/rink', { timeout: 15000 });
+        await expect(b.page.locator('.chat-msg .msg-link')).toHaveCount(0);
+        await b.page.click('#btn-req-accept');
         const links = b.page.locator('.chat-msg .msg-link');
         await expect(links).toHaveCount(2, { timeout: 15000 });
         await expect(links.nth(0)).toHaveAttribute('href', 'https://www.toronto.ca/rink?a=1&b=2');

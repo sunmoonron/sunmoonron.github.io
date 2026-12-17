@@ -17,7 +17,7 @@
     <meta name="apple-mobile-web-app-title" content="TO Skating">
     <link rel="stylesheet" href="assets/css/style.css?v=11">
     <link rel="stylesheet" href="assets/css/style-additions.css?v=4">
-    <link rel="stylesheet" href="assets/css/style-v3.css?v=86">
+    <link rel="stylesheet" href="assets/css/style-v3.css?v=87">
 </head>
 <body>
     <div class="app" id="app">
@@ -268,6 +268,15 @@
                         <span id="chat-reply-label"></span>
                         <button class="btn-icon" id="btn-reply-cancel" title="Cancel reply">✕</button>
                     </div>
+                    <!-- v3.46: a conversation from someone not yet accepted (Pending): read it, then decide -->
+                    <div class="chat-request-bar hidden" id="chat-request-bar" role="region" aria-label="Message request">
+                        <p id="chat-request-text"></p>
+                        <div class="pending-actions">
+                            <button class="btn-primary btn-small" id="btn-req-accept" type="button">Accept</button>
+                            <button class="btn-small" id="btn-req-delete" type="button">Delete</button>
+                            <button class="btn-small danger" id="btn-req-block" type="button">Block</button>
+                        </div>
+                    </div>
                     <div class="chat-input-bar" id="chat-input-bar">
                         <button class="hidden" id="btn-chat-photo" type="button" title="Send a photo" aria-label="Send a photo">📷</button>
                         <input type="file" id="chat-photo-file" accept="image/*" hidden>
@@ -398,7 +407,7 @@
                 <div class="settings-field">
                     <span>Privacy</span>
                     <div class="seg-control seg-multi" id="settings-privacy"></div>
-                    <p class="settings-hint">Invisible: never listed as online. Allow DMs: accept private messages on this device, and be told of new ones while Chats is off (switch it off and nothing is asked). Cloud filter: public rooms and guides go through a third-party profanity check before sending; off means the on-device word list only (it always runs). DMs and private groups never leave your device either way. Notify: a system notification for DMs and @mentions while this tab is in the background (not possible on iPhone Safari).</p>
+                    <p class="settings-hint">Invisible: never listed as online. Allow DMs: accept private messages on this device, and be told of new ones while Chats is off (switch it off and nothing is asked). Cloud filter: public rooms and guides go through a third-party profanity check before sending; off means the on-device word list only (it always runs). DMs and private groups never leave your device either way. Notify: a system notification for DMs and @mentions while this tab is in the background (not possible on iPhone Safari). Previews: the notification names who wrote and what; off, it only says a message came.</p>
                 </div>
                 <div class="settings-field">
                     <span>Chat name</span>
@@ -412,7 +421,7 @@
                     <span>Identity key</span>
                     <p class="settings-hint" id="identity-line"></p>
                     <div class="sbtns"><button id="btn-export-bundle">Export for another device</button><button id="btn-import-key">Import</button><button id="btn-reset-key">Reset identity</button></div>
-                    <p class="settings-hint">Export copies and downloads a backup: your chat key and name, settings, saved sessions, my rinks, muted people and private groups. Paste it into Import on the other device. It contains your private key, so share it with nobody. Import also takes the dev key (nsec) for the site owner. Reset: a fresh key for this device; saved sessions, filters and settings stay.</p>
+                    <p class="settings-hint">Export copies and downloads a backup: your chat key and name, settings, saved sessions, my rinks, muted people and private groups. Paste it into Import on the other device. It contains your private key, so share it with nobody, and give it a password if it will sit anywhere others could find it. Import also takes the dev key (nsec) for the site owner. Reset: a fresh key for this device; saved sessions, filters and settings stay.</p>
                 </div>
             </section>
 
@@ -466,19 +475,59 @@
             <h4 class="modal-sub">Public rooms</h4>
             <div id="discover-rooms"></div>
             <hr class="modal-hr">
-            <h4 class="modal-sub">Create a private group</h4>
+            <h4 class="modal-sub">Create a group</h4>
             <div class="create-group-card">
                 <input type="text" id="group-name-input" placeholder="Group name" maxlength="40">
+                <div class="seg-control group-vis" id="group-vis" role="radiogroup" aria-label="Who can join">
+                    <button type="button" data-gvis="private" class="active" role="radio" aria-checked="true">🔒 Private</button>
+                    <button type="button" data-gvis="public" role="radio" aria-checked="false">🌐 Public</button>
+                </div>
                 <input type="text" id="group-password-input" placeholder="Password (optional)" autocomplete="off">
-                <p class="settings-hint">With a password, the invite link alone won't get anyone in. They will be asked for it.</p>
+                <p class="settings-hint" id="group-vis-hint">Private: only people you invite, or send the link to, can join. With a password, the link alone will not get anyone in.</p>
                 <button class="btn-primary" id="btn-create-group">Create group</button>
             </div>
+            <hr class="modal-hr">
+            <h4 class="modal-sub">Public groups</h4>
+            <p class="settings-hint public-disclaimer">Made by people using the app and listed for anyone to join. Nobody moderates them: anyone can join and read everything posted there. ✕ hides one on this device.</p>
+            <div id="discover-public"></div>
             <hr class="modal-hr">
             <h4 class="modal-sub">Join with an invite link</h4>
             <div class="settings-inline">
                 <input type="text" id="join-link-input" placeholder="Paste an invite link…">
                 <button class="btn-primary" id="btn-join-link">Join</button>
             </div>
+        </div>
+    </div>
+
+    <!-- v3.46: a password for the backup (export), or to open a locked one (import) -->
+    <div class="modal-overlay hidden" id="backup-pw-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="backup-pw-title">Protect the backup</h3>
+                <button class="btn-icon" id="btn-backup-pw-close" aria-label="Close">✕</button>
+            </div>
+            <p class="settings-hint" id="backup-pw-hint">The backup holds your private chat key. With a password, the file is useless to anyone who finds it without the password. There is no way to recover a forgotten one.</p>
+            <input type="password" id="backup-pw-input" placeholder="Password (8 characters or more)" autocomplete="new-password" aria-label="Password">
+            <input type="password" id="backup-pw-again" placeholder="The same password again" autocomplete="new-password" aria-label="The same password again">
+            <p class="settings-hint invite-error" id="backup-pw-error"></p>
+            <div class="settings-inline">
+                <button class="btn-primary" id="btn-backup-pw-ok">Export with password</button>
+                <button id="btn-backup-pw-skip">Export without</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- v3.46: pick people to invite to a group -->
+    <div class="modal-overlay hidden" id="invite-pick-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Invite people</h3>
+                <button class="btn-icon" id="btn-invite-pick-close" aria-label="Close">✕</button>
+            </div>
+            <input type="search" id="invite-pick-search" placeholder="Search names" aria-label="Search names" autocomplete="off">
+            <ul class="invite-pick-list" id="invite-pick-list"></ul>
+            <p class="settings-hint">Each invite waits in their Pending until they say yes. People who switched off private messages do not get it. Anyone who joins can read what the group has said so far.</p>
+            <button class="btn-primary" id="btn-invite-send" disabled>Send invites</button>
         </div>
     </div>
 
@@ -528,7 +577,7 @@
          app.js loads it on demand (COMMUNITY_SCRIPTS) the first time a
          community section, invite link or the feedback sheet needs it, and
          the service worker keeps it cache-first from then on. -->
-    <script src="projects/js/config.js?v=102"></script>
+    <script src="projects/js/config.js?v=103"></script>
     <script src="projects/js/settings.js?v=10"></script>
     <script src="projects/js/favorites.js?v=1"></script>
     <script src="projects/js/api.js?v=23"></script>
@@ -542,7 +591,7 @@
     <script src="projects/js/calendar2.js?v=9"></script>
     <script src="projects/js/map.js?v=14"></script>
     <script src="projects/js/tour.js?v=6"></script>
-    <script src="projects/js/app.js?v=107"></script>
+    <script src="projects/js/app.js?v=108"></script>
     <script src="projects/js/bird.js?v=11"></script>
     <script src="projects/js/refresh.js?v=5"></script>
     <script>
