@@ -363,6 +363,13 @@ DMs, presence, votes, invites, mutes, favorites.
   who were away still find it. Public groups cannot remove (anyone can join
   from the list). The removed keep what was said before; a member who
   stays away longer than the window stays behind and should be invited again.
+- *Painting the thread (v3.47.3).* `paintThread` keeps the element of every
+  piece whose HTML did not change (keys: `m:<id>`, `a:<photo id>` for photos,
+  day lines, the unread line), and a photo keeps its <img> even when its
+  message changes (⏳ to ✓). A remade <img> is empty until it is decoded
+  again, so rebuilding the list on each update made it jump: the flicker
+  while a photo went out. A new photo keeps the thread at the bottom as it
+  grows.
 - *Photos in DMs (v3.45).* The 📷 button (DMs only) and a paste into the
   message box shrink the picture on the device (`SkateDev.shrink`, as the
   feedback sheet does) and send it with `sendDmImage()`.

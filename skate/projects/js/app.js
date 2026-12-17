@@ -2230,6 +2230,36 @@ window.SkateApp = (() => {
      * consecutive messages from one person within five minutes grouped
      * under one name.
      */
+    /**
+     * v3.47.3: paint the thread without remaking what did not change. A piece whose HTML is the same keeps its very
+     * element, and a photo keeps its element even when its message changes (the ⏳ becoming ✓): a remade <img> is
+     * empty until it is decoded again (slow on a phone), so every update while a photo went out made the thread jump.
+     * A new photo grows as it decodes; if the reader was at the bottom, the thread stays there.
+     */
+    function paintThread(box, items, stick) {
+        const old = new Map();
+        for (const node of box.children) if (node.__key) old.set(node.__key, node);
+        const keep = new Set(items.filter(it => old.get(it.key)?.__html === it.html).map(it => old.get(it.key)));
+        const imgs = new Map();
+        for (const node of box.children) if (!keep.has(node)) node.querySelectorAll('img.msg-img').forEach(im => imgs.set(im.getAttribute('src'), im));
+        const nodes = items.map(({ key, html }) => {
+            const was = old.get(key);
+            if (was && keep.has(was)) return was;
+            const t = document.createElement('template');
+            t.innerHTML = html;
+            const node = t.content.firstElementChild;
+            node.__key = key; node.__html = html;
+            node.querySelectorAll('img.msg-img').forEach(im => {
+                const src = im.getAttribute('src'), had = imgs.get(src);
+                if (had) { im.replaceWith(had); imgs.delete(src); }
+                else if (stick) im.addEventListener('load', () => { box.scrollTop = box.scrollHeight; }, { once: true });
+            });
+            return node;
+        });
+        nodes.forEach((node, i) => { const cur = box.children[i]; if (cur !== node) box.insertBefore(node, cur || null); });
+        while (box.children.length > nodes.length) box.lastElementChild.remove();
+    }
+
     function renderThread(visible, isDm, conv, chatState, unreadFrom = 0) {
         const parts = [];
         const me = chatState.myPublicKey;
@@ -2244,19 +2274,20 @@ window.SkateApp = (() => {
             if (lineAt <= 0) lineAt = -1;
         }
         if (visible.length && conv && !conv.historyDone) {
-            parts.push(`<div class="load-earlier-wrap"><button class="load-earlier" type="button" data-load-earlier${conv.loadingOlder ? ' disabled' : ''}>${conv.loadingOlder ? 'Loading…' : CFG.actions.loadEarlier.label}</button></div>`);
+            parts.push({ key: 'le', html: `<div class="load-earlier-wrap"><button class="load-earlier" type="button" data-load-earlier${conv.loadingOlder ? ' disabled' : ''}>${conv.loadingOlder ? 'Loading…' : CFG.actions.loadEarlier.label}</button></div>` });
         }
         let prevDay = null, prevKey = null, prevTs = 0;
         visible.forEach((m, i) => {
             const day = new Date(m.ts).toDateString();
-            if (day !== prevDay) { parts.push(`<div class="chat-day"><span>${escapeHtml(dayLabel(m.ts))}</span></div>`); prevDay = day; prevKey = null; }
+            if (day !== prevDay) { parts.push({ key: 'd:' + day, html: `<div class="chat-day"><span>${escapeHtml(dayLabel(m.ts))}</span></div>` }); prevDay = day; prevKey = null; }
             const key = m.system ? null : (m.mine ? 'me' : (m.fromPubkey || m.from || 'them'));
-            if (i === lineAt) { parts.push('<div class="chat-unread" id="chat-unread-line"><span>New messages</span></div>'); prevKey = null; }
+            if (i === lineAt) { parts.push({ key: 'u', html: '<div class="chat-unread" id="chat-unread-line"><span>New messages</span></div>' }); prevKey = null; }
             const cont = !!key && key === prevKey && (m.ts - prevTs) < 5 * 60000;
-            parts.push(Render.msg(m, isDm, { cont, me, myName: chatState.myName, nameOf, pool, request: isDm && chatState.activeIsRequest }));
+            // (a photo is keyed by its photo id, the same while it goes out and once it is sent)
+            parts.push({ key: m.attachId ? 'a:' + m.attachId : 'm:' + m.id, html: Render.msg(m, isDm, { cont, me, myName: chatState.myName, nameOf, pool, request: isDm && chatState.activeIsRequest }) });
             prevKey = key; prevTs = m.ts;
         });
-        return parts.join('');
+        return parts;
     }
 
     Render.activeChat = function (chatState) {
@@ -2295,9 +2326,9 @@ window.SkateApp = (() => {
             $('chat-online').classList.add('hidden');
             $('members-bar').classList.add('hidden');
             visible = activeDmThread.messages || [];
-            msgs.innerHTML = visible.length
+            paintThread(msgs, visible.length
                 ? renderThread(visible, true, activeDmThread, chatState, S.unreadMark?.key === convKey ? S.unreadMark.ts : 0)
-                : '<div class="chat-empty"><p>Start a private conversation. It reaches them even if they are offline now.</p></div>';
+                : [{ key: 'empty', html: '<div class="chat-empty"><p>Start a private conversation. It reaches them even if they are offline now.</p></div>' }], nearBottom || convKey !== S.lastRenderedConv);
             $('chat-input').placeholder = `Message ${activeDmThread.name}…`;
             $('btn-chat-photo').classList.toggle('hidden', !!chatState.activeIsRequest);
         } else if (activeGroup) {
@@ -2313,9 +2344,9 @@ window.SkateApp = (() => {
             $('chat-online').innerHTML = `<span class="online-dot"></span>${online} here now`;
 
             visible = (activeGroup.messages || []).filter(m => m.mine || !SkateChat.Mutes.has(m.fromPubkey));
-            msgs.innerHTML = visible.length
+            paintThread(msgs, visible.length
                 ? renderThread(visible, false, activeGroup, chatState, S.unreadMark?.key === convKey ? S.unreadMark.ts : 0)
-                : '<div class="chat-empty"><p>No messages yet. Say hi.</p></div>';
+                : [{ key: 'empty', html: '<div class="chat-empty"><p>No messages yet. Say hi.</p></div>' }], nearBottom || convKey !== S.lastRenderedConv);
 
             if (shut) $('members-bar').classList.add('hidden'); else Render.members(activeGroup.id);
             $('chat-input').placeholder = 'Type a message…';

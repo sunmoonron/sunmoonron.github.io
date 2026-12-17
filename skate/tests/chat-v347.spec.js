@@ -289,4 +289,42 @@ test.describe('chat v3.47', () => {
         await expect.poll(() => texts(laptop, r.groupId), { timeout: 15000 }).toEqual(expect.arrayContaining(['from the phone']));
         for (const d of [laptop, phone, b]) await d.app.noErrors();
     });
+
+    test('A photo going out does not remake the thread: the photos already there keep their elements, and the new one keeps its own from ⏳ to ✓ (no flicker)', async ({ browser }) => {
+        const w = world();
+        const A = person('Ann'), B = person('Ben');
+        const a = await device(browser, w, A), b = await device(browser, w, B);
+        await a.page.evaluate((pk) => { SkateChat.startDm(pk, 'Ben'); return SkateChat.sendDm('hi'); }, B.pk);
+        await expect.poll(() => b.page.evaluate((pk) => SkateChat.isRequest(pk), A.pk), { timeout: 15000 }).toBe(true);
+        await b.page.evaluate((pk) => SkateChat.acceptRequest(pk), A.pk);
+        await openConv(a, 'dm', B.pk);
+        const sendPhoto = () => a.page.evaluate(async () => {
+            const c = document.createElement('canvas'); c.width = 1100; c.height = 800;
+            const g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 1100, 800); gr.addColorStop(0, '#2a6'); gr.addColorStop(1, '#a3f');
+            g.fillStyle = gr; g.fillRect(0, 0, 1100, 800);
+            for (let i = 0; i < 9000; i++) { g.fillStyle = `hsl(${i % 360},60%,${30 + (i % 40)}%)`; g.fillRect((i * 37) % 1100, (i * 53) % 800, 6, 6); }
+            const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.95));
+            const dt = new DataTransfer(); dt.items.add(new File([blob], 'x.jpg', { type: 'image/jpeg' }));
+            const input = document.getElementById('chat-photo-file'); input.files = dt.files; input.dispatchEvent(new Event('change'));
+        });
+        const sent = () => a.page.evaluate((pk) => (SkateChat.getState().dmThreads[pk]?.messages || []).filter(m => m.type === 'image' && !m.localId).length, B.pk);
+        await sendPhoto();
+        await expect.poll(sent, { timeout: 60000 }).toBe(1);
+        await a.page.evaluate(() => {
+            window.__first = document.querySelector('#chat-messages img.msg-img');
+            window.__removed = 0;
+            new MutationObserver((list) => { for (const m of list) for (const n of m.removedNodes) if (n.classList && n.classList.contains('chat-msg')) window.__removed++; })
+                .observe(document.getElementById('chat-messages'), { childList: true });
+        });
+        await sendPhoto();
+        await expect.poll(() => a.page.evaluate(() => document.querySelectorAll('#chat-messages img.msg-img').length), { timeout: 30000 }).toBe(2);
+        await a.page.evaluate(() => { window.__second = document.querySelectorAll('#chat-messages img.msg-img')[1]; });
+        await expect.poll(sent, { timeout: 60000 }).toBe(2);
+        await a.page.waitForTimeout(1500);
+        const r = await a.page.evaluate(() => { const imgs = document.querySelectorAll('#chat-messages img.msg-img'); return { first: imgs[0] === window.__first, second: imgs[1] === window.__second, removed: window.__removed, ticks: document.querySelectorAll('#chat-messages .msg-tick.pending').length }; });
+        expect(r).toEqual({ first: true, second: true, removed: r.removed, ticks: 0 });
+        expect(r.removed).toBeLessThan(2);                                                       // at most the new photo's own line, once (its ✓)
+        for (const d of [a, b]) await d.app.noErrors();
+    });
+
 });
