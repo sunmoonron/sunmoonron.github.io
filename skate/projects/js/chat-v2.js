@@ -571,6 +571,14 @@ const SkateChat = (() => {
 
         if (c.type === 'vote') return;   // v3.2: time votes were cut; older clients may still send them
 
+        // v3.45: an edit (see editMessage): only the author's own counts
+        if (c.type === 'react' && c.edit === 1) {
+            if (typeof c.to !== 'string' || typeof c.text !== 'string') return;
+            const target = group.messages.find(m => m.id === c.to);
+            if (!target) { parkEdit(c.to, { pk: meta.pubkey, text: c.text, ts }); return; }
+            if (target.fromPubkey === meta.pubkey && !target.system && applyEdit(target, c.text, ts)) { saveState(); notifyUpdate(); }
+            return;
+        }
         // v3.8: reactions and unsends ride the same encrypted channel
         if (c.type === 'react') {
             if (!REACTIONS.includes(c.e) || typeof c.to !== 'string') return;
@@ -820,6 +828,22 @@ const SkateChat = (() => {
     // first): park them, apply when the message shows up.
     const pendingReacts = new Map();   // msgId → [{pk, emoji, on}]
     const pendingDeletes = new Map();  // msgId → the pubkey that asked (only the author's own unsend counts)
+    const pendingEdits = new Map();    // msgId → { pk, text, ts } (v3.45; only the author's own edit counts)
+    function parkEdit(msgId, e) {
+        const was = pendingEdits.get(msgId);
+        if (!was || e.ts >= was.ts) pendingEdits.set(msgId, e);
+        if (pendingEdits.size > 500) pendingEdits.delete(pendingEdits.keys().next().value);
+    }
+    /** New words for a message, if this edit is newer than the last one applied (edits can arrive in any order). */
+    function applyEdit(msg, text, ts) {
+        if (msg.deleted || msg.type !== 'chat') return false;
+        if ((msg.editedAt || 0) >= ts) return false;
+        msg.text = SkateMod.clean(String(text).slice(0, 2000));
+        msg.editedAt = ts;
+        msg.edited = true;
+        if (!msg.mine && !msg.system) { if (mentionsMe(msg.text)) msg.mention = true; else delete msg.mention; }
+        return true;
+    }
     function park(msgId, r) {
         const list = pendingReacts.get(msgId) || [];
         if (list.length < 50) list.push(r);
@@ -836,6 +860,8 @@ const SkateChat = (() => {
         if (list) { pendingReacts.delete(msg.id); list.forEach(r => setReaction(msg, r.pk, r.emoji, r.on)); }
         const by = pendingDeletes.get(msg.id);
         if (by) { pendingDeletes.delete(msg.id); if (by === author && !msg.system) markDeleted(msg); }
+        const ed = pendingEdits.get(msg.id);
+        if (ed) { pendingEdits.delete(msg.id); if (ed.pk === author && !msg.system) applyEdit(msg, ed.text, ed.ts); }
     }
     function setReaction(msg, pk, emoji, on) {
         msg.reacts ||= {};
@@ -948,6 +974,13 @@ const SkateChat = (() => {
             return;
         }
 
+        if (c.type === 'react' && c.edit === 1) {             // v3.45: an edit of a message by the same side
+            if (typeof c.to !== 'string' || typeof c.text !== 'string') return;
+            const target = thread.messages.find(m => m.id === c.to);
+            if (!target) { parkEdit(c.to, { pk: isFromMe ? me : otherPubkey, text: c.text, ts }); return; }
+            if ((target.mine ? isFromMe : !isFromMe) && applyEdit(target, c.text, ts)) { saveState(); notifyUpdate(); }
+            return;
+        }
         if (c.type === 'react') {
             if (!REACTIONS.includes(c.e) || typeof c.to !== 'string') return;
             const target = thread.messages.find(m => m.id === c.to);
@@ -1026,6 +1059,37 @@ const SkateChat = (() => {
         } catch {}
         return r.ok;
     }
+    /**
+     * v3.45: new words for my own message. It travels as a 'react' whose emoji is not on
+     * the palette (e: 'edit', edit: 1): every app from before v3.45 drops a reaction it does
+     * not know, so an edit never shows there as a second message. Optimistic, rolled back
+     * if no relay takes it. Checked like a new message (public rooms: the cloud filter too).
+     */
+    async function editMessage(kind, convId, msgId, newText) {
+        const { msg } = findMsg(kind, convId, msgId);
+        if (!msg || !msg.mine || msg.localId || msg.deleted || msg.system || msg.type !== 'chat') return false;
+        const cap = Math.min(2000, Math.max(CONFIG.MAX_MESSAGE_LENGTH, (msg.text || '').length));
+        const text = String(newText || '').trim().slice(0, cap);
+        if (!text || text === msg.text) return false;
+        const verdict = await SkateMod.check(text, kind === 'dm' ? { remote: false } : moderationOpts(getGroupOrRoom(convId)));
+        if (!verdict.ok) { Notify.toast('That edit will not fly here. Keep it friendly.', 'error', 3000); return false; }
+        const before = { text: msg.text, edited: msg.edited, editedAt: msg.editedAt };
+        msg.text = text; msg.edited = true; msg.editedAt = Date.now();
+        saveState(); notifyUpdate();
+        const payload = { type: 'react', e: 'edit', edit: 1, on: 0, to: msgId, text, from: state.myName, fromName: state.myName };
+        const r = kind === 'dm' ? await publishDm(convId, payload) : await publishToGroup(convId, payload);
+        if (!r.ok) {
+            Object.assign(msg, before);
+            if (!before.edited) { delete msg.edited; delete msg.editedAt; }
+            saveState(); notifyUpdate();
+            Notify.toast('The edit did not reach the relays. Your message is as it was.', 'error', 3500);
+        } else {
+            msg.editedAt = clampTs(Math.floor(Date.now() / 1000));
+            saveState();
+        }
+        return r.ok;
+    }
+
     /** NIP-09 for my own sealed boxes, one request per one-time key. w: { l: label, ids: [[who, wrapId], …] } */
     async function dropWraps(w) {
         if (!w || !w.l || !Array.isArray(w.ids)) return;
@@ -2324,7 +2388,9 @@ const SkateChat = (() => {
 
     return {
         init, shutdown, setViewOpen, get booted() { return booted; },
-        react, unsend, loadOlder, REACTIONS,
+        react, unsend, editMessage, loadOlder, REACTIONS,
+        /** v3.45: the best-known display name for a key (rosters, DM threads), or null */
+        nameOf: (pk) => lookupName(pk),
         exportBundle, importBundle,
         createGroup, joinPublicRoom, leaveGroup, renameGroup,
         parseInviteHash, acceptInvite, getInviteInfo,

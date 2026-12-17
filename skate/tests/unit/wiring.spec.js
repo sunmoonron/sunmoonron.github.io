@@ -48,7 +48,7 @@ test('every element the app looks up by id is in the page', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8');
     const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
     const js = fs.readFileSync(path.join(__dirname, '..', '..', 'projects', 'js', 'app.js'), 'utf8');
-    const made = new Set(['btn-install-now', 'cf-dms-badge', 'cf-groups-badge', 'cf-muted', 'chats-badge', 'guide-body-text']);
+    const made = new Set(['btn-install-now', 'cf-dms-badge', 'cf-groups-badge', 'cf-muted', 'chats-badge', 'guide-body-text', 'chat-unread-line']);
     const used = new Set([...js.matchAll(/\$\('([a-zA-Z0-9_-]+)'\)/g)].map(m => m[1]));
     expect([...used].filter(id => !ids.has(id) && !made.has(id)).sort()).toEqual([]);
 });

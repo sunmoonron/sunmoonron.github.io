@@ -316,7 +316,8 @@ window.SkateDev = (() => {
     /** The chat stack may boot after us: hook its update feed once it exists. */
     function attach() { if (!hooked && window.SkateChat) { hooked = true; SkateChat.onUpdate(onChatUpdate); } }
 
-    return { open, bind, attach, render, get isOwner() { return isOwner(); } };
+    // v3.45: the chat's DM photo button shrinks with the same rules
+    return { open, bind, attach, render, shrink, get isOwner() { return isOwner(); } };
 })();
 
 if (typeof module !== 'undefined') module.exports = window.SkateDev;

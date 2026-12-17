@@ -17,7 +17,7 @@
     <meta name="apple-mobile-web-app-title" content="TO Skating">
     <link rel="stylesheet" href="assets/css/style.css?v=11">
     <link rel="stylesheet" href="assets/css/style-additions.css?v=4">
-    <link rel="stylesheet" href="assets/css/style-v3.css?v=85">
+    <link rel="stylesheet" href="assets/css/style-v3.css?v=86">
 </head>
 <body>
     <div class="app" id="app">
@@ -269,6 +269,8 @@
                         <button class="btn-icon" id="btn-reply-cancel" title="Cancel reply">✕</button>
                     </div>
                     <div class="chat-input-bar" id="chat-input-bar">
+                        <button class="hidden" id="btn-chat-photo" type="button" title="Send a photo" aria-label="Send a photo">📷</button>
+                        <input type="file" id="chat-photo-file" accept="image/*" hidden>
                         <textarea id="chat-input" rows="1" maxlength="500" placeholder="Type a message…" enterkeyhint="send" aria-label="Message"></textarea>
                         <button id="btn-send" title="Send">➤</button>
                     </div>
@@ -526,7 +528,7 @@
          app.js loads it on demand (COMMUNITY_SCRIPTS) the first time a
          community section, invite link or the feedback sheet needs it, and
          the service worker keeps it cache-first from then on. -->
-    <script src="projects/js/config.js?v=101"></script>
+    <script src="projects/js/config.js?v=102"></script>
     <script src="projects/js/settings.js?v=10"></script>
     <script src="projects/js/favorites.js?v=1"></script>
     <script src="projects/js/api.js?v=23"></script>
@@ -540,7 +542,7 @@
     <script src="projects/js/calendar2.js?v=9"></script>
     <script src="projects/js/map.js?v=14"></script>
     <script src="projects/js/tour.js?v=6"></script>
-    <script src="projects/js/app.js?v=106"></script>
+    <script src="projects/js/app.js?v=107"></script>
     <script src="projects/js/bird.js?v=11"></script>
     <script src="projects/js/refresh.js?v=5"></script>
     <script>

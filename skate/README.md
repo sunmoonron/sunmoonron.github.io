@@ -285,6 +285,15 @@ DMs, presence, votes, invites, mutes, favorites.
   flips them "online" for everyone else (the v3.0 bug).
 - *Time votes* were cut in v3.2; incoming `vote` payloads from older
   clients are ignored.
+- *Edits (v3.45).* `editMessage()` sends `{type: 'react', e: 'edit',
+  edit: 1, to, text}`: a reaction whose emoji is not on the palette, which
+  every older app drops, so an edit never shows there as a new message.
+  Only the author's own edit counts; the newest edit wins whatever order
+  they arrive in; one that comes before its message waits for it
+  (`pendingEdits`). The message keeps its id, and shows "edited".
+- *Photos in DMs (v3.45).* The 📷 button (DMs only) and a paste into the
+  message box shrink the picture on the device (`SkateDev.shrink`, as the
+  feedback sheet does) and send it with `sendDmImage()`.
 - *Local-only niceties.* Favorites (`skate_favorites_v2`) and mutes
   (`skate_muted_v1`) never touch the network; muting filters messages,
   pings, and unread counts on your device only.

@@ -2006,6 +2006,77 @@ window.SkateApp = (() => {
         return html.replace(/@([\w.-]{2,24})/g, (tok, n) => n.toLowerCase() === mine ? `<mark class="mention me">${tok}</mark>` : `<span class="mention">${tok}</span>`);
     }
 
+    /**
+     * v3.45: message text as HTML: escaped, @mentions marked, and http(s) addresses made
+     * tappable. A link always shows its whole address (no hidden target), opens in a new
+     * tab, and tells the site nothing about where it came from.
+     */
+    function richText(text, myName) {
+        const src = String(text || '');
+        const out = [];
+        const re = /\bhttps?:\/\/[^\s<>"'`]+/gi;
+        let last = 0, m;
+        while ((m = re.exec(src))) {
+            const url = m[0].replace(/[),.;:!?\]}]+$/, '');   // closing punctuation stays text
+            let ok = false;
+            try { const u = new URL(url); ok = u.protocol === 'https:' || u.protocol === 'http:'; } catch { /* not an address */ }
+            if (!ok) continue;
+            out.push(highlightMentions(escapeHtml(src.slice(last, m.index)), myName));
+            out.push(`<a class="msg-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer nofollow ugc">${escapeHtml(url)}</a>`);
+            last = m.index + url.length;
+            re.lastIndex = last;
+        }
+        out.push(highlightMentions(escapeHtml(src.slice(last)), myName));
+        return out.join('');
+    }
+
+    /**
+     * v3.45: the card that says who reacted. It hangs from a chip; when the thread redraws under it (a new
+     * message, a reaction), it moves to the redrawn chip with the new names, or goes if the chip is gone.
+     */
+    const ReactTip = {
+        el: null, at: null,
+        node() {
+            if (!this.el) {
+                this.el = document.createElement('div');
+                this.el.className = 'react-tip hidden';
+                this.el.id = 'react-tip';
+                this.el.setAttribute('role', 'tooltip');
+                document.body.appendChild(this.el);
+            }
+            return this.el;
+        },
+        show(chip) {
+            const who = chip.dataset.who, tip = this.node();
+            if (!who) return;
+            this.at = { mid: chip.closest('.chat-msg')?.dataset.mid, emoji: chip.dataset.react };
+            tip.textContent = `${chip.dataset.react} ${who}`;
+            tip.classList.remove('hidden');
+            const r = chip.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+            tip.style.left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8) + 'px';
+            tip.style.top = (r.top - h - 6 >= 8 ? r.top - h - 6 : r.bottom + 6) + 'px';
+        },
+        hide() { if (this.el) this.el.classList.add('hidden'); this.at = null; },
+        refresh() {
+            if (!this.el || this.el.classList.contains('hidden') || !this.at) return;
+            const chip = this.at.mid && [...document.querySelectorAll(`.chat-msg[data-mid="${CSS.escape(this.at.mid)}"] .react-chip`)].find(c => c.dataset.react === this.at.emoji);
+            if (chip) this.show(chip); else this.hide();
+        }
+    };
+
+    /** "You, Ann and Ben" (at most eight names, then "and N more"). */
+    function namesList(names) {
+        const shown = names.slice(0, 8), more = names.length - shown.length;
+        if (more > 0) return `${shown.join(', ')} and ${more} more`;
+        return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : (shown[0] || '');
+    }
+    /** Who reacted, by name: you first, then everyone else in the order they reacted. */
+    function reactorNames(pks, me, nameOf) {
+        const mine = pks.includes(me);
+        const others = pks.filter(pk => pk !== me).map(pk => nameOf(pk));
+        return (mine ? ['You'] : []).concat(others);
+    }
+
     Render.msg = function (m, isDm, opts = {}) {
         let cls = 'chat-msg';
         if (m.mine) cls += ' mine';
@@ -2018,7 +2089,7 @@ window.SkateApp = (() => {
             return `<div class="${cls} deleted" data-mid="${escapeHtml(m.id)}"><div class="bubble">Message unsent</div></div>`;
         }
 
-        let content = highlightMentions(escapeHtml(m.text || ''), opts.myName);
+        let content = richText(m.text || '', opts.myName);
         if (m.type === 'share' && m.data) {
             const loc = m.data.location;
             const town = String(m.data.city || 'Toronto').slice(0, 40);   // rode the wire — clamp it
@@ -2057,14 +2128,16 @@ window.SkateApp = (() => {
         const reactsHtml = reacts.length
             ? `<div class="reacts">${reacts.map(([emoji, pks]) => {
                 const mine = opts.me && pks.includes(opts.me);
-                return `<button class="react-chip${mine ? ' mine' : ''}" type="button" data-react="${escapeHtml(emoji)}" title="${pks.length} reaction${pks.length === 1 ? '' : 's'}${mine ? ', including yours (tap to take it back)' : ' (tap to add yours)'}">${emoji} ${pks.length}</button>`;
+                // v3.45: who reacted, for the hover card and screen readers (hold the chip on a phone)
+                const who = namesList(reactorNames(pks, opts.me, opts.nameOf || ((pk) => 'Skater ' + pk.slice(0, 4))));
+                return `<button class="react-chip${mine ? ' mine' : ''}" type="button" data-react="${escapeHtml(emoji)}" data-who="${escapeHtml(who)}" aria-label="${escapeHtml(`${emoji} from ${who}. ${mine ? 'Tap to take yours back.' : 'Tap to add yours.'}`)}">${emoji} ${pks.length}</button>`;
             }).join('')}</div>`
             : '';
 
         return `
             <div class="${cls}" data-mid="${escapeHtml(m.id)}"${m.localId ? ` data-local="${m.localId}"` : ''}>
                 ${sender}
-                <div class="bubble">${Render.replyRef(m.replyTo)}${content}${m.system ? '' : `<span class="msg-time">${SkateSettings.formatWhen(m.ts)}${tick}</span>`}</div>
+                <div class="bubble">${Render.replyRef(m.replyTo)}${content}${m.system ? '' : `<span class="msg-time">${SkateSettings.formatWhen(m.ts)}${m.edited ? '<span class="msg-edited"> · edited</span>' : ''}${tick}</span>`}</div>
                 ${reactsHtml}
             </div>`;
     };
@@ -2083,18 +2156,29 @@ window.SkateApp = (() => {
      * consecutive messages from one person within five minutes grouped
      * under one name.
      */
-    function renderThread(visible, isDm, conv, chatState) {
+    function renderThread(visible, isDm, conv, chatState, unreadFrom = 0) {
         const parts = [];
+        const me = chatState.myPublicKey;
+        // a reactor's name: the room's roster, the DM thread's name, any name known elsewhere, else a short tag
+        const nameOf = (pk) => (conv?.roster?.[pk]?.name) || (isDm && pk === chatState.activeDmRecipient ? conv?.name : null) || SkateChat.nameOf(pk) || `Skater ${pk.slice(0, 4)}`;
+        // v3.45: a "New messages" line above the first one that arrived since this conversation was last read
+        // (none when everything here is new: the line would only say what the top of the thread already does)
+        let lineAt = -1;
+        if (unreadFrom > 0) {
+            lineAt = visible.findIndex(m => !m.mine && !m.system && !m.deleted && m.ts > unreadFrom);
+            if (lineAt <= 0) lineAt = -1;
+        }
         if (visible.length && conv && !conv.historyDone) {
             parts.push(`<div class="load-earlier-wrap"><button class="load-earlier" type="button" data-load-earlier${conv.loadingOlder ? ' disabled' : ''}>${conv.loadingOlder ? 'Loading…' : CFG.actions.loadEarlier.label}</button></div>`);
         }
         let prevDay = null, prevKey = null, prevTs = 0;
-        visible.forEach(m => {
+        visible.forEach((m, i) => {
             const day = new Date(m.ts).toDateString();
             if (day !== prevDay) { parts.push(`<div class="chat-day"><span>${escapeHtml(dayLabel(m.ts))}</span></div>`); prevDay = day; prevKey = null; }
             const key = m.system ? null : (m.mine ? 'me' : (m.fromPubkey || m.from || 'them'));
+            if (i === lineAt) { parts.push('<div class="chat-unread" id="chat-unread-line"><span>New messages</span></div>'); prevKey = null; }
             const cont = !!key && key === prevKey && (m.ts - prevTs) < 5 * 60000;
-            parts.push(Render.msg(m, isDm, { cont, me: chatState.myPublicKey, myName: chatState.myName }));
+            parts.push(Render.msg(m, isDm, { cont, me, myName: chatState.myName, nameOf }));
             prevKey = key; prevTs = m.ts;
         });
         return parts.join('');
@@ -2133,9 +2217,10 @@ window.SkateApp = (() => {
             $('members-bar').classList.add('hidden');
             visible = activeDmThread.messages || [];
             msgs.innerHTML = visible.length
-                ? renderThread(visible, true, activeDmThread, chatState)
+                ? renderThread(visible, true, activeDmThread, chatState, S.unreadMark?.key === convKey ? S.unreadMark.ts : 0)
                 : '<div class="chat-empty"><p>Start a private conversation. It reaches them even if they are offline now.</p></div>';
             $('chat-input').placeholder = `Message ${activeDmThread.name}…`;
+            $('btn-chat-photo').classList.remove('hidden');
         } else if (activeGroup) {
             convKey = 'g:' + activeGroup.id;
             $('chat-title').textContent = `${activeGroup.emoji || (activeGroup.hasPassword ? '🔐' : activeGroup.isPublic ? '🌐' : '🔒')} ${activeGroup.name || 'Skating Group'}`;
@@ -2148,11 +2233,12 @@ window.SkateApp = (() => {
 
             visible = (activeGroup.messages || []).filter(m => m.mine || !SkateChat.Mutes.has(m.fromPubkey));
             msgs.innerHTML = visible.length
-                ? renderThread(visible, false, activeGroup, chatState)
+                ? renderThread(visible, false, activeGroup, chatState, S.unreadMark?.key === convKey ? S.unreadMark.ts : 0)
                 : '<div class="chat-empty"><p>No messages yet. Say hi.</p></div>';
 
             Render.members(activeGroup.id);
             $('chat-input').placeholder = 'Type a message…';
+            $('btn-chat-photo').classList.add('hidden');      // photos travel in DMs only
         } else {
             // conversation vanished (left the group elsewhere) — back to list
             S.chatOpen = false;
@@ -2160,6 +2246,7 @@ window.SkateApp = (() => {
             return;
         }
 
+        ReactTip.refresh();
         // scroll position + jump-to-latest pill
         S.lastVisibleCount = visible.length;
         if (convKey !== S.lastRenderedConv) {
@@ -2167,6 +2254,9 @@ window.SkateApp = (() => {
             membersExpanded = false;   // fresh conversation → collapsed member bar
             S.jumpBase = visible.length;
             msgs.scrollTop = msgs.scrollHeight;
+            // v3.45: with a "New messages" line, start from it (a little of what came before shows above it)
+            const line = $('chat-unread-line');
+            if (line && line.offsetTop > msgs.clientHeight * 0.6) msgs.scrollTop = Math.max(0, line.offsetTop - 48);
             $('jump-pill').classList.add('hidden');
         } else if (nearBottom) {
             msgs.scrollTop = msgs.scrollHeight;
@@ -2715,6 +2805,14 @@ window.SkateApp = (() => {
             if (!m.system && !m.localId) {
                 items.push({ reactions: SkateChat.REACTIONS, active: Object.keys(m.reacts || {}).filter(e => (m.reacts[e] || []).includes(chatState.myPublicKey)), onPick: (emoji) => SkateChat.react(kind, convId, m.id, emoji) });
             }
+            // v3.45: who reacted with what (on a phone this is where the names are; a computer also shows them on hover)
+            const reacted = Object.entries(m.reacts || {}).filter(([, pks]) => pks && pks.length);
+            if (reacted.length) {
+                const conv = isDm ? chatState.activeDmThread : chatState.activeGroup;
+                const nameOf = (pk) => (conv?.roster?.[pk]?.name) || (isDm && pk === convId ? conv?.name : null) || SkateChat.nameOf(pk) || `Skater ${pk.slice(0, 4)}`;
+                items.push({ node: el('div', { class: 'popover-who' }, reacted.map(([emoji, pks]) =>
+                    el('div', { class: 'popover-who-row' }, [el('span', { class: 'popover-who-emoji' }, [emoji]), el('span', {}, [namesList(reactorNames(pks, chatState.myPublicKey, nameOf))])]))) });
+            }
             if (!m.system) items.push({ ...A('reply'), onClick: () => Actions.setReply(m) });
             if (m.text) items.push({ ...A('copyText'), onClick: () => copyText(m.text) });
             if (m.type === 'share' && m.data?.programId) items.push({ ...A('openProgram'), onClick: () => { Actions.switchView('programs'); Actions.focusProgram(m.data.programId); } });
@@ -2722,6 +2820,7 @@ window.SkateApp = (() => {
             if (m.mine && m.status === 'failed' && m.localId) {
                 items.push({ ...A('retry'), onClick: () => SkateChat.retryMessage(isDm ? 'dm' : 'group', convId, m.localId) });
             }
+            if (m.mine && !m.localId && !m.system && m.type === 'chat') items.push({ ...A('edit'), onClick: () => Actions.startEdit(m, kind, convId) });
             if (m.mine && !m.localId && !m.system) {
                 items.push({ ...A('unsend'), onClick: () => { if (confirm('Unsend this message for everyone?')) SkateChat.unsend(kind, convId, m.id); } });
             }
@@ -3870,8 +3969,8 @@ window.SkateApp = (() => {
         'projects/js/moderation.js?v=8',
         'projects/js/nostr-core.js?v=7',
         'projects/js/sealed.js?v=1',
-        'projects/js/chat-v2.js?v=21',
-        'projects/js/devchat.js?v=10',
+        'projects/js/chat-v2.js?v=22',
+        'projects/js/devchat.js?v=11',
         'projects/js/guides.js?v=6',
         'projects/js/profanity-list.js?v=1'
     ];
@@ -4439,9 +4538,16 @@ window.SkateApp = (() => {
     /* ---------- Chats ---------- */
     Actions.focusChatInput = () => setTimeout(() => $('chat-input').focus(), 60);
 
+    /** v3.45: where reading stopped in a conversation, kept for its "New messages" line while it stays open. */
+    function markUnread(kind, id) {
+        const st = SkateChat.getState();
+        const conv = kind === 'dm' ? st.dmThreads[id] : st.groups[id];
+        S.unreadMark = { key: (kind === 'dm' ? 'dm:' : 'g:') + id, ts: conv ? (conv.lastReadTs || 0) : 0 };
+    }
     Actions.openConversation = function (kind, id) {
         S.chatOpen = true;
         Actions.clearReply();
+        markUnread(kind, id);
         SkateChat.openConversation(kind, id);
         SkateChat.setViewOpen(chatsViewOnScreen());
         Actions.focusChatInput();
@@ -4449,6 +4555,8 @@ window.SkateApp = (() => {
 
     Actions.startDm = async function (pubkey, name) {
         await Actions.bootCommunity();
+        Actions.clearReply();                    // a reply or an edit in progress belongs to the conversation being left
+        markUnread('dm', pubkey);
         if (SkateChat.startDm(pubkey, name)) {
             Actions.ensureSectionVisible('showChats');
             S.chatOpen = true;
@@ -4468,6 +4576,7 @@ window.SkateApp = (() => {
     };
 
     Actions.setReply = function (m) {
+        if (S.editing) Actions.cancelEdit();
         S.replyTo = { id: m.id, from: m.from || 'Skater', text: (m.text || m.data?.title || m.data?.activity || '').slice(0, 120) };
         $('chat-reply-label').textContent = `↩ Replying to ${S.replyTo.from}: ${S.replyTo.text.slice(0, 60)}`;
         $('chat-reply-bar').classList.remove('hidden');
@@ -4475,13 +4584,38 @@ window.SkateApp = (() => {
     };
     Actions.clearReply = function () {
         S.replyTo = null;
+        if (S.editing) { S.editing = null; $('chat-input').value = S.draftBeforeEdit || ''; S.draftBeforeEdit = ''; }
         $('chat-reply-bar').classList.add('hidden');
     };
+    /** v3.45: edit my message in the box below; Send saves it, ✕ puts back what was being typed. */
+    Actions.startEdit = function (m, kind, convId) {
+        if (S.replyTo) Actions.clearReply();
+        if (!S.editing) S.draftBeforeEdit = $('chat-input').value;
+        S.editing = { id: m.id, kind, convId };
+        $('chat-reply-label').textContent = '✏️ Editing your message';
+        $('chat-reply-bar').classList.remove('hidden');
+        const input = $('chat-input');
+        input.value = m.text || '';
+        input.dispatchEvent(new Event('input'));
+        Actions.focusChatInput();
+        setTimeout(() => input.setSelectionRange(input.value.length, input.value.length), 70);
+    };
+    Actions.cancelEdit = () => Actions.clearReply();
 
     Actions.sendCurrent = async function () {
         const input = $('chat-input');
         const text = input.value;
         if (!text.trim()) return;
+        if (S.editing) {
+            const ed = S.editing;
+            S.editing = null;
+            input.value = S.draftBeforeEdit || '';
+            S.draftBeforeEdit = '';
+            input.style.height = '';
+            $('chat-reply-bar').classList.add('hidden');
+            await SkateChat.editMessage(ed.kind, ed.convId, ed.id, text);
+            return;
+        }
         input.value = '';
         input.style.height = '';
         const reply = S.replyTo;
@@ -5138,6 +5272,42 @@ window.SkateApp = (() => {
         $('chat-input').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); Actions.sendCurrent(); } };
         $('chat-input').oninput = () => { const ta = $('chat-input'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; };
         $('btn-reply-cancel').onclick = Actions.clearReply;
+        // v3.45: a photo in a DM (shrunk on the device first, like the feedback sheet's), from the button or a paste
+        const sendPhoto = async (file) => {
+            const st = SkateChat.getState();
+            if (!file || st.viewMode !== 'dm' || !st.activeDmRecipient) return;
+            if (!/^image\//.test(file.type)) { SkateUI.toast('Photos only. For a video, paste a link.', 'info', 3000); return; }
+            let dataUrl;
+            try { dataUrl = await SkateDev.shrink(file); } catch (e) { SkateUI.toast(e.message, 'error', 4000); return; }
+            const ok = await SkateChat.sendDmImage(st.activeDmRecipient, dataUrl, { toName: st.activeDmThread?.name, fromName: st.myName });
+            if (!ok) SkateUI.toast('The photo did not reach the relays. Try again.', 'error', 3500);
+        };
+        $('btn-chat-photo').onclick = () => $('chat-photo-file').click();
+        $('chat-photo-file').onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; sendPhoto(f); };
+        $('chat-input').addEventListener('paste', (e) => {
+            if (SkateChat.getState().viewMode !== 'dm') return;
+            const item = [...(e.clipboardData?.items || [])].find(i => i.kind === 'file' && /^image\//.test(i.type));
+            if (item) { e.preventDefault(); sendPhoto(item.getAsFile()); }
+        });
+        // v3.45: who reacted. A pointer that hovers gets a card above the chip; a finger holding a chip gets it too
+        // (a quick tap still adds or takes back your reaction)
+        const showTip = (chip) => ReactTip.show(chip);
+        const hideTip = () => ReactTip.hide();
+        const msgsEl = $('chat-messages');
+        msgsEl.addEventListener('mouseover', (e) => { const chip = e.target.closest('.react-chip'); if (chip && matchMedia('(hover: hover)').matches) showTip(chip); });
+        msgsEl.addEventListener('mouseout', (e) => { if (e.target.closest('.react-chip') && !e.relatedTarget?.closest?.('.react-chip')) hideTip(); });
+        msgsEl.addEventListener('scroll', hideTip, { passive: true });
+        let holdTimer = null;
+        msgsEl.addEventListener('touchstart', (e) => {
+            S.heldChip = null;                       // a hold only swallows the tap that ends it
+            const chip = e.target.closest('.react-chip');
+            if (!chip) return;
+            clearTimeout(holdTimer);
+            holdTimer = setTimeout(() => { S.heldChip = chip; showTip(chip); setTimeout(hideTip, 2600); }, 450);
+        }, { passive: true });
+        const letGo = () => clearTimeout(holdTimer);
+        msgsEl.addEventListener('touchend', letGo, { passive: true });
+        msgsEl.addEventListener('touchmove', letGo, { passive: true });
         $('jump-pill').onclick = () => {
             const msgs = $('chat-messages');
             msgs.scrollTop = msgs.scrollHeight;
@@ -5170,6 +5340,7 @@ window.SkateApp = (() => {
             }],
             ['[data-react]', (chip, e) => {
                 e.stopPropagation();
+                if (S.heldChip === chip) { S.heldChip = null; return; }   // v3.45: it was held to see who reacted
                 const st = SkateChat.getState();
                 const kind = st.viewMode === 'dm' ? 'dm' : 'group';
                 const id = kind === 'dm' ? st.activeDmRecipient : st.activeGroup?.id;

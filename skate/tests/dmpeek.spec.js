@@ -144,6 +144,7 @@ test.describe('a DM count while Chats is off', () => {
             ...seal(ann, me, { type: 'chat', text: 'Skating Friday?', fromName: 'Ann' }, at(3600)),
             ...seal(ann, me, { type: 'chat', text: 'Bring the kids', fromName: 'Ann' }, at(1800)),
             ...seal(ann, me, { type: 'react', to: 'x'.repeat(64), e: '👍', on: 1 }, at(1700)),                       // a reaction is not a message
+            ...seal(ann, me, { type: 'react', e: 'edit', edit: 1, on: 0, to: 'x'.repeat(64), text: 'new words' }, at(1650)),   // v3.45: nor is an edit
             ...seal(ann, me, { type: 'image', id: 'abcdef12', mid: annPhoto.id, of: 1, mime: 'image/jpeg' }, at(500)),   // a photo: its announcement counts once
             ...bobMsg.wraps.map(w => N.finalizeEvent({ ...w.tpl, tags: [...w.tpl.tags, ['nonce', '1', '8']] }, w.sk)),
             ...seal(bob, me, { type: 'delete', to: bobMsg.id }, at(390)),                                              // and then unsent
