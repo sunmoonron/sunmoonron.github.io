@@ -18,6 +18,8 @@ const SkateNostr = (() => {
     // mines (moderation.js POW) — unmined events get an OK:false from it,
     // which is harmless: publish() resolves on the first relay that accepts.
     const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://skate-relay.ronishbhatt.com'];
+    const OWN = 'wss://skate-relay.ronishbhatt.com';
+    const wants = (sub, url) => !sub.only || sub.only.includes(url);
     const MAX_SEEN = 4000;
 
     const relays = new Map();      // url -> { ws, status, backoff, timer }
@@ -60,7 +62,7 @@ const SkateNostr = (() => {
             entry.status = 'open';
             entry.backoff = 1000;
             // Replay every live subscription on this fresh socket
-            subs.forEach((sub, subId) => ws.send(JSON.stringify(['REQ', subId, ...sub.filters])));
+            subs.forEach((sub, subId) => { if (wants(sub, url)) ws.send(JSON.stringify(['REQ', subId, ...sub.filters])); });
             emitStatus();
         };
 
@@ -70,16 +72,26 @@ const SkateNostr = (() => {
 
             if (msg[0] === 'EVENT') {
                 const subId = msg[1], event = msg[2];
-                if (!event || seen.has(event.id)) return;
                 const sub = subs.get(subId);
-                if (!sub) return;
-                try { if (!NostrTools.verifyEvent(event)) return; } catch { return; }
+                if (!event || !sub || typeof event.id !== 'string') return;
+                // a "fresh" subscription (history paging, re-reading after a new key) dedupes on its own,
+                // so boxes this page saw before (and could not open then) come through again
+                if (sub.fresh ? sub.got.has(event.id) : seen.has(event.id)) return;
+                // v3.43: a sealed box is signed by a key used once, so its signature proves nothing (the author's
+                // signature is checked inside, on the seal). Its id is checked, so a relay cannot pass off one box as
+                // another; skipping the signature spares a phone some 2 ms per box, of which every app reads them all.
+                if (event.kind === 1059 || event.kind === 21059) {
+                    try { if (NostrTools.getEventHash(event) !== event.id) return; } catch { return; }
+                } else {
+                    try { if (!NostrTools.verifyEvent(event)) return; } catch { return; }
+                }
+                if (sub.fresh) sub.got.add(event.id);
                 rememberSeen(event.id);
                 try { sub.onEvent(event); } catch (err) { console.warn('[SkateNostr] handler error:', err); }
-            } else if (msg[0] === 'EOSE') {
+            } else if (msg[0] === 'EOSE' || (msg[0] === 'CLOSED' && subs.get(msg[1])?.eoseAll)) {
                 const sub = subs.get(msg[1]);
-                if (sub && ++sub.eoseCount === 1 && sub.onEose) {
-                    try { sub.onEose(); } catch {}
+                if (sub && (++sub.eoseCount === 1 || sub.eoseAll) && sub.onEose) {
+                    try { sub.onEose(url, msg[0]); } catch {}
                 }
             } else if (msg[0] === 'OK') {
                 const p = pendingOks.get(msg[1]);
@@ -110,15 +122,23 @@ const SkateNostr = (() => {
         }, entry.backoff);
     }
 
-    /** Start (or update) a named subscription across all relays. */
-    function sub(subId, filters, onEvent, onEose = null) {
-        subs.set(subId, { filters, onEvent, onEose, eoseCount: 0 });
-        relays.forEach((entry) => {
-            if (entry.status === 'open') {
+    /**
+     * Start (or update) a named subscription across all relays.
+     * opts.only: [urls] asks those relays alone (v3.43: old-style chat events are asked of our own relay only,
+     * without naming anyone, so no other relay learns who is reading). opts.fresh: see onmessage.
+     */
+    function sub(subId, filters, onEvent, onEose = null, opts = {}) {
+        // opts.eoseAll: onEose(url, 'EOSE' | 'CLOSED') for every relay's answer, not just the first
+        const s = { filters, onEvent, onEose, eoseCount: 0, only: opts.only || null, fresh: !!opts.fresh, got: new Set(), eoseAll: !!opts.eoseAll };
+        subs.set(subId, s);
+        relays.forEach((entry, url) => {
+            if (entry.status === 'open' && wants(s, url)) {
                 try { entry.ws.send(JSON.stringify(['REQ', subId, ...filters])); } catch {}
             }
         });
     }
+    /** Let these event ids through again (a new group key or chat key may open boxes seen before). */
+    function forget(ids) { (ids || []).forEach(id => seen.delete(id)); }
 
 
     /**
@@ -172,9 +192,10 @@ const SkateNostr = (() => {
 
     /** Drop a named subscription on every relay. */
     function unsub(subId) {
-        if (!subs.delete(subId)) return;
-        relays.forEach((entry) => {
-            if (entry.status === 'open') { try { entry.ws.send(JSON.stringify(['CLOSE', subId])); } catch {} }
+        const s = subs.get(subId);
+        if (!s || !subs.delete(subId)) return;
+        relays.forEach((entry, url) => {
+            if (entry.status === 'open' && wants(s, url)) { try { entry.ws.send(JSON.stringify(['CLOSE', subId])); } catch {} }
         });
     }
 
@@ -184,15 +205,23 @@ const SkateNostr = (() => {
      * Resolves the number of events delivered.
      */
     let onceSeq = 0;
-    function subOnce(filters, onEvent, timeoutMs = 8000) {
+    function subOnce(filters, onEvent, timeoutMs = 8000, opts = {}) {
         return new Promise((resolve) => {
             const subId = `once-${++onceSeq}`;
-            let n = 0, done = false;
-            const finish = () => { if (done) return; done = true; clearTimeout(timer); unsub(subId); resolve(n); };
+            let n = 0, done = false, eose = false;
+            // opts.detail: resolve { n, eose } (eose false = no relay answered in time, so "none" is not known)
+            const finish = () => { if (done) return; done = true; clearTimeout(timer); unsub(subId); resolve(opts.detail ? { n, eose } : n); };
             const timer = setTimeout(finish, timeoutMs);
-            sub(subId, filters, (ev) => { n++; onEvent(ev); }, finish);
+            // opts.all: wait for every asked relay that is open (not just the first) before finishing
+            const asked = () => [...relays.entries()].filter(([u, e]) => e.status === 'open' && (!opts.only || opts.only.includes(u))).length;
+            let eoses = 0;
+            sub(subId, filters, (ev) => { n++; onEvent(ev); }, null, opts);
+            subs.get(subId).onEose = () => { eose = true; if (!opts.all || ++eoses >= Math.max(1, asked())) finish(); };
+            subs.get(subId).eoseAll = !!opts.all;
         });
     }
+    /** Is this relay connected right now? */
+    const isOpen = (url) => relays.get(url)?.status === 'open';
 
     /**
      * Phones freeze sockets in the background and hand back a dead "open"
@@ -204,8 +233,9 @@ const SkateNostr = (() => {
             if (entry.status !== 'open' || entry.pingTimer) return;
             const subId = `alive-${Date.now().toString(36)}`;
             let answered = false;
-            subs.set(subId, { filters: [{ kinds: [42], limit: 1 }], onEvent: () => {}, onEose: () => { answered = true; }, eoseCount: 0 });
-            try { entry.ws.send(JSON.stringify(['REQ', subId, { kinds: [42], limit: 1 }])); } catch { answered = false; }
+            // v3.43: asks for one presence ping (never stored, so the answer is a bare EOSE and names nothing)
+            subs.set(subId, { filters: [{ kinds: [21059], limit: 1 }], onEvent: () => {}, onEose: () => { answered = true; }, eoseCount: 0 });
+            try { entry.ws.send(JSON.stringify(['REQ', subId, { kinds: [21059], limit: 1 }])); } catch { answered = false; }
             entry.pingTimer = setTimeout(() => {
                 entry.pingTimer = null;
                 subs.delete(subId);
@@ -219,7 +249,7 @@ const SkateNostr = (() => {
 
     function onStatus(cb) { statusCbs.push(cb); cb({ connected: connectedCount(), total: RELAYS.length }); }
 
-    return { start, stop, sub, unsub, subOnce, publish, onStatus, connectedCount, checkAlive, get stopped() { return stopped; } };
+    return { start, stop, sub, unsub, subOnce, publish, onStatus, connectedCount, checkAlive, forget, isOpen, OWN, RELAYS, get stopped() { return stopped; } };
 })();
 if (typeof window !== 'undefined') window.SkateNostr = SkateNostr;
 

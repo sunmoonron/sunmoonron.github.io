@@ -99,7 +99,7 @@ function buildData() {
 }
 
 const DEFAULT_SETTINGS = {
-    setupDone: true, tourDone: true, heartHintDone: true, installSeen: true, mapAsked: true, mapTipDone: true, nameMovedTold: true, lastSeenVersion: '3.42',
+    setupDone: true, tourDone: true, heartHintDone: true, installSeen: true, mapAsked: true, mapTipDone: true, nameMovedTold: true, lastSeenVersion: '3.43',
     showGuides: false, showChats: false, timeFormat: '12h', freeOnly: false, rinkScope: 'all', myRinks: [], sort: 'time',
     cities: ['Toronto'], typeSel: { leisure: 'all', figure: 'all', other: 'all', adapted: 'all', ringette: 'all', speed: 'all' },
     invisible: false, dmsAllowed: true, notifyDesktop: false
@@ -117,61 +117,70 @@ async function mockRelays(context) {
     });
 }
 
+/**
+ * The mocked world for one browser context and its page: data, maps, geocoders, polite relays, the seeded
+ * settings, a frozen clock and an errors list. The `app` fixture uses it; a test that needs a second person
+ * (v3.43 sealed chat) calls it for a context of its own.
+ */
+async function prepare(page, context, { theme = 'light', settings = {} } = {}) {
+    const data = buildData();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    page.on('console', (m) => {
+        if (m.type() !== 'error') return;
+        const t = m.text();
+        if (/net::ERR_|Failed to load resource|open-meteo|tile\.openstreetmap/.test(t)) return;   // aborted on purpose
+        errors.push(`console: ${t}`);
+    });
+    await context.route('**/projects/data/**', (route) => {
+        const name = new URL(route.request().url()).pathname.split('/').pop();
+        const body = data[name];
+        if (!body) return route.fulfill({ status: 404, body: 'no such fixture' });
+        return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-cache' }, body: JSON.stringify(body) });
+    });
+    await context.route('https://api.open-meteo.com/**', (route) => route.abort());
+    await context.route('https://tile.openstreetmap.org/**', (route) => route.abort());
+    await context.route('https://nominatim.openstreetmap.org/**', (route) => route.fulfill({
+        status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify([{ lat: '43.7612', lon: '-79.2298', display_name: 'M1J, Scarborough, Toronto, Ontario, Canada' }])
+    }));
+    await context.route('https://photon.komoot.io/**', (route) => route.fulfill({
+        status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify({ features: [{ geometry: { coordinates: [-79.2298, 43.7612] }, properties: { name: 'M1J', city: 'Toronto' } }] })
+    }));
+    await context.route(/skate-data\.ronishbhatt\.com\/(?!projects\/data\/)/, (route) => route.abort());
+    await mockRelays(context);
+    const seeded = { ...DEFAULT_SETTINGS, theme, ...settings };
+    await context.addInitScript((s) => {
+        if (!localStorage.getItem('skate_settings_v1')) localStorage.setItem('skate_settings_v1', JSON.stringify(s));
+    }, seeded);
+    await page.clock.setFixedTime(new Date(NOW_ISO));
+    const api = {
+        data, errors, NOW_ISO, dayPlus,
+        async open(path = '/skate/') {
+            await page.goto(path);
+            await page.waitForSelector('.program-item, #program-list .loading', { timeout: 20000 });
+            await page.waitForFunction(() => /\d+ sessions?/.test(document.getElementById('status-data')?.textContent || ''), null, { timeout: 20000 });
+        },
+        async noErrors() { base.expect(errors, 'console / page errors').toEqual([]); },
+        /** Bring a section on screen: a tab on phones / narrow windows, already a column at ≥ 1100 px. */
+        async view(name) {
+            const tab = page.locator(`.view-tab[data-view="${name}"]`);
+            if (await tab.isVisible()) await tab.click();
+            await base.expect(page.locator(`#${name}-panel`)).toBeVisible();
+        }
+    };
+    return api;
+}
+
 const test = base.test.extend({
     theme: ['light', { option: true }],
     /** Settings merged over the suite defaults, seeded before the first load. */
     settings: [{}, { option: true }],
     /** Everything a test needs: the mocked world, the seeded settings and an errors list. */
     app: async ({ page, context, theme, settings }, use) => {
-        const data = buildData();
-        const errors = [];
-        page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-        page.on('console', (m) => {
-            if (m.type() !== 'error') return;
-            const t = m.text();
-            if (/net::ERR_|Failed to load resource|open-meteo|tile\.openstreetmap/.test(t)) return;   // aborted on purpose
-            errors.push(`console: ${t}`);
-        });
-        await context.route('**/projects/data/**', (route) => {
-            const name = new URL(route.request().url()).pathname.split('/').pop();
-            const body = data[name];
-            if (!body) return route.fulfill({ status: 404, body: 'no such fixture' });
-            return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-cache' }, body: JSON.stringify(body) });
-        });
-        await context.route('https://api.open-meteo.com/**', (route) => route.abort());
-        await context.route('https://tile.openstreetmap.org/**', (route) => route.abort());
-        await context.route('https://nominatim.openstreetmap.org/**', (route) => route.fulfill({
-            status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
-            body: JSON.stringify([{ lat: '43.7612', lon: '-79.2298', display_name: 'M1J, Scarborough, Toronto, Ontario, Canada' }])
-        }));
-        await context.route('https://photon.komoot.io/**', (route) => route.fulfill({
-            status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
-            body: JSON.stringify({ features: [{ geometry: { coordinates: [-79.2298, 43.7612] }, properties: { name: 'M1J', city: 'Toronto' } }] })
-        }));
-        await context.route(/skate-data\.ronishbhatt\.com\/(?!projects\/data\/)/, (route) => route.abort());
-        await mockRelays(context);
-        const seeded = { ...DEFAULT_SETTINGS, theme, ...settings };
-        await context.addInitScript((s) => {
-            if (!localStorage.getItem('skate_settings_v1')) localStorage.setItem('skate_settings_v1', JSON.stringify(s));
-        }, seeded);
-        await page.clock.setFixedTime(new Date(NOW_ISO));
-        const api = {
-            data, errors, NOW_ISO, dayPlus,
-            async open(path = '/skate/') {
-                await page.goto(path);
-                await page.waitForSelector('.program-item, #program-list .loading', { timeout: 20000 });
-                await page.waitForFunction(() => /\d+ sessions?/.test(document.getElementById('status-data')?.textContent || ''), null, { timeout: 20000 });
-            },
-            async noErrors() { base.expect(errors, 'console / page errors').toEqual([]); },
-            /** Bring a section on screen: a tab on phones / narrow windows, already a column at ≥ 1100 px. */
-            async view(name) {
-                const tab = page.locator(`.view-tab[data-view="${name}"]`);
-                if (await tab.isVisible()) await tab.click();
-                await base.expect(page.locator(`#${name}-panel`)).toBeVisible();
-            }
-        };
-        await use(api);
+        await use(await prepare(page, context, { theme, settings }));
     }
 });
 
-module.exports = { test, expect: base.expect, NOW_ISO, dayPlus, stamp, row, buildData, RINKS, DEFAULT_SETTINGS };
+module.exports = { test, expect: base.expect, NOW_ISO, dayPlus, stamp, row, buildData, RINKS, DEFAULT_SETTINGS, prepare };

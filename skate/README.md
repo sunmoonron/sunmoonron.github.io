@@ -196,15 +196,41 @@ subscriptions replay automatically on
 reconnect; exponential backoff (1s→30s); global event-id dedupe so the
 same message from three relays renders once; `publish()` resolves `true`
 once **any** relay ACKs (that's what the ✓/⏳/⚠ delivery ticks mean);
-signature verification on every inbound event; intentional-shutdown flag
-so leaving doesn't spawn zombie reconnects.
+signature verification on every inbound event (v3.43: a sealed box, kind
+1059/21059, is signed by a key used once, so only its id is checked; the
+author's signature is checked inside); intentional-shutdown flag so
+leaving doesn't spawn zombie reconnects. v3.43 options: `sub(..., { only:
+[urls] })` asks those relays alone, `{ fresh: true }` dedupes within the
+subscription instead of page-wide, `{ eoseAll: true }` reports every
+relay's EOSE; `subOnce(..., { all: true })` waits for every relay asked
+(an empty public relay used to end a history page early); `forget(ids)`
+lets seen events through again.
+
+**`projects/js/sealed.js`** (v3.43) — `SkateSeal`, the sealed chat format,
+pure functions over `NostrTools`. Every chat event is a NIP-59 gift wrap:
+a **kind 1059** box signed by a one-time key, its time drawn from the last
+two days, tagged with one `p` shared by the whole app (`MAILBOX`; photo
+parts go to `BULK` so the DM check can skip them). Inside, a **kind 13**
+seal signed by the author, inside that the unsigned rumor (kind 14 DM to a
+`p`, kind 42 post to a `g`) whose JSON is the app's payload, padded to a
+fixed size so a box's size says nothing. DMs are NIP-44 to the recipient
+(and a second copy to the sender); groups use the group key for the seal
+and a key derived from it for the box. The last 16 bytes of each box's
+NIP-44 nonce are an HMAC of the first 16 under the box's key, so a member
+spots its own boxes for a few microseconds per group key and one ECDH for
+DMs, and without the key nothing tells DMs, posts and groups apart.
+Presence pings are ephemeral **kind 21059** boxes holding a ping signed by
+the member. A box's one-time key is derived from the sender's key and the
+message, so unsend can delete it (NIP-09) from any of the sender's devices
+without anyone learning whose it was.
 
 **`projects/js/chat-v2.js`** — `SkateChat`, the big one: groups, rooms,
 DMs, presence, votes, invites, mutes, favorites.
 
 - *Groups & rooms.* A group is a shared 32-byte secret. The group id is
   derived from the secret; message content is nip44-encrypted with a key
-  derived from it, published as **kind 42** with a `#g` tag. Public rooms
+  derived from it, sealed (sealed.js) since v3.43; before, it went out as
+  **kind 42** with a `#g` tag, which named the group. Public rooms
   are just groups whose secret is `sha256(passphrase)` of a passphrase
   printed in the config — public by construction, but identical
   machinery. Private groups get a **random** secret (this is why two
@@ -220,11 +246,35 @@ DMs, presence, votes, invites, mutes, favorites.
   (General Chat) becomes the open conversation. A persisted `seededRooms`
   flag makes this run exactly once, so leaving a room later is respected
   forever.
-- *DMs.* **Kind 4** envelopes with **nip44** payloads (modern crypto in
-  the classic-DM kind so relays index it by `#p`), fetched both directions
-  (to-me and from-me) so your own sent history survives a reinstall.
-- *Presence.* Ephemeral **kind 20104** heartbeats every 45s per group
-  (mined at the chat tier so the site's own relay accepts them); members
+- *DMs.* Sealed since v3.43 (to them and a copy to me, so my own sent
+  history survives a reinstall). Before: **kind 4** envelopes with nip44
+  payloads indexed by `#p`, which showed every relay who wrote to whom.
+- *Sealed reading (v3.43).* One subscription to the shared mailbox: every
+  app reads every box and opens only its own (a queue works through them
+  in 12 ms slices). A new device reads the last 30 days; after that each
+  start re-reads from the last full read minus 3 days (box times are
+  blurred by up to 2). The window counts as read only once our own relay
+  has answered it, paging back past its 500-per-answer cap. Joining a
+  group or changing key lets seen boxes through again (`rekey`).
+- *Old-style events until the cut-off.* `SkateConfig.sealed.legacyUntil`
+  (2027-02-01): apps that have not updated still send kinds 4/42/20104, so
+  those are read from our own relay only, by kind, naming nobody.
+- *Copy-over (v3.43).* Once per key on each device: every old chat event
+  on our relay is read (naming nobody); each old DM this key sent or got
+  and each old post it wrote is re-sent sealed with the original signed
+  event inside (same id, time and signature; a DM I sent goes to them and
+  me, one I got to me only); photos are put back together and re-sent in
+  sealed parts under their old id; messages only this device holds get
+  my own sealed record. A copy counts once it is read back from our relay.
+  `MIGRATE_DELAY` (3 days) after the first confirmed copy, and after
+  checking the copies again, the device asks the relays (NIP-09, signed by
+  its key) to delete the old events it wrote, and nothing else. One tab at
+  a time (`skate_migrate_lock`). Progress: `skate_chat_v8.migration`.
+- *Presence.* Since v3.43 a sealed, ephemeral **kind 21059** ping by a
+  one-time key (relays see that someone is somewhere, not who or where);
+  before, **kind 20104** heartbeats signed by the member with a `#g` tag.
+  Every 45s for the room on screen (mined at the chat tier so the site's
+  own relay accepts them); members
   count as online within a 90s window; an explicit `bye` payload on
   `pagehide`/leave zeroes you immediately (kills the "2 online" ghost) and
   wipes your roster entry if you never wrote anything. Rosters are keyed
@@ -691,6 +741,8 @@ publish → revert + toast on total relay failure) → module `notifyUpdate`
 | `skate_identity_v1` | chat-v2 | Your Nostr keypair + display name (this browser **is** your account) |
 | `skate_favorites_v2` | chat-v2 | Saved program ids |
 | `skate_muted_v1` | chat-v2 | Muted pubkeys (local only) |
+| `skate_migrate_lock` | chat-v2 | v3.43: the tab copying old messages into sealed form, and since when (two minutes at most) |
+| `skate_dmpeek_v2` | dmpeek | v3.43: what the DM check (Chats off) already looked at: box ids not ours, one line per message of ours (who, when), unsent ids |
 | `skate_settings_v1` | settings | timeFormat, displayName, typeSel, cities, paidVisible, rinkScope, myRinks, sort, calMode, userLoc, theme, showGuides/showChats, setupDone, tourDone, invisible, dmsAllowed, remoteModeration, weatherSpot, lastSeenVersion |
 | `darkMode` | app | `'true'`/`'false'` |
 | `skate_<dataset>` + `_meta` | storage | Cached city JSON with TTL |
@@ -779,6 +831,14 @@ visitors will run the cached old copy.
 ## 6. Known limitations (by design)
 
 - Identity is per-browser; multiple tabs share it, last write wins.
+- Sealed chat (v3.43): every app downloads every sealed box in the window
+  (photos included) and tries each with its keys, so bandwidth and phone
+  CPU grow with the whole app's traffic, not one person's; fine at today's
+  volume, the place to look if the chat gets busy (more mailbox tags would
+  trade some privacy for less download). A relay still sees when an
+  internet address sends or reads boxes, and how many boxes there are in
+  total; it cannot see who, to whom, or what. Our relay prunes boxes after
+  90 days, as it did old DMs.
 - Public relays may prune old events — history beyond the backfill window
   isn't guaranteed, and "Clear history" is per-device (Nostr has no
   global delete).

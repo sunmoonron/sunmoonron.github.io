@@ -159,8 +159,8 @@ const SkateMod = (() => {
                     }
                 };
                 onmessage = (e) => {
-                    try { postMessage({ ok: true, event: mine(e.data.event, e.data.bits) }); }
-                    catch (err) { postMessage({ ok: false, error: String(err) }); }
+                    try { postMessage({ job: e.data.job, ok: true, event: mine(e.data.event, e.data.bits) }); }
+                    catch (err) { postMessage({ job: e.data.job, ok: false, error: String(err) }); }
                 };`;
             worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'application/javascript' })));
         } catch { worker = false; }
@@ -185,16 +185,22 @@ const SkateMod = (() => {
      * (with nonce tag) ready for finalizeEvent(). Uses a worker when possible.
      * Guarantees the template's created_at is preserved verbatim.
      */
+    // v3.43: every job carries a number and only its own answer settles it. Before, two
+    // jobs in flight at once (a presence ping and a message, say) BOTH took the first
+    // answer: the second sender then signed and sent the first one's event instead of its own.
+    let jobSeq = 0;
     function mine(unsignedEvent, bits) {
         return new Promise((resolve, reject) => {
             const w = getWorker();
             if (w) {
+                const job = ++jobSeq;
                 const onMsg = (e) => {
+                    if (!e.data || e.data.job !== job) return;
                     w.removeEventListener('message', onMsg);
                     e.data.ok ? resolve(e.data.event) : reject(new Error(e.data.error));
                 };
                 w.addEventListener('message', onMsg);
-                w.postMessage({ event: unsignedEvent, bits });
+                w.postMessage({ job, event: unsignedEvent, bits });
             } else {
                 // Main-thread fallback (small jank, still correct)
                 try { resolve(minePreserve(unsignedEvent, bits)); }
@@ -211,7 +217,7 @@ const SkateMod = (() => {
      */
     function resetLocal() { localRegex = null; }
 
-    return { check, checkLocal, clean, POW, mine, eventPow, resetLocal };
+    return { check, checkLocal, clean, POW, mine, minePreserve, eventPow, resetLocal };
 })();
 if (typeof window !== 'undefined') window.SkateMod = SkateMod;   // a top-level const is not a window property; the lazy loader probes it
 

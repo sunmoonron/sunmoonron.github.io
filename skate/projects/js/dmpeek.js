@@ -1,5 +1,5 @@
 /**
- * SkateDmPeek — is a DM waiting, while the Chats section is off? (v3.32)
+ * SkateDmPeek — is a DM waiting, while the Chats section is off? (v3.32, sealed in v3.43)
  *
  * With Chats off the chat code is not loaded and no relay is connected, so a DM
  * (or the dev's reply to a feedback message) went unseen until Chats was opened
@@ -9,16 +9,19 @@
  *     person has opened chat here before; cleared site data means no key, so no
  *     question), and only while "Allow DMs" is on. app.js decides that and loads
  *     this file; an ordinary visit never downloads it.
- *   - One websocket to the site's own relay, one read-only REQ ("kind 4 events
- *     addressed to this key, last 30 days": the window the chat itself uses),
- *     closed at EOSE. Nothing is published: no presence, no receipt. No other
- *     relay is asked.
+ *   - One websocket to the site's own relay, one read-only REQ, closed at EOSE.
+ *     v3.43: the question names nobody. It asks for the sealed boxes of the
+ *     app's shared mailbox (every app's, small ones only: photos live in a
+ *     second mailbox this never reads) and, while apps that have not updated
+ *     may still send old-style DMs, for those too, unfiltered. Nothing is
+ *     published: no presence, no receipt. No other relay is asked.
  *   - The count is worked out here, on the device, the way the chat counts
  *     unread: messages from others, newer than the last time their thread was
- *     read on this device, muted people left out. To tell a message from a
- *     reaction, a deletion or one part of a photo the events are decrypted with
- *     the device's own key (nostr.bundle.js, fetched only when there is
- *     something to decrypt). Nothing decrypted is kept or shown: just numbers.
+ *     read on this device, muted people left out. Each box is tried with the
+ *     device's own key (nostr.bundle.js and sealed.js, fetched only when there is
+ *     something to try); a box that is not ours is remembered as such, and what
+ *     ours said is remembered as a line (who, when, a message or not), so the
+ *     next look only fetches the last few days. Nothing decrypted is shown: just numbers.
  *
  * count() → { total, chats, dev, from: [pubkey, …] }   (dev = from the dev inbox key: replies to feedback)
  *         → null when the relay could not be asked (no number is better than a wrong one).
@@ -27,7 +30,9 @@ window.SkateDmPeek = (() => {
     'use strict';
 
     const IDENTITY_KEY = 'skate_identity_v1', CHAT_KEY = 'skate_chat_v8', MUTED_KEY = 'skate_muted_v1';   // shared with chat-v2.js
-    const DM_KIND = 4, WINDOW_S = 30 * 86400, WAIT_MS = 7000;
+    const PEEK_KEY = 'skate_dmpeek_v2';
+    const MAILBOX = 'aa6d5f74f41ae1b62ec9a51c24217cb772b39379550903b1738c6d3fcb66b217';                // sealed.js MAILBOX
+    const WRAP = 1059, DM_KIND = 4, WINDOW_S = 30 * 86400, REREAD_S = 2 * 86400 + 3600, WAIT_MS = 7000;
     const HEX64 = /^[0-9a-f]{64}$/;
 
     /** The chat key on this device, or null. */
@@ -51,8 +56,29 @@ window.SkateDmPeek = (() => {
         return { lastRead, muted };
     }
 
-    /** One question, one answer: the DM events addressed to `pk` since `since`. null = the relay could not be asked. */
-    function ask(relay, pk, since) {
+    /**
+     * What earlier looks found (for this key): { pk, at, seen: {short id: 1}, lines: {message id: {from, ts}}, gone: [message ids],
+     * parts: {"<sender>|<photo id>": {of, got: [part numbers], ts, last}} (an old-style photo comes in numbered parts) }
+     */
+    function memory(pk) {
+        try {
+            const m = JSON.parse(localStorage.getItem(PEEK_KEY) || 'null');
+            if (m && m.pk === pk && m.seen && m.lines) return { ...m, gone: Array.isArray(m.gone) ? m.gone : [], parts: m.parts || {} };
+        } catch { /* start afresh */ }
+        return { pk, at: 0, seen: {}, lines: {}, gone: [], parts: {} };
+    }
+    function keep(m, nowS) {
+        const floor = nowS - WINDOW_S - REREAD_S;
+        for (const [id, l] of Object.entries(m.lines)) if (!(l.ts > floor)) delete m.lines[id];
+        for (const [k, p] of Object.entries(m.parts)) if (!(p.ts > floor)) delete m.parts[k];
+        const ids = Object.keys(m.seen);
+        if (ids.length > 6000) ids.slice(0, ids.length - 6000).forEach(id => delete m.seen[id]);
+        m.gone = m.gone.slice(-2000);
+        try { localStorage.setItem(PEEK_KEY, JSON.stringify(m)); } catch { /* full: next look starts over */ }
+    }
+
+    /** One question, one answer: the events matching `filters`. null = the relay could not be asked. */
+    function ask(relay, filters) {
         return new Promise((resolve) => {
             const SUB = 'dm-peek';
             const events = new Map();
@@ -67,7 +93,7 @@ window.SkateDmPeek = (() => {
             };
             const timer = setTimeout(() => finish(answered), WAIT_MS);
             try { ws = new WebSocket(relay); } catch { finish(false); return; }
-            ws.onopen = () => { try { ws.send(JSON.stringify(['REQ', SUB, { kinds: [DM_KIND], '#p': [pk], since, limit: 300 }])); } catch { finish(false); } };
+            ws.onopen = () => { try { ws.send(JSON.stringify(['REQ', SUB, ...filters])); } catch { finish(false); } };
             ws.onmessage = (m) => {
                 let d;
                 try { d = JSON.parse(m.data); } catch { return; }
@@ -82,56 +108,96 @@ window.SkateDmPeek = (() => {
     }
 
     const hexToBytes = (hex) => { const b = new Uint8Array(hex.length / 2); for (let i = 0; i < b.length; i++) b[i] = parseInt(hex.substr(i * 2, 2), 16); return b; };
+    const short = (id) => String(id).slice(0, 20);
 
     /**
-     * opts: { relay, dev (the dev inbox pubkey), tools: () => Promise (loads window.NostrTools), now? }
-     * Pure apart from the websocket and the two reads of localStorage.
+     * opts: { relay, dev (the dev inbox pubkey), tools: () => Promise (loads window.NostrTools and window.SkateSeal), legacy (bool), now? }
+     * Pure apart from the websocket and localStorage.
      */
     async function count(opts) {
         const id = identity();
         if (!id || !opts || !opts.relay) return null;
         const now = Number(opts.now) || Date.now();
+        const nowS = Math.floor(now / 1000);
         const { lastRead, muted } = known(id.pk);
-        const events = await ask(opts.relay, id.pk, Math.floor(now / 1000) - WINDOW_S);
+        const mem = memory(id.pk);
+        const since = mem.at ? Math.max(nowS - WINDOW_S, mem.at - REREAD_S) : nowS - WINDOW_S;
+        const filters = [{ kinds: [WRAP], '#p': [MAILBOX], since, limit: 500 }];
+        if (opts.legacy !== false) filters.push({ kinds: [DM_KIND], since: mem.at ? Math.max(nowS - WINDOW_S, mem.at - 3600) : nowS - WINDOW_S, limit: 500 });
+        const events = await ask(opts.relay, filters);
         if (!events) return null;
 
-        // from someone else, to this key, not muted, newer than that thread was last read here (and not dated in the future)
-        const fresh = events.filter(e => e && e.kind === DM_KIND && HEX64.test(e.pubkey || '') && e.pubkey !== id.pk && !muted.has(e.pubkey)
-            && Array.isArray(e.tags) && e.tags.some(t => t[0] === 'p' && t[1] === id.pk)
-            && Number.isFinite(e.created_at) && e.created_at * 1000 > (lastRead[e.pubkey] || 0) && e.created_at * 1000 < now + 600000
-            && typeof e.content === 'string');
-        const none = { total: 0, chats: 0, dev: 0, from: [] };
-        if (!fresh.length) return none;
-
-        await opts.tools();
-        const NT = window.NostrTools;
-        if (!NT || !NT.nip44) return null;
-        const sk = hexToBytes(id.sk);
-        const keys = {};                                   // one conversation key per sender
-        const messages = [];                               // { ids: [event ids], from, ts }
-        const photos = {};                                 // "<sender>|<photo id>" → { of, parts: Set, ids, ts }
-        const deleted = new Set();
-        for (const e of fresh) {
-            let c = null;
-            try {
-                const key = keys[e.pubkey] || (keys[e.pubkey] = NT.nip44.getConversationKey(sk, e.pubkey));
-                c = JSON.parse(NT.nip44.decrypt(e.content, key));
-            } catch { continue; }                          // not ours to read, or not a message of this app
-            if (!c || typeof c !== 'object') continue;
-            if (c.type === 'react') continue;              // a reaction is not a message
-            if (c.type === 'delete') { if (typeof c.to === 'string') deleted.add(c.to); continue; }
-            if (c.type === 'attach') {                     // a photo comes as numbered parts: one message, once every part is here (as in the chat)
-                if (typeof c.id !== 'string' || !/^[0-9a-f]{6,32}$/.test(c.id) || !(c.of >= 1 && c.of <= 12) || !(c.part >= 0 && c.part < c.of)) continue;
-                const p = photos[`${e.pubkey}|${c.id}`] || (photos[`${e.pubkey}|${c.id}`] = { of: c.of, parts: new Set(), ids: [], from: e.pubkey, ts: 0 });
-                p.parts.add(c.part); p.ids.push(e.id); p.ts = Math.max(p.ts, e.created_at);
-                continue;
+        // a box not looked at before; an old-style DM to this key that could still be unread (one already read, or from
+        // someone muted, is left unopened: when nothing else is new, the decryption code is not even fetched)
+        const fresh = events.filter(e => e && typeof e.id === 'string' && !mem.seen[short(e.id)] && typeof e.content === 'string'
+            && (e.kind === WRAP || (e.kind === DM_KIND && HEX64.test(e.pubkey || '') && e.pubkey !== id.pk && !muted.has(e.pubkey)
+                && Array.isArray(e.tags) && e.tags.some(t => t[0] === 'p' && t[1] === id.pk)
+                && Number.isFinite(e.created_at) && e.created_at * 1000 > (lastRead[e.pubkey] || 0) && e.created_at * 1000 < now + 600000)));
+        if (fresh.length) {
+            await opts.tools();
+            const NT = window.NostrTools, S = window.SkateSeal;
+            if (!NT || !NT.nip44 || !S) return null;
+            const sk = hexToBytes(id.sk);
+            const keys = {};
+            const keyFor = (pk) => keys[pk] || (keys[pk] = NT.nip44.getConversationKey(sk, pk));
+            /** one line per message from someone else (a reaction, an unsend or a photo part is not one) */
+            const note = (msgId, from, ts, c) => {
+                if (!c || typeof c !== 'object' || from === id.pk || !HEX64.test(from || '')) return;
+                if (c.type === 'react' || c.type === 'attach') return;
+                if (c.type === 'delete') { if (typeof c.to === 'string') mem.gone.push(c.to); return; }
+                if (c.type === 'image') { if (typeof c.mid === 'string') mem.lines[c.mid] = { from, ts }; return; }
+                mem.lines[msgId] = { from, ts };
+            };
+            const legacyEvent = (e) => {                     // an old-style DM to me, live or carried inside a sealed copy
+                if (!e || e.kind !== DM_KIND || !HEX64.test(e.pubkey || '') || e.pubkey === id.pk) return;
+                if (!(e.tags || []).some(t => t[0] === 'p' && t[1] === id.pk) || !Number.isFinite(e.created_at)) return;
+                let c;
+                try { c = JSON.parse(NT.nip44.decrypt(e.content, keyFor(e.pubkey))); } catch { return; }   // not ours to read
+                if (c && c.type === 'attach') {              // one message once every part is here (as in the chat), filed under the last part's id
+                    if (typeof c.id !== 'string' || !/^[0-9a-f]{6,32}$/.test(c.id) || !(c.of >= 1 && c.of <= 24) || !(c.part >= 0 && c.part < c.of)) return;
+                    const k = `${e.pubkey}|${c.id}`;
+                    const p = mem.parts[k] || (mem.parts[k] = { of: c.of, got: [], ts: 0, last: null });
+                    if (!p.got.includes(c.part)) p.got.push(c.part);
+                    p.ts = Math.max(p.ts, e.created_at);
+                    if (c.part === c.of - 1) p.last = e.id;
+                    if (p.got.length >= p.of) mem.lines[p.last || e.id] = { from: e.pubkey, ts: p.ts };
+                    return;
+                }
+                note(e.id, e.pubkey, e.created_at, c);
+            };
+            for (const e of fresh) {
+                mem.seen[short(e.id)] = 1;
+                if (e.kind === DM_KIND) { legacyEvent(e); continue; }
+                const hit = S.trialDm(e, sk);
+                if (!hit) continue;
+                const r = S.unseal(hit.json, keyFor);
+                if (!r || r.kind !== S.KIND.DM) continue;
+                const p = (r.tags.find(t => t[0] === 'p') || [])[1];
+                const c = r.c;
+                if (r.pubkey !== id.pk) {                    // from someone else, to me
+                    if (p !== id.pk) continue;
+                    if (c.type === 'legacy') legacyEvent(c.ev);
+                    else if (c.type === 'archive') { if (c.m && c.m.mine === true && !c.m.deleted && typeof c.m.id === 'string') note(c.m.id, r.pubkey, Math.floor(Number(c.m.ts) / 1000), { type: c.m.type }); }
+                    else note(r.id, r.pubkey, r.created_at, c);
+                    continue;
+                }
+                // my own copies: only the records of what others sent me count
+                if (c.type === 'legacy') legacyEvent(c.ev);
+                else if (c.type === 'archive' && c.m && !c.m.mine && !c.m.deleted && typeof c.m.id === 'string') note(c.m.id, p, Math.floor(Number(c.m.ts) / 1000), { type: c.m.type });
+                else if (c.type === 'image' && c.as === p) note(null, p, r.created_at, c);
             }
-            messages.push({ ids: [e.id], from: e.pubkey, ts: e.created_at });
         }
-        Object.values(photos).forEach(p => { if (p.parts.size >= p.of) messages.push({ ids: p.ids, from: p.from, ts: p.ts }); });
+        mem.at = nowS;
+        keep(mem, nowS);
 
+        // from someone else, not muted, newer than that thread was last read here (and not dated in the future), not unsent
+        const gone = new Set(mem.gone);
         const per = {};
-        messages.filter(m => !m.ids.some(i => deleted.has(i))).forEach(m => { const o = per[m.from] || (per[m.from] = { n: 0, ts: 0 }); o.n++; o.ts = Math.max(o.ts, m.ts); });
+        for (const [msgId, l] of Object.entries(mem.lines)) {
+            if (gone.has(msgId) || muted.has(l.from) || !(l.ts * 1000 > (lastRead[l.from] || 0)) || l.ts * 1000 >= now + 600000) continue;
+            const o = per[l.from] || (per[l.from] = { n: 0, ts: 0 });
+            o.n++; o.ts = Math.max(o.ts, l.ts);
+        }
         const devKey = HEX64.test(opts.dev || '') ? opts.dev : '';
         // on the dev's own device every DM is a feedback thread; for everyone else the dev's key is the reply to their feedback
         const isDevDevice = !!devKey && id.pk === devKey;
@@ -144,7 +210,7 @@ window.SkateDmPeek = (() => {
         return { total: chats + dev, chats, dev, from };
     }
 
-    return { identity, count };
+    return { identity, count, MAILBOX };
 })();
 
 if (typeof module !== 'undefined') module.exports = window.SkateDmPeek;

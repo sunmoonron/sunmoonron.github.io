@@ -3,12 +3,14 @@
  * owner, the way a live-agent widget works on a shop site, but running on
  * the site's own Nostr relay.
  *
- *   - Messages are NIP-44-encrypted DMs (kind 4) from the visitor's device
- *     key to the dev key (SkateConfig.devPubkey, else ownerPubkey). Nothing
- *     else reads them; the relay prunes them after 90 days (dell-nix timer).
+ *   - Messages are sealed DMs (v3.43, sealed.js: NIP-59 gift wraps in the
+ *     app's shared mailbox) from the visitor's device key to the dev key
+ *     (SkateConfig.devPubkey, else ownerPubkey). Nothing else reads them, and
+ *     no relay can tell they are feedback or whose; our relay prunes them
+ *     after 90 days (dell-nix timer).
  *   - Screenshots and photos ride the same channel: shrunk in the browser
- *     (≤ 1024 px JPEG), base64-split into ≤ 40 KB parts (a relay event is
- *     capped at 64 KB), reassembled by the reader. On a computer, paste
+ *     (≤ 1024 px JPEG), base64-split into sealed parts of ≤ 24 000 characters
+ *     (a relay event is capped at 64 KB), reassembled by the reader. On a computer, paste
  *     (Cmd/Ctrl+V) or drop the image onto the sheet. Videos: a link.
  *   - The first message carries a context line (app version, page, browser,
  *     installed or not). The visitor never sees it; the dev does.

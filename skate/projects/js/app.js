@@ -2111,7 +2111,7 @@ window.SkateApp = (() => {
         const hint = $('chat-privacy-hint');
         const cloud = SkateSettings.get('remoteModeration') !== false;
         if (viewMode === 'dm' && activeDmThread) {
-            hint.textContent = 'Private message. End-to-end encrypted, never sent to any third party (on-device word filter only).';
+            hint.textContent = 'Private message. Sealed: no relay can see who it is from or to, or read it. Never sent to any third party (on-device word filter only).';
             hint.className = 'chat-privacy-hint private';
         } else if (activeGroup && !activeGroup.isPublic) {
             hint.textContent = 'Private group. Never sent to any third party (on-device word filter only).';
@@ -3867,10 +3867,11 @@ window.SkateApp = (() => {
      * always the version index.html names. */
     const COMMUNITY_SCRIPTS = [
         '../assets/js/nostr.bundle.js?v=1',
-        'projects/js/moderation.js?v=7',
-        'projects/js/nostr-core.js?v=5',
-        'projects/js/chat-v2.js?v=19',
-        'projects/js/devchat.js?v=9',
+        'projects/js/moderation.js?v=8',
+        'projects/js/nostr-core.js?v=6',
+        'projects/js/sealed.js?v=1',
+        'projects/js/chat-v2.js?v=20',
+        'projects/js/devchat.js?v=10',
         'projects/js/guides.js?v=6',
         'projects/js/profanity-list.js?v=1'
     ];
@@ -3890,7 +3891,7 @@ window.SkateApp = (() => {
         loadedScripts.set(src, p);
         return p;
     }
-    const communityLoaded = () => !!(window.NostrTools && window.SkateMod && window.SkateNostr && window.SkateChat && window.SkateGuides && window.SkateDev);   // each module attaches itself to window
+    const communityLoaded = () => !!(window.NostrTools && window.SkateMod && window.SkateNostr && window.SkateSeal && window.SkateChat && window.SkateGuides && window.SkateDev);   // each module attaches itself to window
     let communityCodePromise = null;
     function loadCommunityCode() {
         if (communityLoaded()) return Promise.resolve();
@@ -3926,7 +3927,10 @@ window.SkateApp = (() => {
      * view (projects/js/dmpeek.js: fetched only then). Allow DMs off, or no key: no connection at all, as before.
      * With the chat itself up (a section is on) the same count comes from the chat's own state and nothing is asked.
      */
-    const DM_PEEK_SCRIPT = 'projects/js/dmpeek.js?v=1';
+    const DM_PEEK_SCRIPT = 'projects/js/dmpeek.js?v=2';
+    const SEAL_SCRIPT = COMMUNITY_SCRIPTS.find(s => s.includes('/sealed.js'));
+    /** v3.43: the peek opens sealed boxes: the nostr bundle and sealed.js, fetched only when there is a box to try. */
+    const ensureSealTools = async () => { await ensureNostrTools(); if (!window.SkateSeal) await loadScript(SEAL_SCRIPT); };
     let dmPeeked = null, dmPeekAt = 0, dmPeekBusy = false;
     const devInboxKey = () => CFG.devPubkey || CFG.ownerPubkey || '';
     /** The chat key on this device, if any: one read of localStorage. */
@@ -3948,7 +3952,8 @@ window.SkateApp = (() => {
         dmPeekAt = Date.now();
         try {
             await loadScript(DM_PEEK_SCRIPT);
-            const res = await window.SkateDmPeek.count({ relay: CFG.dmPeek.relay, dev: devInboxKey(), tools: ensureNostrTools });
+            const legacy = Date.now() < Date.parse((CFG.sealed && CFG.sealed.legacyUntil) || '2027-02-01T00:00:00-05:00');
+            const res = await window.SkateDmPeek.count({ relay: CFG.dmPeek.relay, dev: devInboxKey(), tools: ensureSealTools, legacy });
             if (res && dmPeekWanted()) { dmPeeked = res; Render.dmBadges(); }      // (null = the relay could not be asked: what was shown stays)
         } catch (e) { /* no count this round */ }
         dmPeekBusy = false;

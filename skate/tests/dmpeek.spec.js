@@ -7,6 +7,8 @@ const path = require('path');
 const { test, expect, NOW_ISO } = require('./fixtures');
 
 const N = new Function(fs.readFileSync(path.join(__dirname, '..', '..', 'assets', 'js', 'nostr.bundle.js'), 'utf8') + '\n; return NostrTools;')();
+globalThis.NostrTools = N;
+const S = require('../projects/js/sealed.js');
 const RELAY = 'wss://skate-relay.ronishbhatt.com';
 const NOW_S = Math.floor(new Date(NOW_ISO).getTime() / 1000);
 const hex = (b) => Buffer.from(b).toString('hex');
@@ -75,7 +77,12 @@ test.describe('a DM count while Chats is off', () => {
         expect(world.others).toBe(0);
         expect(world.published).toEqual([]);
         expect(world.reqs).toHaveLength(1);
-        expect(world.reqs[0]).toEqual([{ kinds: [4], '#p': [me.pk], since: NOW_S - 30 * 86400, limit: 300 }]);
+        // v3.43: the question names nobody: the shared mailbox of sealed boxes, and old-style DMs by kind alone
+        expect(world.reqs[0]).toEqual([
+            { kinds: [1059], '#p': [S.MAILBOX], since: NOW_S - 30 * 86400, limit: 500 },
+            { kinds: [4], since: NOW_S - 30 * 86400, limit: 500 }
+        ]);
+        expect(JSON.stringify(world.reqs)).not.toContain(me.pk);
         // the count sits where there is room for it: over the ⋮, not across the title or the switch beside it
         const fit = await page.evaluate(() => { const b = document.getElementById('more-badge').getBoundingClientRect(), k = document.getElementById('btn-more').getBoundingClientRect(); return b.width >= 14 && b.right <= window.innerWidth && b.left >= k.left && b.top >= 0; });
         expect(fit).toBe(true);
@@ -124,6 +131,36 @@ test.describe('a DM count while Chats is off', () => {
         await page.waitForTimeout(800);
         await expect(badge(page)).toBeHidden();
         expect(await page.evaluate(() => typeof window.NostrTools)).toBe('undefined');                  // nothing to decrypt: 250 KB not downloaded
+        await app.noErrors();
+    });
+
+    test('sealed DMs (v3.43): messages count, a photo counts once, reactions and unsent ones do not, my own copies do not, and nobody is named', async ({ page, app, context }) => {
+        const dan = person();
+        const seal = (from, to, payload, opts = {}) => S.dm(from.sk, from.pk, to.pk, payload, opts).wraps.map(w => N.finalizeEvent({ ...w.tpl, tags: [...w.tpl.tags, ['nonce', '1', '8']] }, w.sk));
+        const at = (ago) => ({ at: NOW_S - ago });
+        const annPhoto = S.dm(ann.sk, ann.pk, me.pk, { type: 'attach', id: 'abcdef12', part: 0, of: 1, mime: 'image/jpeg', data: 'AAAA' }, at(500));
+        const bobMsg = S.dm(bob.sk, bob.pk, me.pk, { type: 'chat', text: 'oops', fromName: 'Bob' }, at(400));
+        const events = [
+            ...seal(ann, me, { type: 'chat', text: 'Skating Friday?', fromName: 'Ann' }, at(3600)),
+            ...seal(ann, me, { type: 'chat', text: 'Bring the kids', fromName: 'Ann' }, at(1800)),
+            ...seal(ann, me, { type: 'react', to: 'x'.repeat(64), e: '👍', on: 1 }, at(1700)),                       // a reaction is not a message
+            ...seal(ann, me, { type: 'image', id: 'abcdef12', mid: annPhoto.id, of: 1, mime: 'image/jpeg' }, at(500)),   // a photo: its announcement counts once
+            ...bobMsg.wraps.map(w => N.finalizeEvent({ ...w.tpl, tags: [...w.tpl.tags, ['nonce', '1', '8']] }, w.sk)),
+            ...seal(bob, me, { type: 'delete', to: bobMsg.id }, at(390)),                                              // and then unsent
+            ...seal(me, ann, { type: 'chat', text: 'see you there', fromName: 'Tester' }, at(300)),                     // mine, both copies
+            ...seal(carl, dan, { type: 'chat', text: 'not for me', fromName: 'Carl' }, at(200)),                         // someone else's
+            ...seal(dan, me, { type: 'legacy', ev: dm(dan, { type: 'chat', text: 'an old one, still unread', fromName: 'Dan' }, 7200) }, at(100)),   // an old DM inside a sealed copy
+            dm(ann, { type: 'chat', text: 'old app, new message', fromName: 'Ann' }, 60)                                // an app that has not updated
+        ];
+        const world = await relays(context, events);
+        await chatKey(context, { threads: { [ann.pk]: { name: 'Ann', messages: [], lastReadTs: (NOW_S - 86400) * 1000 } } });
+        await app.open();
+        await expect(badge(page)).toHaveText('5', { timeout: 12000 });                                  // Ann: 2 + the photo + the old-app one; Dan: 1; Bob: 0
+        await openMore(page);
+        await expect(page.locator('#dms-badge')).toHaveText('5 new');
+        expect(world.published).toEqual([]);
+        expect(world.reqs).toHaveLength(1);
+        expect(JSON.stringify(world.reqs)).not.toContain(me.pk);
         await app.noErrors();
     });
 

@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.42',
+    version: '3.43',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,13 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.43', date: '2026-12-16', items: [
+                'Chats and private messages are now sealed. Every message, reaction, photo and "here now" signal travels in a sealed box that looks like every other one, so no relay, ours included, can see who wrote it, who it is for, which group it belongs to, or how many messages any one person sends. Only the people in the conversation can open it.',
+                'Your earlier messages are kept. Your device copies them into sealed form, checks the copies are safely stored, and only a few days later removes the old, unsealed versions from the relays.',
+                'A friend whose app has not updated yet still reaches you until February 1. Your new messages reach them as soon as their app updates.'
+            ]
+        },
         {
             v: '3.42', date: '2026-12-14', items: [
                 'The power cut announced for today was called off, so the blue jay\'s notice about it is gone. Chat, messages and closure notices are running as usual.'
@@ -884,6 +891,10 @@ window.SkateConfig = {
     // and no other, whether a DM is waiting: once on arriving, then every `everyMin` minutes while the page is in view.
     // Read-only (app.js: dmPeekRun, projects/js/dmpeek.js). Remove this entry and the check never runs.
     dmPeek: { relay: 'wss://skate-relay.ronishbhatt.com', everyMin: 10 },
+    // v3.43 sealed chat (projects/js/sealed.js): until this moment the app still reads old-style chat events (DMs kind 4,
+    // group posts kind 42, presence 20104) from apps that have not updated yet, from our own relay only and without
+    // naming anyone, and copies each device's old messages into sealed form. After it, only sealed boxes are read.
+    sealed: { legacyUntil: '2027-02-01T00:00:00-05:00' },
     // v3.30, temporary: returning visitors are told once that a rink's name is now its official page (app.js: nameMovedTip).
     // After this day (Toronto time) nothing shows, and the code and this line can go.
     nameMoved: { until: '2026-12-11' },
