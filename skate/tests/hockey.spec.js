@@ -153,106 +153,125 @@ test.describe('hockey by kind', () => {
     });
 });
 
-// v3.47: "Women & girls" is a switch under the ages, not an age group. Off, the ages work as before (a session for
-// women and girls sits under none of them, only under Every age group); on, only sessions for women and girls
-// show, and the ages ticked mean their real age. Their cards say "Women only" or "Girls only", and so does the pill.
-const WOMEN = [
+// v3.47.2: Who, under a kind of skating that has more than one side: Open to all, Women & girls only, Men & boys only.
+// Ticks like the kinds of hockey: all on with the kind, so nothing is left out; untick one to hide its sessions; untick
+// all and the kind is off. Every session counts under its real age, whoever it is for (Adult has women's shinny too).
+// With a side unticked the sheet says whose ages these are; the pill and its menu say so too. No tag on the cards.
+const WHO = [
     { activity: 'Shinny (Women)', ageMin: 19 },
     { activity: 'Shinny: Older Adult (Women) (Unsupervised)', ageMin: 60 },
     { activity: 'Shinny: Youth (Girls)', ageMin: 13, ageMax: 18 },
     { activity: 'Shinny: Child (Girls)', ageMin: 6, ageMax: 12 },
-    { activity: 'Shinny: Child', ageMin: 6, ageMax: 12 }
+    { activity: 'Shinny: Child', ageMin: 6, ageMax: 12 },
+    { activity: 'Men’s Shinny', ageMin: 18 }
 ];
-function addWomen(app) {
+function addWho(app) {
     const programs = app.data['skating-programs.json'].programs;
-    WOMEN.forEach((o, i) => programs.push(row({ id: `w${i}`, loc: 300, rink: 'Warning Arena', district: 'Scarborough', date: dayPlus(1), start: `${String(8 + i).padStart(2, '0')}:00`, end: `${String(8 + i).padStart(2, '0')}:50`, ...o })));
+    WHO.forEach((o, i) => programs.push(row({ id: `w${i}`, loc: 300, rink: 'Warning Arena', district: 'Scarborough', date: dayPlus(1), start: `${String(8 + i).padStart(2, '0')}:00`, end: `${String(8 + i).padStart(2, '0')}:50`, ...o })));
 }
-const womenBox = (page) => page.locator('#filters-body input[data-women="hockey"]');
+const whoBox = (page, a) => page.locator(`#filters-body input[data-who="${a}"][data-who-cat="hockey"]`);
+const whoOffered = (page) => page.locator('#filters-body input[data-who-cat="hockey"]').evaluateAll(els => els.map(e => { const l = e.closest('label'); return `${l.querySelector('.fcheck-label').textContent} ${l.querySelector('.fcount').textContent}`; }));
 const ageBox = (page, id) => page.locator(`#filters-body input[data-type="hockey"][data-sub="${id}"]`);
 const ALL_WOMEN = ['Shinny (Women)', 'Shinny: Child (Girls)', 'Shinny: Older Adult (Women) (Unsupervised)', 'Shinny: Youth (Girls)'];
-
-/** The sheet with Hockey's ages open (one kind of hockey in this data, so the button says just "Ages"). */
+const EVERYONE = ['Men’s Shinny', 'Shinny (Women)', 'Shinny: Adult', 'Shinny: Child', 'Shinny: Child (Girls)', 'Shinny: Older Adult (Women) (Unsupervised)', 'Shinny: Youth (Girls)'];
+const ADULTS = ['Men’s Shinny', 'Shinny (Women)', 'Shinny: Adult'];
+/** The sheet with Hockey's ticks open (one kind of hockey in this data, so the button does not say Kind). */
 async function openSheet(page) {
     await page.click('#btn-filters');
     await expect(page.locator('#filters-modal')).toBeVisible();
     const expand = page.locator('.fexpand[data-expand="hockey"]');
     if (await expand.getAttribute('aria-expanded') !== 'true') await expand.click();
 }
+/** Text against the first background behind it that is not see-through. */
+const contrast = (loc) => loc.evaluate((e) => {
+    const parse = (s) => { const v = (s.match(/[\d.]+/g) || []).map(Number); return s.startsWith('color(') ? [...v.slice(0, 3).map(x => x * 255), v[3] ?? 1] : v; };
+    let n = e, bg = null;
+    while (n) { const c = parse(getComputedStyle(n).backgroundColor); if (c.length >= 3 && (c.length < 4 || c[3] > 0.5)) { bg = c.slice(0, 3); break; } n = n.parentElement; }
+    const lum = (c) => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const x = lum(parse(getComputedStyle(e).color).slice(0, 3)), y = lum(bg || [255, 255, 255]);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+});
 
-test.describe('women & girls only (v3.47, v3.47.1)', () => {
-    test('a switch under the ages: off, the ages are as before; on, only sessions for women and girls at the ages ticked; cards and pill say so', async ({ page, app }) => {
-        addWomen(app);
+test.describe('who it is for (v3.47.2)', () => {
+    test('three ticks like the kinds, all on by default so nothing is left out; ages count everyone by real age; women and girls only is one untick away, and the sheet says so', async ({ page, app }) => {
+        addWho(app);
         await app.open();
         await openSheet(page);
         await hockeyBox(page).check();
-        expect((await agesOffered(page)).join('|')).not.toContain('Women');                 // not an age group any more
-        await expect(womenBox(page)).not.toBeChecked();
-        await expect(womenBox(page).locator('xpath=..').locator('.fcount')).toHaveText('4');
-        expect(await shown(page)).toEqual(['Shinny (Women)', 'Shinny: Adult', 'Shinny: Child', 'Shinny: Child (Girls)', 'Shinny: Older Adult (Women) (Unsupervised)', 'Shinny: Youth (Girls)']);
-        // off: Adult is everyone's adult sessions, as before
-        await ageBox(page, 'child').uncheck();
-        expect(await shown(page)).toEqual(['Shinny: Adult']);
-        // on: Adult means women's
-        await womenBox(page).check();
+        await expect(page.locator('#filters-body .fsubs-head')).toHaveText(['Who', 'Ages']);
+        for (const a of ['open', 'women', 'men']) await expect(whoBox(page, a)).toBeChecked();
+        expect(await whoOffered(page)).toEqual(['Open to all 2', 'Women & girls only 4', 'Men & boys only 1']);
+        expect((await agesOffered(page)).join('|')).not.toContain('Women');                 // not an age group
+        expect(await shown(page)).toEqual(EVERYONE);
+        // Adult is everyone's adult sessions, the women's and the men's included
+        for (const id of ['child', 'youth', 'older']) await ageBox(page, id).uncheck();
+        expect(await shown(page)).toEqual(ADULTS);
+        // women and girls only: untick the other two; the sheet says whose ages these are now
+        await whoBox(page, 'open').uncheck();
+        await whoBox(page, 'men').uncheck();
         expect(await shown(page)).toEqual(['Shinny (Women)']);
+        await expect(page.locator('#filters-body .fsubs.who-on .fsubs-head.who')).toHaveText('Ages · women & girls only');
         expect(await agesOffered(page)).toEqual(['Child & family 1', 'Youth 1', 'Adult 1', 'Older adult 55+ 1']);
-        // the sheet says whose ages these are now: the heading, the rule beside them, the switch's row
-        await expect(page.locator('#filters-body .fsubs.women-on .fsubs-head.women')).toHaveText('Ages · women & girls only');
-        await expect(womenBox(page).locator('xpath=..')).toHaveClass(/\bon\b/);
-        await ageBox(page, 'child').check();
-        await ageBox(page, 'adult').uncheck();
-        expect(await shown(page)).toEqual(['Shinny: Child (Girls)']);
-        await page.click('#btn-filters-close').catch(() => page.keyboard.press('Escape'));
-        await expect(pill(page).locator('.pill-label')).toHaveText('Hockey: Women & girls, Child & family');
+        await page.click('#btn-filters-close');
+        await expect(pill(page).locator('.pill-label')).toHaveText('Hockey: Women & girls, Adult');
         await expect(page.locator('.women-badge')).toHaveCount(0);                            // no tag on the cards: the filter does that job
-        // off again: Child is everyone's child sessions, and the sheet's ages are everyone's again
+        // every side back on: nothing left out, and the sheet's ages are everyone's again
         await openSheet(page);
-        await womenBox(page).uncheck();
-        expect(await shown(page)).toEqual(['Shinny: Child']);
-        await expect(page.locator('#filters-body .fsubs-head.women, #filters-body .fsubs.women-on, #filters-body .fwomen.on')).toHaveCount(0);
+        await whoBox(page, 'open').check();
+        await whoBox(page, 'men').check();
+        await expect(page.locator('#filters-body .fsubs.who-on, #filters-body .fsubs-head.who')).toHaveCount(0);
+        expect(await shown(page)).toEqual(ADULTS);
+        // untick every side and Hockey is off, like the kinds
+        for (const a of ['open', 'women', 'men']) await whoBox(page, a).uncheck();
+        await expect(hockeyBox(page)).not.toBeChecked();
         await app.noErrors();
     });
 
-    test('the pill\'s menu has the switch; a filter saved with the old "Women & girls" age group comes back as it; it stays on after a reload; taking Hockey off clears it; the tag reads in both themes', async ({ page, app }) => {
-        addWomen(app);
-        await seed(page, { typeSel: { hockey: ['women'] } });
+    test('the pill\'s menu has the ticks; a filter saved with only the old Women & girls age comes back as women and girls only; kept after a reload; dropped with Hockey; the sheet\'s words read in both themes', async ({ page, app }) => {
+        addWho(app);
+        await seed(page, { typeSel: { hockey: ['women'] }, womenOnly: null, whoSel: null });
         await app.open();
         expect(await shown(page)).toEqual(ALL_WOMEN);
         await expect(pill(page).locator('.pill-label')).toHaveText('Hockey: Women & girls');
-        await expect(page.locator('.women-badge')).toHaveCount(0);
-        // the sheet says whose ages these are, readable in this theme
         await openSheet(page);
-        const contrast = (loc) => loc.evaluate((e) => {
-            const parse = (s) => { const v = (s.match(/[\d.]+/g) || []).map(Number); return s.startsWith('color(') ? [...v.slice(0, 3).map(x => x * 255), v[3] ?? 1] : v; };
-            let n = e, bg = null;
-            while (n) { const c = parse(getComputedStyle(n).backgroundColor); if (c.length >= 3 && (c.length < 4 || c[3] > 0.5)) { bg = c.slice(0, 3); break; } n = n.parentElement; }
-            const lum = (c) => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-            const x = lum(parse(getComputedStyle(e).color).slice(0, 3)), y = lum(bg || [255, 255, 255]);
-            return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
-        });
-        const head = page.locator('#filters-body .fsubs-head.women');
+        const head = page.locator('#filters-body .fsubs-head.who');
         await expect(head).toHaveText('Ages · women & girls only');
         expect(await contrast(head)).toBeGreaterThan(4.5);
-        expect(await contrast(womenBox(page).locator('xpath=..').locator('.fcheck-label'))).toBeGreaterThan(4.5);
         await page.click('#btn-filters-close');
-        // the pill's menu: the switch is its last line, ticked; off shows every hockey session again
         await pill(page).click();
-        await expect(page.locator('#popover .popover-title')).toHaveText('Hockey: women & girls only');   // the menu says so too
-        const sw = () => page.locator('#popover .popover-item', { hasText: 'Women & girls only' });
-        await expect(sw()).toContainText('✓');
-        await sw().click();
-        expect(await shown(page)).toEqual(['Shinny (Women)', 'Shinny: Adult', 'Shinny: Child', 'Shinny: Child (Girls)', 'Shinny: Older Adult (Women) (Unsupervised)', 'Shinny: Youth (Girls)']);
-        await sw().click();
+        await expect(page.locator('#popover .popover-title')).toHaveText('Hockey: women & girls only');
+        const item = (t) => page.locator('#popover .popover-item', { hasText: t });
+        await expect(item('Women & girls only')).toContainText('✓');
+        await item('Open to all').click();
+        await item('Men & boys only').click();
+        expect(await shown(page)).toEqual(EVERYONE);
+        await item('Open to all').click();
+        await item('Men & boys only').click();
         expect(await shown(page)).toEqual(ALL_WOMEN);
         await page.keyboard.press('Escape');
-        // saved: a reload keeps it on
         await page.reload();
         await expect(page.locator('#program-list .program-item').first()).toBeVisible();
         expect(await shown(page)).toEqual(ALL_WOMEN);
-        expect(await page.evaluate(() => SkateSettings.get('womenOnly'))).toEqual({ hockey: true });
-        // the x on the pill takes Hockey off, and the switch with it
+        expect(await page.evaluate(() => [SkateSettings.get('whoSel'), SkateSettings.get('womenOnly')])).toEqual([{ hockey: ['women'] }, null]);
         await pill(page).locator('.pill-x').click();
-        expect(await page.evaluate(() => SkateSettings.get('womenOnly'))).toEqual({});
+        expect(await page.evaluate(() => SkateSettings.get('whoSel'))).toEqual({});
+        await app.noErrors();
+    });
+
+    test('v3.47\'s switch, saved on, comes back as women and girls only', async ({ page, app }) => {
+        addWho(app);
+        await seed(page, { typeSel: { hockey: 'all' }, womenOnly: { hockey: true }, whoSel: null });
+        await app.open();
+        expect(await shown(page)).toEqual(ALL_WOMEN);
+        await app.noErrors();
+    });
+
+    test('a filter saved with the old Women & girls age and others ticked keeps every side (that tick added sessions)', async ({ page, app }) => {
+        addWho(app);
+        await seed(page, { typeSel: { hockey: ['adult', 'women'] }, womenOnly: null, whoSel: null });
+        await app.open();
+        expect(await shown(page)).toEqual(ADULTS);
+        await expect(pill(page).locator('.pill-label')).toHaveText('Hockey: Adult');
         await app.noErrors();
     });
 });

@@ -157,18 +157,21 @@ Internal structure:
   `category` (keyword table → hockey/leisure/…/other), `subType` (title
   words + age bounds → all/child/youth/adult/older/women — what the
   age-group checkboxes filter on), `city` (source-level label, else
-  District) and `matchesTypes`. v3.47: `isWomen` (the title says women,
-  girls or ladies) and `ageGroup` (the age alone, whoever it is for):
-  "Women & girls only" is a switch per kind of skating (`S.womenOnly`,
-  saved as `womenOnly`), not an age group. Off, the ages work as before (a
-  women's session sits under none of them, only under Every age group);
-  on, only women's and girls' sessions show and the ages ticked mean their
-  real age (`wsubs`/`wkinds` counts). A filter saved with the old
-  "Women & girls" age ticked comes back as the switch (`sanitizeWomen`).
-  While it is on, the sheet says the ages are theirs (heading "Ages ·
-  women & girls only", a tinted rule and switch row) and so does the
-  pill's menu title. No tag on the cards (v3.47.1, the user: the filter
-  does that job).
+  District) and `matchesTypes`. v3.47.2: `audience` (women, girls, ladies
+  → 'women'; men, boys → 'men'; else, or both, 'open') and `ageGroup` (the
+  age alone, whoever it is for). **Who** is a set of ticks per kind of
+  skating that has more than one side (`S.who`, saved as `whoSel`): Open to
+  all, Women & girls only, Men & boys only. Like the kinds of hockey: all on
+  with the kind (nothing is left out), untick one to hide its sessions,
+  untick all and the kind is off. Every session counts under its real age,
+  whoever it is for (Adult includes women's shinny); counts come per side
+  (`f.aud[side]`) and add up over the sides ticked. With a side unticked
+  the sheet says whose ages these are (heading "Ages · women & girls only",
+  a purple rule) and so do the pill and its menu's title. No tag on the
+  cards (the user: the filter does that job). Saved before: only the old
+  "Women & girls" age, or v3.47's switch on → Women & girls alone; that age
+  with others → every side (`sanitizeWho`). v3.47's switch excluded women's
+  sessions from the ages while off; the user wanted it inclusive.
 - **`Render.*`** — DOM generation. `bootstrap()` builds everything the
   HTML used to hardcode; `pills` (active filters as removable pills, plus
   the standing ⭐ My rinks toggle), `filters` (the sheet, with live
@@ -565,8 +568,8 @@ third slot is a List / Calendar segmented switch (`#view-seg`,
 popover (`Menus.cities`), its x clears to every city. Type pills work the
 same way for age groups (`Menus.subTypes`): tap to pick Child & family,
 Youth, Adult, Older adult; "Every age group" restores the whole type;
-"Women & girls only" (its last line, v3.47) narrows to their sessions and
-the pill then reads "Hockey: Women & girls, …"; the x drops the type. The Where cities
+the Who ticks (v3.47.2) come before the ages, and with a side unticked
+the pill reads "Hockey: Women & girls, …"; the x drops the type. The Where cities
 also scope the Rinks list and the map pins (`rinkInScope`, passed to
 `SkateMap.configure({ rinkFilter })`; "Show every city" is one tap in the
 rinks view).

@@ -2600,11 +2600,7 @@ body.dark-mode .invite-pick-list, body.dark-mode .invite-pick-row { border-color
 .reply-refs .reply-ref { margin-bottom: 2px; }
 .reply-ref.gone { cursor: default; }
 
-/* v3.47: the Women & girls only switch sits under the ages, set apart by a line */
-.fsubs .fcheck.fwomen { margin-top: 4px; border-top: 1px solid var(--border); border-radius: 0; }
-/* v3.47.1: with Women & girls only on, the ages under it are theirs: the rule beside them, their heading and the switch's row say so */
-.fsubs.women-on { border-left-color: #9b5fc0; }
-.fsubs-head.women { color: #7a3aa0; }
-body.dark-mode .fsubs-head.women { color: #d7b4f0; }
-.fsubs .fcheck.fwomen.on { background: #f3e9fb; font-weight: 600; }
-body.dark-mode .fsubs .fcheck.fwomen.on { background: #33253f; }
+/* v3.47.2: with a side unticked under Who, the ages are of the sides left: the rule beside them and their heading say so */
+.fsubs.who-on { border-left-color: #9b5fc0; }
+.fsubs-head.who { color: #7a3aa0; }
+body.dark-mode .fsubs-head.who { color: #d7b4f0; }

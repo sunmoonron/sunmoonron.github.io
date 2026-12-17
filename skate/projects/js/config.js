@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.47.1',
+    version: '3.47.2',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -68,16 +68,15 @@ window.SkateConfig = {
     notices: [],
     changelog: [
         {
-            v: '3.47.1', date: '2026-12-17', items: [
-                'Women & girls only: while it is on, the age groups under it say they are women\'s and girls\' (in Filters and in the pill\'s menu). The tag on each card is gone: the filter does that job.'
+            v: '3.47.2', date: '2026-12-17', items: [
+                'Women & girls, inclusive again: under a kind of skating that has them, three ticks like Pickup and Stick & puck: Open to all, Women & girls only, Men & boys only. All on by default, so nothing is left out, and each age group counts everyone of that age (Adult includes women\'s shinny). Untick the others to see only women\'s and girls\' sessions at the ages you tick; Filters says when you have.'
             ]
         },
         {
             v: '3.47', date: '2026-12-17', items: [
                 'Reply to several messages at once: Reply on one, then Add to reply on up to four more, and answer them all with one message or one photo.',
                 'A quote in a reply now always shows what was really said, from your own copy. If the message was unsent or has disappeared, the quote says so instead of keeping the words.',
-                'Remove people from a group you made. Everyone else moves to a new key for the group by itself; whoever you remove keeps what was said before but sees nothing new.',
-                'Women & girls is now a switch under the age groups (Filters, or tap the Hockey pill). On, it shows only sessions for women and girls, at the ages you tick: Adult for women\'s shinny, Child or Youth for girls\'.'
+                'Remove people from a group you made. Everyone else moves to a new key for the group by itself; whoever you remove keeps what was said before but sees nothing new.'
             ]
         },
         {

@@ -31,18 +31,23 @@ window.SkateApp = (() => {
             if (!cats.has(cat)) return;
             if (sel === 'all') out[cat] = 'all';
             else if (Array.isArray(sel)) {
-                // v3.47: "Women & girls" is no longer an age group but a switch (sanitizeWomen picks it up)
+                // v3.47: "Women & girls" is no longer an age group but a side under Who (sanitizeWho picks it up)
                 const v = sel.filter(x => subs.has(x) && x !== 'women');
                 if (v.length) out[cat] = v; else if (sel.includes('women')) out[cat] = 'all';
             }
         });
         return out;
     }
-    /** v3.47: Women & girls only, per kind of skating ({cat: true}). A filter saved with the old "Women & girls" age group ticked comes back as the switch. */
-    function sanitizeWomen(raw, typesRaw) {
-        const out = {}, cats = new Set(CFG.programTypes.map(t => t.id));
-        if (raw && typeof raw === 'object') Object.entries(raw).forEach(([c, on]) => { if (on === true && cats.has(c)) out[c] = true; });
-        if (typesRaw && typeof typesRaw === 'object') Object.entries(typesRaw).forEach(([c, sel]) => { if (Array.isArray(sel) && sel.includes('women') && cats.has(c)) out[c] = true; });
+    /**
+     * v3.47.2: Who, per kind of skating: the sides ticked ({cat: ['open', 'women', 'men']}; none saved = every side).
+     * A filter saved with only the old "Women & girls" age group ticked, or with v3.47's switch on, comes back as
+     * Women & girls alone; one with other ages ticked too keeps every side (that tick used to add sessions, not narrow).
+     */
+    function sanitizeWho(raw, womenOnly, typesRaw) {
+        const out = {}, cats = new Set(CFG.programTypes.map(t => t.id)), sides = ['open', 'women', 'men'];
+        if (raw && typeof raw === 'object') Object.entries(raw).forEach(([c, v]) => { if (cats.has(c) && Array.isArray(v)) { const w = sides.filter(x => v.includes(x)); if (w.length) out[c] = w; } });
+        if (womenOnly && typeof womenOnly === 'object') Object.entries(womenOnly).forEach(([c, on]) => { if (on === true && cats.has(c) && !out[c]) out[c] = ['women']; });
+        if (typesRaw && typeof typesRaw === 'object') Object.entries(typesRaw).forEach(([c, sel]) => { if (Array.isArray(sel) && sel.length === 1 && sel[0] === 'women' && cats.has(c) && !out[c]) out[c] = ['women']; });
         return out;
     }
     /** Persisted hockey kind → null (any kind) or [one kind] (v3.12.3: one at a time; "other" is never a choice). */
@@ -61,7 +66,7 @@ window.SkateApp = (() => {
         // type), cities ([] = everywhere), paidVisible, rinkScope, sort.
         // Session-only: day, age, savedOnly, showPast, nearRink.
         types: sanitizeTypes(SkateSettings.get('typeSel')),
-        womenOnly: sanitizeWomen(SkateSettings.get('womenOnly'), SkateSettings.get('typeSel')),   // v3.47: {cat: true}
+        who: sanitizeWho(SkateSettings.get('whoSel'), SkateSettings.get('womenOnly'), SkateSettings.get('typeSel')),   // v3.47.2: {cat: [sides ticked]}
         kinds: sanitizeKinds(SkateSettings.get('hockeyKinds')),   // v3.12.2: null = every kind of hockey
         cities: Array.isArray(SkateSettings.get('cities')) ? SkateSettings.get('cities').filter(c => typeof c === 'string') : [],
         day: '',                       // '' | 'today' | 'tomorrow' | 'weekend' | weekday name
@@ -137,9 +142,16 @@ window.SkateApp = (() => {
          * 'women' | 'older' | 'child' | 'youth' | 'adult' | 'all'. Drives the
          * age-group checkboxes under each category in Filters.
          */
-        subType(p) { return P.isWomen(p) ? 'women' : P.ageGroup(p); },
-        /** v3.47: a session only for women and girls (its title says so). */
-        isWomen(p) { return /women|girls|ladies|female/.test(P.activity(p).toLowerCase()); },
+        subType(p) { return P.audience(p) === 'women' ? 'women' : P.ageGroup(p); },
+        /**
+         * v3.47.2: who a session is for, from its title: 'women' (women, girls, ladies), 'men' (men, boys) or 'open'
+         * (everyone; a title that names both is everyone's too).
+         */
+        audience(p) {
+            const a = P.activity(p).toLowerCase();
+            const w = /women|girls|ladies|female/.test(a), m = /\bmen\b|\bmens\b|\bboys?\b|\bmale\b/.test(a);
+            return w && !m ? 'women' : m && !w ? 'men' : 'open';
+        },
         /** v3.47: the age group alone, whoever the session is for: 'older' | 'child' | 'youth' | 'adult' | 'all'. */
         ageGroup(p) {
             const a = ' ' + P.activity(p).toLowerCase() + ' ';
@@ -155,14 +167,13 @@ window.SkateApp = (() => {
         city(p) { return CFG.sourceInfo[p.Source || 'city']?.city || p.District || 'Toronto'; },
 
         /** Type filter: {} = everything; per category 'all' or a list of sub-types. */
-        matchesTypes(p, types = S.types, kinds = S.kinds, women = S.womenOnly) {
+        matchesTypes(p, types = S.types, kinds = S.kinds, who = S.who) {
             if (!Object.keys(types).length) return true;
             const cat = P.category(p), sel = types[cat];
             if (!sel) return false;
-            if (women && women[cat]) {
-                // v3.47: the switch keeps only sessions for women and girls; the ages ticked then mean their real age
-                if (!P.isWomen(p) || (sel !== 'all' && !sel.includes(P.ageGroup(p)))) return false;
-            } else if (sel !== 'all' && !sel.includes(P.subType(p))) return false;
+            // v3.47.2: who it is for (every side, unless some were unticked), then its real age, whoever it is for
+            if (who && Array.isArray(who[cat]) && !who[cat].includes(P.audience(p))) return false;
+            if (sel !== 'all' && !sel.includes(P.ageGroup(p))) return false;
             // v3.12.2: hockey can also be narrowed by kind, together with the ages
             return !(cat === 'hockey' && Array.isArray(kinds) && kinds.length && !kinds.includes(P.hockeyKind(p)));
         },
@@ -706,8 +717,8 @@ window.SkateApp = (() => {
             const parts = [];
             if (cat === 'hockey' && Array.isArray(S.kinds) && S.kinds.length) parts.push(S.kinds.length === 1 ? KIND_OF(S.kinds[0]).short : `${KIND_OF(S.kinds[0]).short} +${S.kinds.length - 1}`);
             if (sel !== 'all') parts.push(sel.length === 1 ? SUB_LABEL(sel[0]) : `${SUB_LABEL(sel[0])} +${sel.length - 1}`);
-            if (womenOn(cat)) parts.unshift('Women & girls');                 // v3.47: the switch is on (and its sessions wear a tag)
-            pills.push({ key: `type:${cat}`, label: `${CAT_LABEL(cat)}${parts.length ? ': ' + parts.join(', ') : ''}`, ages: subsPresentFor(cat).length > 1 || hasWomen(cat) || (cat === 'hockey' && kindsPresent().length > 1) });
+            if (whoNarrowed(cat)) { const w = whoOf(cat); parts.unshift(w.length === 1 ? AUD_OF(w[0]).short : `${AUD_OF(w[0]).short} +${w.length - 1}`); }   // v3.47.2: some sides unticked
+            pills.push({ key: `type:${cat}`, label: `${CAT_LABEL(cat)}${parts.length ? ': ' + parts.join(', ') : ''}`, ages: subsPresentFor(cat).length > 1 || audsPresent(cat).length > 1 || (cat === 'hockey' && kindsPresent().length > 1) });
         });
         const present = otherMembersAll();
         const onMembers = present.filter(c => S.types[c]);
@@ -903,26 +914,20 @@ window.SkateApp = (() => {
             if (!c.rest(p)) continue;
             const t = c.type(p), ci = c.city(p), pv = c.paid(p);
             if (ci && pv) {
-                const k = P.category(p), st = P.subType(p);
+                const k = P.category(p), ag = P.ageGroup(p), au = P.audience(p);
                 const f = (cats[k] ||= { n: 0, subs: {} });
                 f.n++;
-                f.subs[st] = (f.subs[st] || 0) + 1;
+                f.subs[ag] = (f.subs[ag] || 0) + 1;
+                // v3.47.2: each side (Who) on its own, so every number can follow the sides ticked
+                const fa = ((f.aud ||= {})[au] ||= { n: 0, subs: {} });
+                fa.n++;
+                fa.subs[ag] = (fa.subs[ag] || 0) + 1;
                 if (k === 'hockey') {
                     const kd = P.hockeyKind(p);
                     (f.kinds ||= {})[kd] = (f.kinds[kd] || 0) + 1;
-                    const by = ((f.subsBy ||= {})[kd] ||= {});            // the ages inside each kind
-                    by[st] = (by[st] || 0) + 1;
-                }
-                if (st === 'women') {                                  // v3.47: the switch's side, by real age
-                    const ag = P.ageGroup(p);
-                    f.wn = (f.wn || 0) + 1;
-                    (f.wsubs ||= {})[ag] = (f.wsubs[ag] || 0) + 1;
-                    if (k === 'hockey') {
-                        const kd = P.hockeyKind(p);
-                        (f.wkinds ||= {})[kd] = (f.wkinds[kd] || 0) + 1;
-                        const wb = ((f.wsubsBy ||= {})[kd] ||= {});
-                        wb[ag] = (wb[ag] || 0) + 1;
-                    }
+                    (fa.kinds ||= {})[kd] = (fa.kinds[kd] || 0) + 1;
+                    const by = ((fa.subsBy ||= {})[kd] ||= {});           // the ages inside each kind
+                    by[ag] = (by[ag] || 0) + 1;
                 }
             }
             else if (ci && !pv) {                                    // v3.15.1: what Free only is hiding, per kind
@@ -944,15 +949,15 @@ window.SkateApp = (() => {
     let inDataMemo = null;
     const inData = () => {
         if (!inDataMemo || inDataMemo.of !== S.programs) {
-            const cities = new Set(), cats = new Set(), ages = new Map(), kindAges = new Map(), womenAges = new Map(), kindWomen = new Map();
+            const cities = new Set(), cats = new Set(), ages = new Map(), kindAges = new Map(), auds = new Map();
             const add = (m, k, v) => { if (!m.has(k)) m.set(k, new Set()); m.get(k).add(v); };
             S.programs.forEach(p => {
-                const c = P.category(p), st = P.subType(p);
-                cities.add(P.city(p)); cats.add(c); add(ages, c, st);
-                if (c === 'hockey') add(kindAges, P.hockeyKind(p), st);
-                if (st === 'women') { const ag = P.ageGroup(p); add(womenAges, c, ag); if (c === 'hockey') add(kindWomen, P.hockeyKind(p), ag); }   // v3.47
+                const c = P.category(p), ag = P.ageGroup(p), au = P.audience(p);
+                cities.add(P.city(p)); cats.add(c); add(auds, c, au);
+                add(ages, `${c}|${au}`, ag);                                  // v3.47.2: the ages each side of a kind has
+                if (c === 'hockey') add(kindAges, `${P.hockeyKind(p)}|${au}`, ag);
             });
-            inDataMemo = { of: S.programs, cities, cats, ages, kindAges, womenAges, kindWomen };
+            inDataMemo = { of: S.programs, cities, cats, ages, kindAges, auds };
         }
         return inDataMemo;
     };
@@ -963,12 +968,19 @@ window.SkateApp = (() => {
         return ((ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)) || a.localeCompare(b);
     });
     /** The age groups a kind of skating has in the data at all (v3.15.2: not only those left after your other filters). */
-    const subsPresentFor = (cat) => CFG.subTypes.map(x => x.id).filter(id => id !== 'women' && (inData().ages.get(cat) || new Set()).has(id));
-    /* v3.47: "Women & girls only", a switch per kind of skating under its ages (not an age group any more) */
-    const womenOn = (cat) => !!(S.womenOnly && S.womenOnly[cat]);
-    const hasWomen = (cat) => inData().womenAges.has(cat);
-    /** How many sessions the switch holds: of the hockey kind picked, if one is. */
-    const womenCount = (cat, f) => (cat === 'hockey' && kindNow() ? ((f.wkinds || {})[kindNow()] || 0) : (f.wn || 0));
+    const subsPresentFor = (cat) => { const d = inData(), all = new Set(); AUD.forEach(a => (d.ages.get(`${cat}|${a.id}`) || []).forEach(x => all.add(x))); return CFG.subTypes.map(x => x.id).filter(id => id !== 'women' && all.has(id)); };
+    /* v3.47.2: Who, per kind of skating: open to all, women & girls only, men & boys only. Ticks like the kinds of
+       hockey: every side the data has is offered and on with the kind; untick one to hide its sessions; the ages
+       count the sides ticked, each session under its real age, whoever it is for. */
+    const AUD = [{ id: 'open', label: 'Open to all', short: 'Open' }, { id: 'women', label: 'Women & girls only', short: 'Women & girls' }, { id: 'men', label: 'Men & boys only', short: 'Men & boys' }];
+    const AUD_OF = (id) => AUD.find(a => a.id === id) || AUD[0];
+    const audsPresent = (cat) => AUD.map(a => a.id).filter(id => (inData().auds.get(cat) || new Set()).has(id));
+    const whoNarrowed = (cat) => Array.isArray(S.who?.[cat]);
+    const whoOf = (cat) => (whoNarrowed(cat) ? S.who[cat] : audsPresent(cat));
+    /** Counts over the sides ticked: one side (of the hockey kind picked, if one is), one kind, every age group. */
+    const whoCount = (cat, f, a) => { const fa = f.aud?.[a], kd = cat === 'hockey' ? kindNow() : ''; return fa ? (kd ? ((fa.kinds || {})[kd] || 0) : fa.n) : 0; };
+    const kindCount = (cat, f, kd) => whoOf(cat).reduce((n, a) => n + ((f.aud?.[a]?.kinds || {})[kd] || 0), 0);
+    const everyCount = (cat, f) => whoOf(cat).reduce((n, a) => n + whoCount(cat, f, a), 0);
     /* v3.12.2: the kinds of hockey in this dataset, in their set order */
     const KIND_OF = (id) => CFG.hockeyKinds.find(k => k.id === id) || { id, label: id, short: id };
     /* v3.15: the kinds of hockey in the data at all, whatever the other filters: both are always offered
@@ -986,21 +998,25 @@ window.SkateApp = (() => {
     const kindNow = () => (S.types.hockey && Array.isArray(S.kinds) && S.kinds.length === 1 ? S.kinds[0] : '');
     /** A category's age counts: for hockey with one kind ticked, the ages inside that kind. */
     const ageCounts = (cat, facet) => {
-        const w = womenOn(cat);                                   // v3.47: with the switch on, the women's and girls' sessions by age
-        if (cat === 'hockey' && kindNow()) return ((w ? facet.wsubsBy : facet.subsBy) || {})[kindNow()] || {};
-        return (w ? facet.wsubs : facet.subs) || {};
+        const out = {}, kd = cat === 'hockey' ? kindNow() : '';   // v3.47.2: summed over the sides ticked (Who)
+        whoOf(cat).forEach(a => { const fa = facet.aud?.[a]; Object.entries((fa && (kd ? (fa.subsBy || {})[kd] : fa.subs)) || {}).forEach(([ag, n]) => { out[ag] = (out[ag] || 0) + n; }); });
+        return out;
     };
     /** The age groups worth offering: those with sessions (in the kind picked), and any already picked. */
     const agesShown = (cat, facet) => {
         // v3.15.2: every age group the kind has in the data (for hockey with one kind ticked, that kind's),
         // whatever your other filters leave: Figure's Adult group vanished whenever Toronto or Free only left none.
         // Only a group the kind never has is not offered; one already picked always is.
-        const w = womenOn(cat), d = inData();
-        const sel = S.types[cat], known = (cat === 'hockey' && kindNow() ? (w ? d.kindWomen : d.kindAges).get(kindNow()) : (w ? d.womenAges : d.ages).get(cat)) || new Set();
-        return CFG.subTypes.filter(x => x.id !== 'women' && (known.has(x.id) || (Array.isArray(sel) && sel.includes(x.id))));   // v3.47: Women & girls is the switch below them
+        const d = inData(), kd = cat === 'hockey' ? kindNow() : '', known = new Set();   // v3.47.2: the ages of the sides ticked (Who)
+        whoOf(cat).forEach(a => ((kd ? d.kindAges.get(`${kd}|${a}`) : d.ages.get(`${cat}|${a}`)) || []).forEach(x => known.add(x)));
+        const sel = S.types[cat];
+        return CFG.subTypes.filter(x => x.id !== 'women' && (known.has(x.id) || (Array.isArray(sel) && sel.includes(x.id))));
     };
-    const subMenuTitle = (cat) => (womenOn(cat) ? `${CAT_LABEL(cat)}: women & girls only`        // v3.47.1: the menu's title says whose ages these are
-        : cat === 'hockey' && kindsPresent().length > 1 ? 'Hockey: kind and age' : CAT_LABEL(cat) + ': age groups');
+    const subMenuTitle = (cat) => {
+        const w = whoNarrowed(cat) ? whoOf(cat) : null;           // v3.47.1: one side left: the title says whose ages these are
+        if (w && w.length === 1) return `${CAT_LABEL(cat)}: ${AUD_OF(w[0]).label.toLowerCase()}`;
+        return cat === 'hockey' && kindsPresent().length > 1 ? 'Hockey: kind and age' : CAT_LABEL(cat) + ': age groups';
+    };
 
     // The everyday kinds sit first; everything else is one "Other" group
     // (its members stay separate categories in S.types, the group is just
@@ -1042,11 +1058,11 @@ window.SkateApp = (() => {
             const ageN = ageCounts(cat.id, facet);
             const kindsHere = cat.id === 'hockey' ? CFG.hockeyKinds.filter(k => kindsPresent().includes(k.id)) : [];
             const hasKinds = kindsHere.length > 1, hasAges = subsPresent.length > 1;
-            const hasW = hasWomen(cat.id) || womenOn(cat.id);       // v3.47: the switch under the ages
-            const hasSubs = hasAges || hasKinds || hasW;
-            const what = hasKinds ? (hasAges ? 'Kind & ages' : 'Kind') : 'Ages';
+            const audsHere = audsPresent(cat.id), hasWho = audsHere.length > 1;   // v3.47.2: Who (open to all, women & girls, men & boys)
+            const hasSubs = hasAges || hasKinds || hasWho;
+            const what = hasKinds ? (hasAges ? 'Kind & ages' : 'Kind') : hasWho ? (hasAges ? 'Who & ages' : 'Who') : 'Ages';
             const pick = S.expandedCats[cat.id];   // undefined = auto, true/false = the reader's last tap
-            const narrowed = !!sel && (sel !== 'all' || (hasKinds && Array.isArray(S.kinds)) || womenOn(cat.id));
+            const narrowed = !!sel && (sel !== 'all' || (hasKinds && Array.isArray(S.kinds)) || whoNarrowed(cat.id));
             const open = hasSubs && (pick === true || (pick !== false && narrowed));
             const row = el('div', { class: `fcat type-${cat.id}` + (sel ? ' on' : '') });
             row.appendChild(check(withPaid(cat.label, facet.paidHidden), !!sel, { type: cat.id }, ' cat'));
@@ -1055,32 +1071,36 @@ window.SkateApp = (() => {
             else row.appendChild(el('span', { class: 'fexpand-spacer', 'aria-hidden': 'true' }));   // keeps the counts in one column
             host.appendChild(row);
             if (hasSubs) {
-                // v3.47.1: with Women & girls only on, the ages under it are theirs, and the sheet says so (heading, rule, switch)
-                const wOn = !!sel && womenOn(cat.id);
-                const ageHead = `${cat.id === 'hockey' && kindNow() ? `Ages in ${KIND_OF(kindNow()).label.toLowerCase()}` : 'Ages'}${wOn ? ' · women & girls only' : ''}`;
-                const subs = el('div', { class: 'fsubs' + (open ? '' : ' hidden') + (wOn ? ' women-on' : '') });
+                // v3.47.1/2: with a side unticked, the ages are of the sides left, and the sheet says so (their heading, the rule)
+                const wSel = !!sel && whoNarrowed(cat.id) ? whoOf(cat.id) : null;
+                const whoNote = !wSel ? '' : wSel.length === 1 ? ` · ${AUD_OF(wSel[0]).label.toLowerCase()}` : ` · ${wSel.map(a => AUD_OF(a).short.toLowerCase()).join(' + ')}`;
+                const ageHead = `${cat.id === 'hockey' && kindNow() ? `Ages in ${KIND_OF(kindNow()).label.toLowerCase()}` : 'Ages'}${whoNote}`;
+                const subs = el('div', { class: 'fsubs' + (open ? '' : ' hidden') + (wSel ? ' who-on' : '') });
                 if (hasKinds) {
                     // v3.14: ticks like everything else. Hockey on ticks both; untick one to hide its sessions.
                     subs.appendChild(el('div', { class: 'fsubs-head' }, ['Kind']));
                     kindsHere.forEach(k => {
                         const c = check(withPaid(k.label, (facet.kindsPaid || {})[k.id]), !!sel && (!Array.isArray(S.kinds) || S.kinds.includes(k.id)), { kind: k.id });
-                        c.appendChild(count(((womenOn(cat.id) ? facet.wkinds : facet.kinds) || {})[k.id] || 0));   // v3.47: the switch's side when on
+                        c.appendChild(count(kindCount(cat.id, facet, k.id)));      // v3.47.2: of the sides ticked
                         subs.appendChild(c);
                     });
-                    if (hasAges) subs.appendChild(el('div', { class: 'fsubs-head' + (wOn ? ' women' : '') }, [ageHead]));
-                } else if (hasAges && wOn) subs.appendChild(el('div', { class: 'fsubs-head women' }, [ageHead]));
+                }
+                if (hasWho) {
+                    // v3.47.2: who it is for, ticks like Kind: every side on with the kind; untick one to hide its sessions
+                    subs.appendChild(el('div', { class: 'fsubs-head' }, ['Who']));
+                    audsHere.forEach(a => {
+                        const c = check(AUD_OF(a).label, !!sel && whoOf(cat.id).includes(a), { who: a, whoCat: cat.id });
+                        c.appendChild(count(whoCount(cat.id, facet, a)));
+                        subs.appendChild(c);
+                    });
+                }
+                if (hasAges && (hasKinds || hasWho)) subs.appendChild(el('div', { class: 'fsubs-head' + (wSel ? ' who' : '') }, [ageHead]));
                 if (hasAges) subsPresent.forEach(x => {
                     const on = sel === 'all' || (Array.isArray(sel) && sel.includes(x.id));
                     const c = check(x.label, !!sel && on, { type: cat.id, sub: x.id });
                     c.appendChild(count(ageN[x.id] || 0));
                     subs.appendChild(c);
                 });
-                if (hasW) {
-                    // v3.47: only sessions for women and girls, at the ages ticked above
-                    const c = check('Women & girls only', wOn, { women: cat.id }, ' fwomen' + (wOn ? ' on' : ''));
-                    c.appendChild(count(womenCount(cat.id, facet)));
-                    subs.appendChild(c);
-                }
                 host.appendChild(subs);
             }
         };
@@ -3033,18 +3053,17 @@ window.SkateApp = (() => {
             const ks = cat === 'hockey' ? kindsPresent() : [];      // v3.12.2: the kinds first, then the ages
             const cur = kindNow();
             if (ks.length > 1) {          // v3.14: ticks, both on with Hockey; untick one to hide it
-                ks.forEach(id => { const on = !cur || cur === id; items.push({ label: `${on ? '✓ ' : '\u2007\u2007 '}${KIND_OF(id).label} · ${((womenOn(cat) ? f.wkinds : f.kinds) || {})[id] || 0}`, onClick: () => { Actions.setKind(id, !on); reopen(); } }); });
+                ks.forEach(id => { const on = !cur || cur === id; items.push({ label: `${on ? '✓ ' : '\u2007\u2007 '}${KIND_OF(id).label} · ${kindCount(cat, f, id)}`, onClick: () => { Actions.setKind(id, !on); reopen(); } }); });
             }
+            // v3.47.2: Who, ticks like the kinds (every side on with the kind; untick one to hide its sessions)
+            const as = audsPresent(cat);
+            if (as.length > 1) as.forEach((a, i) => { const on = !!sel && whoOf(cat).includes(a); items.push({ label: `${on ? '✓ ' : '\u2007\u2007 '}${AUD_OF(a).label} · ${whoCount(cat, f, a)}`, cls: i === 0 && ks.length > 1 ? 'popover-sep' : '', onClick: () => { Actions.setWho(cat, a, !on); reopen(); } }); });
             const n = ageCounts(cat, f);
-            const w = womenOn(cat);
-            const every = w ? womenCount(cat, f) : (cur ? (f.kinds[cur] || 0) : f.n);
-            items.push({ label: `${sel === 'all' ? '✓ ' : '\u2007\u2007 '}Every age group · ${every}`, cls: ks.length > 1 ? 'popover-sep' : '', onClick: () => { Actions.setType(cat, null, true); reopen(); } });
+            items.push({ label: `${sel === 'all' ? '✓ ' : '\u2007\u2007 '}Every age group · ${everyCount(cat, f)}`, cls: ks.length > 1 || as.length > 1 ? 'popover-sep' : '', onClick: () => { Actions.setType(cat, null, true); reopen(); } });
             agesShown(cat, f).forEach(x => {
                 const on = sel === 'all' || (Array.isArray(sel) && sel.includes(x.id));
                 items.push({ label: `${on ? '✓ ' : '\u2007\u2007 '}${x.label} · ${n[x.id] || 0}`, onClick: () => { Actions.setType(cat, x.id, !on); reopen(); } });
             });
-            // v3.47: the switch, under the ages
-            if (hasWomen(cat) || w) items.push({ label: `${w ? '✓ ' : '\u2007\u2007 '}Women & girls only · ${womenCount(cat, f)}`, cls: 'popover-sep', onClick: () => { Actions.setWomen(cat, !w); reopen(); } });
             return items;
         },
 
@@ -3235,8 +3254,9 @@ window.SkateApp = (() => {
     function persistFilters() {
         if (!S.types.hockey) S.kinds = null;                   // v3.12.2: a kind only ever narrows hockey
         // v3.47: the switch only ever narrows a kind of skating that is on
-        S.womenOnly = Object.fromEntries(Object.entries(S.womenOnly || {}).filter(([c, on]) => on === true && S.types[c]));
-        SkateSettings.set('womenOnly', S.womenOnly);
+        S.who = Object.fromEntries(Object.entries(S.who || {}).filter(([c, w]) => Array.isArray(w) && S.types[c]));   // v3.47.2: Who only ever narrows a kind that is on
+        SkateSettings.set('whoSel', S.who);
+        SkateSettings.set('womenOnly', null);                  // v3.47's switch: read once into Who, then gone
         SkateSettings.set('hockeyKinds', S.kinds);
         SkateSettings.set('typeSel', S.types);
         SkateSettings.set('cities', S.cities);
@@ -3285,21 +3305,28 @@ window.SkateApp = (() => {
         filtersChanged();
     };
     /**
-     * v3.47: Women & girls only, for one kind of skating. On keeps only sessions for women and girls, and the ages
-     * ticked then mean their real age (Adult + on = adult women's). Turning it on turns the kind on too. An age
-     * ticked that the other side has none of is dropped, so the list is never empty for a reason nobody sees.
+     * v3.47.2: Who, for one kind of skating: a tick like a kind of hockey's. The kind on = every side ticked; untick
+     * one and the others show; untick all and the kind is off; with the kind off, the first side ticked turns it on
+     * with just that side. An age ticked that the sides left have none of is dropped (the list is never empty for a
+     * reason nobody sees).
      */
-    Actions.setWomen = function (cat, on) {
-        if (!CFG.programTypes.some(t => t.id === cat)) return;
-        const w = { ...(S.womenOnly || {}) };
-        if (on) w[cat] = true; else delete w[cat];
-        S.womenOnly = w;
-        const types = { ...S.types };
-        if (on && !types[cat]) types[cat] = 'all';
+    Actions.setWho = function (cat, side, on) {
+        const present = audsPresent(cat);
+        if (!present.includes(side)) return;
+        let sel = !S.types[cat] ? [] : [...whoOf(cat)];
+        sel = on ? [...new Set([...sel, side])] : sel.filter(x => x !== side);
+        const types = { ...S.types }, who = { ...(S.who || {}) };
+        if (!sel.length) { delete types[cat]; delete who[cat]; }
+        else {
+            if (!types[cat]) types[cat] = 'all';
+            if (present.every(x => sel.includes(x))) delete who[cat]; else who[cat] = present.filter(x => sel.includes(x));
+        }
+        S.who = who;
         if (Array.isArray(types[cat])) {
+            S.types = types;
             const fc = filterFacets().cats[cat];
-            const present = new Set(fc ? agesShown(cat, fc).map(x => x.id) : []);
-            const left = types[cat].filter(x => present.has(x));
+            const keep = new Set(fc ? agesShown(cat, fc).map(x => x.id) : []);
+            const left = types[cat].filter(x => keep.has(x));
             types[cat] = left.length ? left : 'all';
         }
         S.types = types;
@@ -3324,7 +3351,8 @@ window.SkateApp = (() => {
         const k = sel.length === 1 && present.length > 1 ? sel[0] : null;
         S.kinds = k ? [k] : null;
         if (k && Array.isArray(types.hockey)) {
-            const f = filterFacets().cats.hockey, by = f && (womenOn('hockey') ? f.wsubsBy : f.subsBy), n = (by && by[k]) || {};   // v3.47: the switch's side when on
+            const f = filterFacets().cats.hockey, n = {};               // v3.47.2: the ages in that kind, of the sides ticked
+            whoOf('hockey').forEach(a => Object.entries(f?.aud?.[a]?.subsBy?.[k] || {}).forEach(([ag, c]) => { n[ag] = (n[ag] || 0) + c; }));
             const left = types.hockey.filter(x => n[x]);
             types.hockey = left.length ? left : 'all';
         }
@@ -3566,7 +3594,7 @@ window.SkateApp = (() => {
         filtersChanged();
     };
     Actions.resetFilters = function () {
-        S.types = {}; S.womenOnly = {}; S.cities = []; S.day = ''; S.age = null; S.savedOnly = false;
+        S.types = {}; S.who = {}; S.cities = []; S.day = ''; S.age = null; S.savedOnly = false;
         S.showPast = false; S.nearRink = null; S.rinkScope = 'all'; S.sort = 'time'; S.paidVisible = true;
         S.showDropped = false; S.moreFilters = false; S.expandedCats = {}; S.radius = null; S.radiusWanted = null; S.dateFrom = null; S.dateTo = null; S.ice = 'all';
         filtersChanged();
@@ -5235,7 +5263,7 @@ window.SkateApp = (() => {
             sheetTap = null;
             if (t.id === 'f-age') return Actions.setAge(t.value);
             if (t.dataset.flag) return Actions.setFlag(t.dataset.flag, t.checked);
-            if (t.dataset.women) return Actions.setWomen(t.dataset.women, t.checked);   // v3.47
+            if (t.dataset.who) return Actions.setWho(t.dataset.whoCat, t.dataset.who, t.checked);   // v3.47.2
             if (t.dataset.kind) return Actions.setKind(t.dataset.kind, t.checked);
             if (t.dataset.type) return Actions.setType(t.dataset.type, t.dataset.sub || null, t.checked);
         });
