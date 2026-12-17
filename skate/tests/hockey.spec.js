@@ -152,3 +152,96 @@ test.describe('hockey by kind', () => {
         await app.noErrors();
     });
 });
+
+// v3.47: "Women & girls" is a switch under the ages, not an age group. Off, the ages work as before (a session for
+// women and girls sits under none of them, only under Every age group); on, only sessions for women and girls
+// show, and the ages ticked mean their real age. Their cards say "Women only" or "Girls only", and so does the pill.
+const WOMEN = [
+    { activity: 'Shinny (Women)', ageMin: 19 },
+    { activity: 'Shinny: Older Adult (Women) (Unsupervised)', ageMin: 60 },
+    { activity: 'Shinny: Youth (Girls)', ageMin: 13, ageMax: 18 },
+    { activity: 'Shinny: Child (Girls)', ageMin: 6, ageMax: 12 },
+    { activity: 'Shinny: Child', ageMin: 6, ageMax: 12 }
+];
+function addWomen(app) {
+    const programs = app.data['skating-programs.json'].programs;
+    WOMEN.forEach((o, i) => programs.push(row({ id: `w${i}`, loc: 300, rink: 'Warning Arena', district: 'Scarborough', date: dayPlus(1), start: `${String(8 + i).padStart(2, '0')}:00`, end: `${String(8 + i).padStart(2, '0')}:50`, ...o })));
+}
+const womenBox = (page) => page.locator('#filters-body input[data-women="hockey"]');
+const ageBox = (page, id) => page.locator(`#filters-body input[data-type="hockey"][data-sub="${id}"]`);
+const ALL_WOMEN = ['Shinny (Women)', 'Shinny: Child (Girls)', 'Shinny: Older Adult (Women) (Unsupervised)', 'Shinny: Youth (Girls)'];
+
+/** The sheet with Hockey's ages open (one kind of hockey in this data, so the button says just "Ages"). */
+async function openSheet(page) {
+    await page.click('#btn-filters');
+    await expect(page.locator('#filters-modal')).toBeVisible();
+    const expand = page.locator('.fexpand[data-expand="hockey"]');
+    if (await expand.getAttribute('aria-expanded') !== 'true') await expand.click();
+}
+
+test.describe('women & girls only (v3.47)', () => {
+    test('a switch under the ages: off, the ages are as before; on, only sessions for women and girls at the ages ticked; cards and pill say so', async ({ page, app }) => {
+        addWomen(app);
+        await app.open();
+        await openSheet(page);
+        await hockeyBox(page).check();
+        expect((await agesOffered(page)).join('|')).not.toContain('Women');                 // not an age group any more
+        await expect(womenBox(page)).not.toBeChecked();
+        await expect(womenBox(page).locator('xpath=..').locator('.fcount')).toHaveText('4');
+        expect(await shown(page)).toEqual(['Shinny (Women)', 'Shinny: Adult', 'Shinny: Child', 'Shinny: Child (Girls)', 'Shinny: Older Adult (Women) (Unsupervised)', 'Shinny: Youth (Girls)']);
+        // off: Adult is everyone's adult sessions, as before
+        await ageBox(page, 'child').uncheck();
+        expect(await shown(page)).toEqual(['Shinny: Adult']);
+        // on: Adult means women's
+        await womenBox(page).check();
+        expect(await shown(page)).toEqual(['Shinny (Women)']);
+        expect(await agesOffered(page)).toEqual(['Child & family 1', 'Youth 1', 'Adult 1', 'Older adult 55+ 1']);
+        await ageBox(page, 'child').check();
+        await ageBox(page, 'adult').uncheck();
+        expect(await shown(page)).toEqual(['Shinny: Child (Girls)']);
+        await page.click('#btn-filters-close').catch(() => page.keyboard.press('Escape'));
+        await expect(pill(page).locator('.pill-label')).toHaveText('Hockey: Women & girls, Child & family');
+        const card = page.locator('.program-item', { hasText: 'Shinny: Child (Girls)' });
+        await expect(card.locator('.women-badge')).toHaveText('Girls only');
+        // off again: Child is everyone's child sessions; a session for girls still wears its tag under Every age group
+        await openSheet(page);
+        await womenBox(page).uncheck();
+        expect(await shown(page)).toEqual(['Shinny: Child']);
+        await app.noErrors();
+    });
+
+    test('the pill\'s menu has the switch; a filter saved with the old "Women & girls" age group comes back as it; it stays on after a reload; taking Hockey off clears it; the tag reads in both themes', async ({ page, app }) => {
+        addWomen(app);
+        await seed(page, { typeSel: { hockey: ['women'] } });
+        await app.open();
+        expect(await shown(page)).toEqual(ALL_WOMEN);
+        await expect(pill(page).locator('.pill-label')).toHaveText('Hockey: Women & girls');
+        await expect(page.locator('.program-item .women-badge')).toHaveCount(4);
+        await expect(page.locator('.program-item', { hasText: 'Shinny (Women)' }).locator('.women-badge')).toHaveText('Women only');
+        const ratio = await page.locator('.program-item .women-badge').first().evaluate((e) => {
+            const cs = getComputedStyle(e), rgb = (s) => s.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number);
+            const lum = (c) => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+            const a = lum(rgb(cs.color)), b = lum(rgb(cs.backgroundColor));
+            return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        });
+        expect(ratio).toBeGreaterThan(4.5);
+        // the pill's menu: the switch is its last line, ticked; off shows every hockey session again
+        await pill(page).click();
+        const sw = () => page.locator('#popover .popover-item', { hasText: 'Women & girls only' });
+        await expect(sw()).toContainText('✓');
+        await sw().click();
+        expect(await shown(page)).toEqual(['Shinny (Women)', 'Shinny: Adult', 'Shinny: Child', 'Shinny: Child (Girls)', 'Shinny: Older Adult (Women) (Unsupervised)', 'Shinny: Youth (Girls)']);
+        await sw().click();
+        expect(await shown(page)).toEqual(ALL_WOMEN);
+        await page.keyboard.press('Escape');
+        // saved: a reload keeps it on
+        await page.reload();
+        await expect(page.locator('#program-list .program-item').first()).toBeVisible();
+        expect(await shown(page)).toEqual(ALL_WOMEN);
+        expect(await page.evaluate(() => SkateSettings.get('womenOnly'))).toEqual({ hockey: true });
+        // the x on the pill takes Hockey off, and the switch with it
+        await pill(page).locator('.pill-x').click();
+        expect(await page.evaluate(() => SkateSettings.get('womenOnly'))).toEqual({});
+        await app.noErrors();
+    });
+});

@@ -2583,3 +2583,25 @@ body.dark-mode .invite-pick-list, body.dark-mode .invite-pick-row { border-color
    "Open →" on the room cards and the whole Join button on a public group's card */
 .room-card .room-leave { position: static; flex: none; align-self: center; }
 .public-group-card .btn-small { flex: none; }
+
+/* v3.47: one reply, several messages. The list above the box looks like the quotes it becomes in the bubble
+   (the same left bar), not a row of pills; each line has its own ✕. */
+.reply-bar { flex-wrap: wrap; }
+.reply-bar .reply-chips { flex: 1 0 100%; display: flex; flex-direction: column; gap: 3px; max-height: 106px; overflow-y: auto; }
+.reply-bar .reply-chip {
+    flex: none; display: flex; align-items: center; gap: 4px; min-width: 0;
+    padding: 0 0 0 7px; border-left: 3px solid var(--acc-chats); border-radius: 4px;
+    background: color-mix(in srgb, var(--acc-chats) 8%, transparent); color: var(--text); font-size: 12px;
+}
+.reply-bar .reply-chip-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-bar .reply-chip-x { flex: none; min-width: 28px; min-height: 26px; border: 0; background: none; color: var(--text-muted); font-size: 11px; cursor: pointer; border-radius: 4px; }
+.reply-bar .reply-chip-x:hover, .reply-bar .reply-chip-x:focus-visible { color: var(--text); background: color-mix(in srgb, var(--acc-chats) 16%, transparent); }
+.reply-refs { margin-bottom: 5px; }
+.reply-refs .reply-ref { margin-bottom: 2px; }
+.reply-ref.gone { cursor: default; }
+
+/* v3.47: a session only for women and girls says so on its card (who may come is a hard limit, like the age) */
+.women-badge { display: inline-flex; align-items: center; padding: 2px 9px; border: 1px solid #e3d0f0; border-radius: 999px; background: #f6edfc; color: #6a2a8c; font-size: 11px; font-weight: 600; }
+body.dark-mode .women-badge { background: #3a2747; color: #ecdafb; border-color: #57406b; }
+/* v3.47: the Women & girls only switch sits under the ages, set apart by a line */
+.fsubs .fcheck.fwomen { margin-top: 4px; border-top: 1px solid var(--border); border-radius: 0; }

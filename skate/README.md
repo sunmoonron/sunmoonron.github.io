@@ -157,7 +157,15 @@ Internal structure:
   `category` (keyword table → hockey/leisure/…/other), `subType` (title
   words + age bounds → all/child/youth/adult/older/women — what the
   age-group checkboxes filter on), `city` (source-level label, else
-  District) and `matchesTypes`.
+  District) and `matchesTypes`. v3.47: `isWomen` (the title says women,
+  girls or ladies) and `ageGroup` (the age alone, whoever it is for):
+  "Women & girls only" is a switch per kind of skating (`S.womenOnly`,
+  saved as `womenOnly`), not an age group. Off, the ages work as before (a
+  women's session sits under none of them, only under Every age group);
+  on, only women's and girls' sessions show and the ages ticked mean their
+  real age (`wsubs`/`wkinds` counts). A filter saved with the old
+  "Women & girls" age ticked comes back as the switch (`sanitizeWomen`).
+  Their cards say "Women only" or "Girls only" (`P.womenBadge`).
 - **`Render.*`** — DOM generation. `bootstrap()` builds everything the
   HTML used to hardcode; `pills` (active filters as removable pills, plus
   the standing ⭐ My rinks toggle), `filters` (the sheet, with live
@@ -318,6 +326,37 @@ DMs, presence, votes, invites, mutes, favorites.
   while on, every payload carries `exp` and every box a NIP-40
   `expiration` tag (relays drop it then); devices sweep expired messages
   every 30 s. DMs and custom groups only.
+- *Replies to several messages (v3.47).* A reply names what it answers by
+  id only: `re`, 1 to 5 ids from the same conversation (`sanitizeRe`).
+  Every reader draws the quotes from its own copy of each message
+  (`Render.replyRefs`), never from words the replier sent, so a quote
+  cannot be made up, an unsent or expired message stays gone and an edit
+  shows as edited; anything not on the device reads "Earlier message".
+  Apps before v3.47 get `replyTo: {id, from}` for the first one (no words).
+  In the app: Reply on a message, "Add to reply" on more, ✕ on a line to
+  take it out; a photo sent then is the reply (its ids ride the last part).
+- *Removing people (v3.47).* A custom group is its secret, so removing
+  someone moves the group to a new one. Only its maker can (`ownerOf`: the
+  group's `owner`, set on creating and carried in invite links and invite
+  DMs; else the single author of a "created the group" line). The maker
+  posts one off-palette `move` reaction in the old group: the new group id,
+  the new secret NIP-44-sealed to each member who stays (keyed by the first
+  16 hex of their key; 50 at most, the maker's own key included so the
+  maker's other devices move too) and the removed keys. A move onto a
+  default room's key, onto the group itself, or onto a group the device is
+  already in changes nothing there. Each app checks the
+  sender is the maker, opens its own copy and carries the conversation over
+  (`moveTo`: name, history, timer; the removed off the roster); a move from
+  anyone else changes nothing. The removed get a line and a read-only group
+  (`closed: 'removed'`); a member the maker's app did not know gets
+  `closed: 'moved'` and is told to ask for a new invite. A move that comes
+  in while the device is still reading back waits until the window is read
+  (`heldMoves`), so the history it carries is whole. For 90 days the maker's
+  app says the move again in the old group once a week (`echoMoves`), and
+  v3.47's first start reads the whole month once (`fullOnce`), so members
+  who were away still find it. Public groups cannot remove (anyone can join
+  from the list). The removed keep what was said before; a member who
+  stays away longer than the window stays behind and should be invited again.
 - *Photos in DMs (v3.45).* The 📷 button (DMs only) and a paste into the
   message box shrink the picture on the device (`SkateDev.shrink`, as the
   feedback sheet does) and send it with `sendDmImage()`.
@@ -522,8 +561,9 @@ third slot is a List / Calendar segmented switch (`#view-seg`,
 **Pills.** A standing city pill comes first: tap it for a multi-select
 popover (`Menus.cities`), its x clears to every city. Type pills work the
 same way for age groups (`Menus.subTypes`): tap to pick Child & family,
-Youth, Adult, Older adult, Women; "Every age group" restores the whole
-type; the x drops the type. The Where cities
+Youth, Adult, Older adult; "Every age group" restores the whole type;
+"Women & girls only" (its last line, v3.47) narrows to their sessions and
+the pill then reads "Hockey: Women & girls, …"; the x drops the type. The Where cities
 also scope the Rinks list and the map pins (`rinkInScope`, passed to
 `SkateMap.configure({ rinkFilter })`; "Show every city" is one tap in the
 rinks view).

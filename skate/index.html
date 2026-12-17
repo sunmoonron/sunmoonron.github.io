@@ -17,7 +17,7 @@
     <meta name="apple-mobile-web-app-title" content="TO Skating">
     <link rel="stylesheet" href="assets/css/style.css?v=11">
     <link rel="stylesheet" href="assets/css/style-additions.css?v=4">
-    <link rel="stylesheet" href="assets/css/style-v3.css?v=87">
+    <link rel="stylesheet" href="assets/css/style-v3.css?v=88">
 </head>
 <body>
     <div class="app" id="app">
@@ -267,6 +267,7 @@
                     <div class="reply-bar hidden" id="chat-reply-bar">
                         <span id="chat-reply-label"></span>
                         <button class="btn-icon" id="btn-reply-cancel" title="Cancel reply">✕</button>
+                        <div class="reply-chips hidden" id="chat-reply-chips"></div>
                     </div>
                     <!-- v3.46: a conversation from someone not yet accepted (Pending): read it, then decide -->
                     <div class="chat-request-bar hidden" id="chat-request-bar" role="region" aria-label="Message request">
@@ -275,6 +276,13 @@
                             <button class="btn-primary btn-small" id="btn-req-accept" type="button">Accept</button>
                             <button class="btn-small" id="btn-req-delete" type="button">Delete</button>
                             <button class="btn-small danger" id="btn-req-block" type="button">Block</button>
+                        </div>
+                    </div>
+                    <!-- v3.47: a group this device was removed from, or that moved on without it: read only -->
+                    <div class="chat-request-bar hidden" id="chat-closed-bar" role="region" aria-label="Group closed">
+                        <p id="chat-closed-text"></p>
+                        <div class="pending-actions">
+                            <button class="btn-small" id="btn-closed-delete" type="button">Delete this chat</button>
                         </div>
                     </div>
                     <div class="chat-input-bar" id="chat-input-bar">
@@ -521,12 +529,12 @@
     <div class="modal-overlay hidden" id="invite-pick-modal">
         <div class="modal">
             <div class="modal-header">
-                <h3>Invite people</h3>
+                <h3 id="invite-pick-title">Invite people</h3>
                 <button class="btn-icon" id="btn-invite-pick-close" aria-label="Close">✕</button>
             </div>
             <input type="search" id="invite-pick-search" placeholder="Search names" aria-label="Search names" autocomplete="off">
             <ul class="invite-pick-list" id="invite-pick-list"></ul>
-            <p class="settings-hint">Each invite waits in their Pending until they say yes. People who switched off private messages do not get it. Anyone who joins can read what the group has said so far.</p>
+            <p class="settings-hint" id="invite-pick-hint">Each invite waits in their Pending until they say yes. People who switched off private messages do not get it. Anyone who joins can read what the group has said so far.</p>
             <button class="btn-primary" id="btn-invite-send" disabled>Send invites</button>
         </div>
     </div>
@@ -577,7 +585,7 @@
          app.js loads it on demand (COMMUNITY_SCRIPTS) the first time a
          community section, invite link or the feedback sheet needs it, and
          the service worker keeps it cache-first from then on. -->
-    <script src="projects/js/config.js?v=103"></script>
+    <script src="projects/js/config.js?v=104"></script>
     <script src="projects/js/settings.js?v=10"></script>
     <script src="projects/js/favorites.js?v=1"></script>
     <script src="projects/js/api.js?v=23"></script>
@@ -591,7 +599,7 @@
     <script src="projects/js/calendar2.js?v=9"></script>
     <script src="projects/js/map.js?v=14"></script>
     <script src="projects/js/tour.js?v=6"></script>
-    <script src="projects/js/app.js?v=108"></script>
+    <script src="projects/js/app.js?v=109"></script>
     <script src="projects/js/bird.js?v=11"></script>
     <script src="projects/js/refresh.js?v=5"></script>
     <script>

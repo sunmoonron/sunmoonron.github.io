@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.46',
+    version: '3.47',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,14 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.47', date: '2026-12-17', items: [
+                'Reply to several messages at once: Reply on one, then Add to reply on up to four more, and answer them all with one message or one photo.',
+                'A quote in a reply now always shows what was really said, from your own copy. If the message was unsent or has disappeared, the quote says so instead of keeping the words.',
+                'Remove people from a group you made. Everyone else moves to a new key for the group by itself; whoever you remove keeps what was said before but sees nothing new.',
+                'Women & girls is now a switch under the age groups (Filters, or tap the Hockey pill). On, it shows only sessions for women and girls, at the ages you tick: Adult for women\'s shinny, Child or Youth for girls\'. Those sessions say "Women only" or "Girls only" on their card.'
+            ]
+        },
         {
             v: '3.46', date: '2026-12-17', items: [
                 'A new Pending tab: a conversation started by someone you have not talked to, and an invite to a group, wait there until you say yes. They ring nothing, and their photos and links stay off until you accept. Block stops someone for good.',
@@ -737,7 +745,7 @@ window.SkateConfig = {
         { id: 'youth', label: 'Youth' },
         { id: 'adult', label: 'Adult' },
         { id: 'older', label: 'Older adult 55+' },
-        { id: 'women', label: 'Women & girls' }
+        { id: 'women', label: 'Women & girls' }      // v3.47: not offered as an age group any more; a switch under them (app.js womenOn)
     ],
     // v3.12.2: hockey also splits by kind, read from the session's title: stick & puck
     // (practice with a stick and a puck, no game) or pickup (shinny, pick-up games).
@@ -922,9 +930,6 @@ window.SkateConfig = {
     // group posts kind 42, presence 20104) from apps that have not updated yet, from our own relay only and without
     // naming anyone, and copies each device's old messages into sealed form. After it, only sealed boxes are read.
     sealed: { legacyUntil: '2027-02-01T00:00:00-05:00' },
-    // v3.30, temporary: returning visitors are told once that a rink's name is now its official page (app.js: nameMovedTip).
-    // After this day (Toronto time) nothing shows, and the code and this line can go.
-    nameMoved: { until: '2026-12-11' },
     // v3.12: the four calendars. Each has its own colour (style-v3.css). v3.28: they are tabs under the switch (`short`).
     calTypes: [
         { id: 'week',     label: 'Week grid',           short: 'Week' },
@@ -990,6 +995,8 @@ window.SkateConfig = {
        here so wording is data, availability/handlers stay in code. */
     actions: {
         reply:        { label: 'Reply' },
+        replyAdd:     { label: 'Add to reply' },        // v3.47: a reply in progress answers more than one message
+        replyOut:     { label: 'Take out of reply' },
         copyText:     { label: 'Copy text' },
         openProgram:  { label: 'Open in the schedule' },
         openGuide:    { label: 'Open guide' },
@@ -1016,6 +1023,7 @@ window.SkateConfig = {
         unsend:       { label: 'Unsend', danger: true },
         edit:         { label: 'Edit' },
         invitePeople: { label: 'Invite people' },
+        removePeople: { label: 'Remove people', danger: true },   // v3.47: only the one who made the group
         disappearing: { label: 'Disappearing messages: {when}' },
         unlist:       { label: 'Take off the public list' },
         blockUser:    { label: 'Block {name}', danger: true },

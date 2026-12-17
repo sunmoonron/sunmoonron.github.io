@@ -16,8 +16,8 @@
  *     name, so two "Skater"s collided and the members list grew forever.
  *  5. Personal mutes (client-side, per pubkey): hides their group messages,
  *     silences their DMs, excluded from unread counts.
- *  6. Replies: messages can carry replyTo {id, from, text-excerpt}; excerpt is
- *     embedded so the quote renders even if the original was evicted.
+ *  6. Replies: v3.47 a reply names what it answers by id (re: up to 5 ids); every
+ *     reader draws the quotes from its own copies (sanitizeRe, app.js Render.replyRefs).
  *  7. Rename for private groups: broadcast {type:'rename'}, last-writer-wins
  *     by event timestamp (renamedAt guard) + a system line.
  *  8. Share picker: shareProgram/shareGuide take an explicit destination
@@ -322,7 +322,9 @@ const SkateChat = (() => {
             migration: state.migration,
             invites: { owner: state.invitesOwner, items: state.invites },
             hiddenListings: state.hiddenListings.slice(-200),
-            requestsV: state.requestsV
+            requestsV: state.requestsV,
+            movedGroups: state.movedGroups || {},          // v3.47: old id → new id, so another tab cannot bring a moved group back
+            v347: 1
         });
     }
     function saveState(immediate = false) {
@@ -393,6 +395,9 @@ const SkateChat = (() => {
             // v3.46: Pending came in. Every conversation this device already had stays where it was
             if (p.requestsV !== 1) Object.values(state.dmThreads).forEach(t => { if (t) { t.accepted = true; delete t.request; } });
             state.requestsV = 1;
+            state.movedGroups = (p.movedGroups && typeof p.movedGroups === 'object') ? p.movedGroups : {};
+            // v3.47: once after the update, read the whole month again: a move that an older version passed over gets its turn
+            if (p.v347 !== 1) state.fullOnce = true;
             Object.values(state.groups).concat(Object.values(state.publicRooms)).forEach(migrateGroupShape);
         } catch (e) { console.warn('[SkateChat] load error:', e); }
     }
@@ -425,12 +430,12 @@ const SkateChat = (() => {
     let keyCache = { sig: null, list: [] };
     function groupKeys() {
         const ids = allGroupIds();
-        const sig = ids.map(id => `${id}:${getGroupOrRoom(id)?.secret || ''}`).join('|');
+        const sig = ids.map(id => { const g = getGroupOrRoom(id); return `${id}:${g?.secret || ''}:${g?.closed ? 1 : 0}`; }).join('|');
         if (sig !== keyCache.sig) {
             const list = [];
             for (const id of ids) {
                 const g = getGroupOrRoom(id);
-                if (!g?.secret) continue;
+                if (!g?.secret || g.closed) continue;            // v3.47: a closed group is not read any more
                 try { const sealKey = Crypto.groupKey(g.secret); list.push({ gid: id, sealKey, wrapKey: SkateSeal.groupWrapKey(sealKey) }); } catch {}
             }
             keyCache = { sig, list };
@@ -456,7 +461,8 @@ const SkateChat = (() => {
         const gen = ++state.subGeneration;
         const now = nowS();
         const windowStart = now - CONFIG.WINDOW_DAYS * 86400;
-        const last = full ? 0 : syncedAt();
+        const last = (full || state.fullOnce) ? 0 : syncedAt();
+        state.fullOnce = false;
         const since = last ? Math.max(windowStart, last - CONFIG.REREAD_S) : windowStart;
         const K = SkateSeal.KIND;
         state.boxGot = {};
@@ -474,6 +480,7 @@ const SkateChat = (() => {
             ownRead = true;
             catchUp(since, gen).finally(() => {
                 if (gen !== state.subGeneration) return;
+                drained().then(() => { if (gen === state.subGeneration) { readGen = gen; applyHeldMoves(); } });   // v3.47
                 state.sync = { pk: state.myPublicKey, at: now, legacyAt: legacySyncedAt() };
                 saveState();
                 notifyUpdate();
@@ -527,6 +534,30 @@ const SkateChat = (() => {
         };
         if (typeof r.id === 'string' && /^[0-9a-f_]{1,64}$/i.test(r.id)) out.id = r.id;
         return out.text || out.from ? out : null;
+    }
+    /**
+     * v3.47: a reply names what it answers by id only (1 to 5 messages of the same conversation). Each reader
+     * draws them from its own copy, so a quote cannot be made up, an unsent or expired message stays gone, and
+     * an edit shows as edited. Apps older than v3.47 get the first one's author (never its words) the old way.
+     */
+    const MAX_RE = 5;
+    function sanitizeRe(re) {
+        if (!Array.isArray(re)) return null;
+        const out = [];
+        for (const id of re.slice(0, 20)) {
+            if (typeof id === 'string' && /^[0-9a-f_]{1,64}$/i.test(id) && !out.includes(id)) out.push(id);
+            if (out.length >= MAX_RE) break;
+        }
+        return out.length ? out : null;
+    }
+    function applyReply(payload, reply, conv) {
+        if (!reply) return;
+        if (!Array.isArray(reply)) { payload.replyTo = sanitizeReplyRef(reply); return; }
+        const re = sanitizeRe(reply);
+        if (!re) return;
+        payload.re = re;
+        const first = (conv?.messages || []).find(m => m.id === re[0]);
+        if (first) payload.replyTo = { id: re[0], from: String(first.mine ? state.myName : (first.from || 'Skater')).slice(0, 24) };
     }
 
     function handleIncoming(event) {
@@ -593,6 +624,11 @@ const SkateChat = (() => {
             if (state.groups[group.id]) applyTtl(group, c, meta, meta.pubkey, c.from || 'Someone');
             return;
         }
+        // v3.47: the group moved to a new key because someone was removed (custom groups; only its maker can)
+        if (c.type === 'react' && c.move === 1) {
+            if (state.groups[group.id]) onMove(group, meta, c);
+            return;
+        }
         // v3.46: a photo comes in parts, in custom groups only (never the five default rooms, whoever sends it)
         if (c.type === 'react' && c.attach === 1) {
             if (!state.groups[group.id]) return;
@@ -602,7 +638,7 @@ const SkateChat = (() => {
             const a = (state.groupAttach[key] ||= { parts: {}, ids: {}, of: c.of, mime: c.mime, ts, w: [] });
             if (a.of !== c.of) return;
             a.parts[c.part] = c.data; a.ids[c.part] = meta.id;
-            if (c.part === c.of - 1) a.ts = ts;
+            if (c.part === c.of - 1) { a.ts = ts; const re = sanitizeRe(c.re); if (re) a.re = re; }
             if (mine && meta.wrapId) a.w.push(['g', meta.wrapId]);
             if (Object.keys(a.parts).length < a.of) return;
             delete state.groupAttach[key];
@@ -612,6 +648,7 @@ const SkateChat = (() => {
             if (echo) { echo.status = 'sent'; echo.id = id; delete echo.localId; }
             else if (!group.messages.some(m => m.attachId === c.id && m.fromPubkey === meta.pubkey)) {
                 const msg = { id, attachId: c.id, type: 'image', text: '', from: c.from, fromPubkey: meta.pubkey, mine, ts: a.ts, data: { src }, status: 'sent', sealed: true };
+                if (a.re) msg.re = a.re;
                 if (a.w.length) msg.w = { l: `photo|${c.id}`, ids: a.w };
                 if (expMs) msg.exp = expMs;
                 addMessage(group, msg);
@@ -673,9 +710,12 @@ const SkateChat = (() => {
             data: c.data, replyTo: sanitizeReplyRef(c.replyTo), status: 'sent'
         };
         if (meta.sealed) { msg.sealed = true; if (mine && meta.wrapId) msg.w = { l: meta.id, ids: [['g', meta.wrapId]] }; }
+        const re = sanitizeRe(c.re);                          // v3.47
+        if (re) msg.re = re;
         if (expMs) msg.exp = expMs;
         if (!mine && !c.system && mentionsMe(msg.text)) msg.mention = true;
         const wasNew = addMessage(group, msg);
+        if (wasNew && msg.system && group.pendingMove) retryMove(group);   // v3.47: the line that says who made the group may come after a move
         if (wasNew && !mine && !c.system && ts > (group.lastReadTs || 0) && state.activeGroupId === group.id && state.viewOpen && document.visibilityState === 'visible') {
             group.lastReadTs = ts; // viewing it live: auto-read
         }
@@ -764,7 +804,7 @@ const SkateChat = (() => {
         const clean = (v, n, d) => SkateMod.clean(String(v || '')).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n) || d;
         state.invites[gid] = {
             gid, secret, name: clean(g.name, 40, 'Skating Group'), pw: !!g.pw, enc: typeof g.enc === 'string' ? g.enc.slice(0, 4000) : null,
-            listed: !!g.listed, from, fromName: clean(c.fromName, 24, 'Skater'), ts: meta.ts
+            listed: !!g.listed, owner: okPk(g.owner), from, fromName: clean(c.fromName, 24, 'Skater'), ts: meta.ts
         };
         const ids = Object.keys(state.invites);
         if (ids.length > MAX_INVITES) ids.sort((a, b) => state.invites[a].ts - state.invites[b].ts).slice(0, ids.length - MAX_INVITES).forEach(k => delete state.invites[k]);
@@ -915,7 +955,7 @@ const SkateChat = (() => {
     }
 
     function markDeleted(msg) {
-        msg.deleted = true; msg.text = ''; msg.data = null; msg.replyTo = null; delete msg.reacts; delete msg.mention;
+        msg.deleted = true; msg.text = ''; msg.data = null; msg.replyTo = null; delete msg.re; delete msg.reacts; delete msg.mention;
     }
     /** "@YourName" anywhere in the text (word-bounded, case-insensitive). */
     function mentionsMe(text) {
@@ -1100,7 +1140,7 @@ const SkateChat = (() => {
             if (a.of !== c.of) return;
             a.parts[c.part] = c.data;
             a.ids[c.part] = meta.id;
-            if (c.part === c.of - 1) a.ts = ts;
+            if (c.part === c.of - 1) { a.ts = ts; const re = sanitizeRe(c.re); if (re) a.re = re; }
             if (meta.sealed && isFromMe && meta.wrapId) a.w.push(['me', meta.wrapId]);
             if (Object.keys(a.parts).length < a.of) return;
             const b64 = Array.from({ length: a.of }, (_, i) => a.parts[i]).join('');
@@ -1118,6 +1158,7 @@ const SkateChat = (() => {
                 if (meta.sealed) msg.sealed = true;
                 if (expMs) msg.exp = expMs;
                 if (a.w.length) msg.w = { l: `photo|${c.id}`, ids: a.w };
+                if (a.re) msg.re = a.re;
                 if (was > -1) { if (thread.messages[was].reacts) msg.reacts = thread.messages[was].reacts; thread.messages[was] = msg; }
                 else { thread.messages.push(msg); thread.messages.sort((x, y) => x.ts - y.ts); applyPending(msg, isFromMe ? me : otherPubkey); }
             }
@@ -1159,6 +1200,8 @@ const SkateChat = (() => {
         };
         if (meta.sealed) { msg.sealed = true; const w = mineW(meta.label || meta.id); if (w) msg.w = w; }
         if (expMs) msg.exp = expMs;
+        const re = sanitizeRe(c.re);                          // v3.47
+        if (re) msg.re = re;
         let fresh = false;
         if (localIdx > -1) thread.messages[localIdx] = msg;
         else { thread.messages.push(msg); thread.messages.sort((a, b) => a.ts - b.ts); fresh = !isFromMe; }
@@ -1430,7 +1473,7 @@ const SkateChat = (() => {
     async function sendMessage(text, replyTo = null) {
         const groupId = state.activeGroupId;
         const group = getGroupOrRoom(groupId);
-        if (!group || !text.trim()) return false;
+        if (!group || group.closed || !text.trim()) return false;
         const trimmed = text.trim().slice(0, CONFIG.MAX_MESSAGE_LENGTH);
 
         const verdict = await SkateMod.check(trimmed, moderationOpts(group));
@@ -1440,12 +1483,12 @@ const SkateChat = (() => {
         }
 
         const payload = { type: 'chat', text: trimmed, from: state.myName };
-        if (replyTo) payload.replyTo = sanitizeReplyRef(replyTo);
+        applyReply(payload, replyTo, group);
         const exp = ttlExp(state.groups[groupId]);
         if (exp) payload.exp = exp;
 
         const localId = 'local_' + Crypto.randomHex(6);
-        const echo = { id: localId, localId, type: 'chat', text: trimmed, from: state.myName, fromPubkey: state.myPublicKey, mine: true, ts: Date.now(), replyTo: payload.replyTo || null, status: 'pending', payload, ...(exp ? { exp: exp * 1000 } : {}) };
+        const echo = { id: localId, localId, type: 'chat', text: trimmed, from: state.myName, fromPubkey: state.myPublicKey, mine: true, ts: Date.now(), replyTo: payload.replyTo || null, ...(payload.re ? { re: payload.re } : {}), status: 'pending', payload, ...(exp ? { exp: exp * 1000 } : {}) };
         group.messages.push(echo);
         notifyUpdate();
 
@@ -1469,12 +1512,12 @@ const SkateChat = (() => {
         }
 
         const payload = { type: 'chat', text: trimmed, fromName: state.myName, toName: thread.name };
-        if (replyTo) payload.replyTo = sanitizeReplyRef(replyTo);
+        applyReply(payload, replyTo, thread);
         const exp = ttlExp(thread);
         if (exp) payload.exp = exp;
 
         const localId = 'local_' + Crypto.randomHex(6);
-        thread.messages.push({ id: localId, localId, type: 'chat', text: trimmed, from: state.myName, mine: true, ts: Date.now(), replyTo: payload.replyTo || null, status: 'pending', payload, ...(exp ? { exp: exp * 1000 } : {}) });
+        thread.messages.push({ id: localId, localId, type: 'chat', text: trimmed, from: state.myName, mine: true, ts: Date.now(), replyTo: payload.replyTo || null, ...(payload.re ? { re: payload.re } : {}), status: 'pending', payload, ...(exp ? { exp: exp * 1000 } : {}) });
         notifyUpdate();
 
         const { ok, event, w } = await publishDm(to, payload);
@@ -1524,13 +1567,14 @@ const SkateChat = (() => {
         const id = Crypto.randomHex(8);
         const localId = 'local_' + id;
         const exp = ttlExp(thread);
-        thread.messages.push({ id: localId, localId, attachId: id, type: 'image', text: '', from: state.myName, mine: true, ts: Date.now(), status: 'pending', data: { src: dataUrl }, ...(exp ? { exp: exp * 1000 } : {}) });
+        const re = sanitizeRe(meta.re);                       // v3.47: a photo can be the reply
+        thread.messages.push({ id: localId, localId, attachId: id, type: 'image', text: '', from: state.myName, mine: true, ts: Date.now(), status: 'pending', data: { src: dataUrl }, ...(re ? { re } : {}), ...(exp ? { exp: exp * 1000 } : {}) });
         notifyUpdate();
         const label = `photo|${id}`, at = nowS(), fromName = meta.fromName || state.myName;
         let ok = true, last = null;
         const w = { l: label, ids: [] };
         for (let part = 0; part < of; part++) {
-            const r = await publishDm(toPubkey, { type: 'attach', id, part, of, mime, data: b64.slice(part * CH, (part + 1) * CH), fromName, ...(exp ? { exp } : {}) }, { p: SkateSeal.BULK, label, at });
+            const r = await publishDm(toPubkey, { type: 'attach', id, part, of, mime, data: b64.slice(part * CH, (part + 1) * CH), fromName, ...(re && part === of - 1 ? { re } : {}), ...(exp ? { exp } : {}) }, { p: SkateSeal.BULK, label, at });
             ok = ok && r.ok;
             if (r.event) last = r.event;
             if (r.w) w.ids.push(...r.w.ids);
@@ -1752,7 +1796,7 @@ const SkateChat = (() => {
      * in the list and on the room cards become honest "here now" numbers.
      */
     const presenceGroupId = () =>
-        (state.viewOpen && !state.activeDmRecipient && document.visibilityState === 'visible') ? state.activeGroupId : null;
+        (state.viewOpen && !state.activeDmRecipient && document.visibilityState === 'visible' && !state.groups[state.activeGroupId]?.closed) ? state.activeGroupId : null;
     function beatNow() {
         if (isInvisible()) return;
         const gid = presenceGroupId(), group = gid && getGroupOrRoom(gid);
@@ -1803,21 +1847,22 @@ const SkateChat = (() => {
      * mailbox under the group's key. The parts travel as reactions off the palette, so an app
      * from before v3.46 drops them instead of showing empty messages.
      */
-    async function sendGroupImage(groupId, dataUrl) {
+    async function sendGroupImage(groupId, dataUrl, reIds = null) {
         const group = state.groups[groupId];
         const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl || '');
-        if (!group || !m) return false;
+        if (!group || group.closed || !m) return false;
+        const re = sanitizeRe(reIds);                         // v3.47: a photo can be the reply
         const [, mime, b64] = m;
         const CH = SkateSeal.PART, of = Math.ceil(b64.length / CH);
         if (of > SkateSeal.MAX_PARTS) return false;
         const id = Crypto.randomHex(8), localId = 'local_' + id, label = `photo|${id}`, at = nowS();
         const exp = ttlExp(group);
-        group.messages.push({ id: localId, localId, attachId: id, type: 'image', text: '', from: state.myName, fromPubkey: state.myPublicKey, mine: true, ts: Date.now(), status: 'pending', data: { src: dataUrl }, ...(exp ? { exp: exp * 1000 } : {}) });
+        group.messages.push({ id: localId, localId, attachId: id, type: 'image', text: '', from: state.myName, fromPubkey: state.myPublicKey, mine: true, ts: Date.now(), status: 'pending', data: { src: dataUrl }, ...(re ? { re } : {}), ...(exp ? { exp: exp * 1000 } : {}) });
         notifyUpdate();
         let ok = true, last = null;
         const w = { l: label, ids: [] };
         for (let part = 0; part < of; part++) {
-            const payload = { type: 'react', e: 'attach', attach: 1, to: '', id, part, of, mime, data: b64.slice(part * CH, (part + 1) * CH), from: state.myName, ...(exp ? { exp } : {}) };
+            const payload = { type: 'react', e: 'attach', attach: 1, to: '', id, part, of, mime, data: b64.slice(part * CH, (part + 1) * CH), from: state.myName, ...(re && part === of - 1 ? { re } : {}), ...(exp ? { exp } : {}) };
             const r = await publishToGroup(groupId, payload, SkateMod.POW.chat, { p: SkateSeal.BULK, label, at });
             ok = ok && r.ok;
             if (r.event) last = r.event;
@@ -1854,12 +1899,12 @@ const SkateChat = (() => {
      */
     async function sendInvites(groupId, pubkeys) {
         const g = state.groups[groupId];
-        if (!g || !Array.isArray(pubkeys)) return 0;
+        if (!g || g.closed || !Array.isArray(pubkeys)) return 0;
         const list = [...new Set(pubkeys)].filter(pk => /^[0-9a-f]{64}$/.test(pk) && pk !== state.myPublicKey).slice(0, 25);
         let sent = 0;
         for (const pk of list) {
             const payload = { type: 'react', e: 'invite', invite: 1, to: '', fromName: state.myName,
-                g: { secret: g.secret, name: g.name, pw: !!g.hasPassword, enc: g.inviteEnc || null, listed: !!g.listed } };
+                g: { secret: g.secret, name: g.name, pw: !!g.hasPassword, enc: g.inviteEnc || null, listed: !!g.listed, owner: okPk(g.owner) } };
             const r = await publishDm(pk, payload, { peerOnly: true });
             if (r.ok) sent++;
             await sleep(120);
@@ -1900,10 +1945,180 @@ const SkateChat = (() => {
         saveState(true); notifyUpdate();
         return true;
     }
+    // ---------- v3.47: removing someone from a custom group ----------
+    // A custom group is its secret: whoever holds it reads everything. So removing someone moves the group to a
+    // new secret. The person who made it posts one move in the old group: the new secret sealed to each member
+    // who stays, by that member's own key, and who was removed. Each app checks the move came from the maker,
+    // opens its own copy and carries the conversation over (name, history, timer); the removed get a line and
+    // the group goes quiet for them. A move from anyone else changes nothing.
+    const MOVE_MAX = 50, REMOVE_MAX = 20;
+    function okPk(v) { return typeof v === 'string' && /^[0-9a-f]{64}$/.test(v) ? v : null; }
+    /** Who made a custom group: its own record (made here, or named by the invite that brought me in); else the one author of a "created the group" line, if exactly one. */
+    function ownerOf(g) {
+        if (!g) return null;
+        if (okPk(g.owner)) return g.owner;
+        const made = new Set((g.messages || []).filter(m => m.system && okPk(m.fromPubkey) && / created the group$/.test(m.text || '')).map(m => m.fromPubkey));
+        if (made.size !== 1) return null;
+        const pk = [...made][0];
+        if (pk === state.myPublicKey) g.owner = pk;         // a line signed by my own key: certainly mine
+        return pk;
+    }
+    const nameIn = (g, pk) => String(g?.roster?.[pk]?.name || lookupName(pk) || 'Someone').slice(0, 24);
+    const andList = (names) => (names.length < 2 ? (names[0] || 'someone') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+    /** Everyone this device knows to be in a custom group: its roster, and whoever joined or made it by their own signed line, less those whose last line was leaving. */
+    function groupMembers(groupId) {
+        const g = state.groups[groupId];
+        if (!g) return [];
+        const out = new Map();
+        for (const [pk, r] of Object.entries(g.roster || {})) if (okPk(pk)) out.set(pk, { pk, name: String(r?.name || 'Skater').slice(0, 24) });
+        const last = new Map();
+        for (const m of g.messages || []) {
+            if (!m.system || !okPk(m.fromPubkey)) continue;
+            if (/ (joined|created) the group$/.test(m.text || '')) {
+                last.set(m.fromPubkey, 'in');
+                if (!out.has(m.fromPubkey)) out.set(m.fromPubkey, { pk: m.fromPubkey, name: String(m.from || 'Skater').slice(0, 24) });
+            } else if (/ left the group$/.test(m.text || '')) last.set(m.fromPubkey, 'out');
+        }
+        for (const [pk, how] of last) if (how === 'out') out.delete(pk);
+        out.delete(state.myPublicKey);
+        return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+    }
+    function canRemove(groupId) {
+        const g = state.groups[groupId];
+        return !!g && !g.closed && !g.listed && ownerOf(g) === state.myPublicKey;
+    }
+    async function removeMembers(groupId, pubkeys) {
+        const g = state.groups[groupId], me = state.myPublicKey;
+        if (!g || g.closed) throw new Error('That group is not on this device any more');
+        if (g.listed) throw new Error('Anyone can join a public group from the list. Take it off the list first.');
+        if (ownerOf(g) !== me) throw new Error('Only the person who made the group can remove people');
+        const rm = [...new Set((pubkeys || []).filter(pk => okPk(pk) && pk !== me))].slice(0, REMOVE_MAX);
+        if (!rm.length) return null;
+        const stay = groupMembers(groupId).map(x => x.pk).filter(pk => !rm.includes(pk));
+        if (stay.length + 1 > MOVE_MAX) throw new Error(`More than ${MOVE_MAX - 1} people would move. Make a new group and invite them instead.`);   // (+1: my own key)
+        const secret = Crypto.randomHex(32), gid = Crypto.deriveGroupId(secret);
+        // the new secret for each member who stays, and for my own key too: my other devices move with me
+        const keys = [...stay, me].map(pk => [pk.slice(0, 16), NostrTools.nip44.encrypt(secret, Crypto.dmKey(state.mySecretKey, pk))]);
+        const payload = { type: 'react', e: 'move', to: '', move: 1, gid, keys, rm, from: state.myName };
+        const r = await publishToGroup(groupId, payload);
+        if (!r.ok) throw new Error('The relays did not confirm, so nothing changed. Try again.');
+        const names = andList(rm.map(pk => nameIn(g, pk)));
+        moveTo(g, secret, gid, { owner: me, rm, id: 'mv' + r.event.id, text: `You removed ${names}`,
+            echo: { gid: groupId, secret: g.secret, payload, until: Date.now() + 90 * 86400000, last: Date.now() } });
+        return { groupId: gid, removed: rm.length, moved: stay.length };
+    }
+    /** Carry a custom group over to its new key: same name, history and timer; the removed are off its roster. */
+    function moveTo(g, secret, gid, how) {
+        const old = g.id;
+        if (gid === old || state.publicRooms[gid]) return g;
+        let ng = state.groups[gid];
+        if (!ng) {
+            const { listed, listedBy, listingAt, inviteEnc, closed, closedBy, pendingMove, echo, _online, historyDone, loadingOlder, ...keep } = g;
+            ng = { ...keep, id: gid, secret, hasPassword: false, roster: { ...(g.roster || {}) }, messages: (g.messages || []).filter(m => !/^mvq/.test(m.id || '')) };
+            ng.owner = how.owner;
+            ng.movedFrom = old;
+            for (const pk of how.rm) delete ng.roster[pk];
+            if (how.echo) ng.echo = how.echo;
+            addMessage(ng, { id: how.id, type: 'chat', system: true, text: how.text, from: '', ts: how.ts || Date.now(), status: 'sent' });
+            state.groups[gid] = ng;
+        }
+        // (already in the new group, say invited there first: it stays exactly as it is. Nobody's move can
+        // name a group of mine and so become its maker here, or pour another group's history into it.)
+        delete state.groups[old];
+        state.movedGroups = { ...(state.movedGroups || {}), [old]: gid };
+        const olds = Object.keys(state.movedGroups);
+        if (olds.length > 50) delete state.movedGroups[olds[0]];
+        if (state.activeGroupId === old) state.activeGroupId = gid;
+        saveState(true);
+        if (subscribed) rekey();
+        notifyUpdate();
+        return ng;
+    }
+    // A device coming back reads newest first, so a move can arrive before the older messages it missed in the
+    // old group: it waits until the window has been read through (or 20 s, if our relay never answers), so the
+    // history it carries over is whole and the names in it are known.
+    let readGen = 0;
+    const heldMoves = new Map();
+    function applyHeldMoves(force = false) {
+        if (force !== true && readGen !== state.subGeneration) return;
+        for (const [gid, h] of [...heldMoves]) {
+            heldMoves.delete(gid);
+            if (state.groups[gid]) onMove(state.groups[gid], h.meta, h.c, true);
+        }
+    }
+    function onMove(group, meta, c, now = false) {
+        const me = state.myPublicKey;
+        if (group.closed) return;              // (my own move reaches only my other devices: the one that made it has left the old group)
+        const rm = Array.isArray(c.rm) ? c.rm.filter(okPk).slice(0, REMOVE_MAX) : [];
+        if (!/^[0-9a-f]{12}$/.test(c.gid || '') || !Array.isArray(c.keys) || c.keys.length > MOVE_MAX || !rm.length) return;
+        if (c.gid === group.id || state.publicRooms[c.gid]) return;     // never onto itself, never onto a default room
+        const owner = ownerOf(group);
+        if (owner && owner !== meta.pubkey) return;                     // not the person who made the group: nothing changes
+        const who = SkateMod.clean(String(c.from || nameIn(group, meta.pubkey))).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 24) || 'Someone';
+        if (!owner) {
+            // this device cannot tell yet who made the group (that line may still be on its way): wait for it
+            const first = !group.pendingMove;
+            group.pendingMove = { meta: { id: meta.id, pubkey: meta.pubkey, ts: meta.ts }, c: { gid: c.gid, keys: c.keys, rm, from: who } };
+            if (first) addMessage(group, { id: 'mvq' + meta.id, type: 'chat', system: true, text: `${who} gave this group a new key. This device cannot tell yet who made the group, so it stays here for now.`, from: '', ts: meta.ts, status: 'sent' });
+            saveState(); notifyUpdate();
+            return;
+        }
+        delete group.pendingMove;
+        if (!now && readGen !== state.subGeneration) {
+            heldMoves.set(group.id, { meta, c });
+            setTimeout(applyHeldMoves, 20000, true);
+            return;
+        }
+        if (rm.includes(me)) {
+            group.closed = 'removed'; group.closedBy = who;
+            addMessage(group, { id: 'mv' + meta.id, type: 'chat', system: true, text: `${who} removed you from the group`, from: '', ts: meta.ts, status: 'sent' });
+            saveState(true); if (subscribed) rekey(); notifyUpdate();
+            return;
+        }
+        const mine = c.keys.find(k => Array.isArray(k) && k[0] === me.slice(0, 16) && typeof k[1] === 'string' && k[1].length < 600);
+        let secret = null;
+        if (mine) { try { secret = NostrTools.nip44.decrypt(mine[1], Crypto.dmKey(state.mySecretKey, meta.pubkey)); } catch {} }
+        if (mine && (!/^[0-9a-f]{64}$/.test(secret || '') || Crypto.deriveGroupId(secret) !== c.gid)) return;   // a key that does not open: not a real move
+        if (mine && Object.values(state.publicRoomSecrets || {}).includes(secret)) return;   // a default room's key (theirs are public): not a group of anyone's
+        if (!mine) {
+            // the maker's app did not know this device was here
+            group.closed = 'moved'; group.closedBy = who;
+            addMessage(group, { id: 'mv' + meta.id, type: 'chat', system: true, text: `${who} gave this group a new key, and this device was not on the list. Ask ${who} to invite you again.`, from: '', ts: meta.ts, status: 'sent' });
+            saveState(true); if (subscribed) rekey(); notifyUpdate();
+            return;
+        }
+        const names = andList(rm.map(pk => nameIn(group, pk)));
+        moveTo(group, secret, c.gid, { owner: meta.pubkey, rm, id: 'mv' + meta.id, ts: meta.ts, text: `${meta.pubkey === me ? 'You' : who} removed ${names}` });
+    }
+    function retryMove(group) {
+        const pm = group.pendingMove;
+        if (!pm || !ownerOf(group)) return;
+        delete group.pendingMove;
+        onMove(group, pm.meta, pm.c);
+    }
+    /** For 90 days after a removal the maker's app says the move again in the old group once a week, so a member who was away still finds it within the month their app reads back. */
+    let echoing = false;
+    function echoMoves() {
+        if (echoing || !subscribed || !state.mySecretKey) return;
+        const now = Date.now();
+        for (const g of Object.values(state.groups)) {
+            const e = g.echo;
+            if (!e) continue;
+            if (!(now < e.until) || !/^[0-9a-f]{64}$/.test(e.secret || '')) { delete g.echo; saveState(); continue; }
+            if (now - (e.last || 0) < 7 * 86400000) continue;
+            let pack = null;
+            try { pack = SkateSeal.group(state.mySecretKey, state.myPublicKey, e.gid, Crypto.groupKey(e.secret), e.payload, {}); } catch {}
+            if (!pack) { delete g.echo; saveState(); continue; }
+            echoing = true;
+            sendPack(pack).then(r => { if (r.ok) { e.last = Date.now(); saveState(); } }).catch(() => {}).finally(() => { echoing = false; });
+            return;                                                     // one a round
+        }
+    }
+
     async function acceptGroupInvite(gid) {
         const i = state.invites[gid];
         if (!i) return null;
-        const r = joinBySecret(i.secret, i.name, { hasPassword: !!i.pw, inviteEnc: i.enc || null, listed: !!i.listed });   // throws at the group limit
+        const r = joinBySecret(i.secret, i.name, { hasPassword: !!i.pw, inviteEnc: i.enc || null, listed: !!i.listed, ...(okPk(i.owner) ? { owner: i.owner } : {}) });   // throws at the group limit
         delete state.invites[gid];
         saveState(true); notifyUpdate();
         return r;
@@ -2068,7 +2283,7 @@ const SkateChat = (() => {
 
         const secret = Crypto.randomHex(32);
         const groupId = Crypto.deriveGroupId(secret);
-        const extra = { hasPassword: false };
+        const extra = { hasPassword: false, owner: state.myPublicKey };   // v3.47: who made it (only they can remove people)
         // v3.46: a public group is listed in New for anyone to find and join (no password: anyone means anyone)
         if (options.listed) { extra.listed = true; extra.listedBy = true; options.password = null; }
 
@@ -2094,7 +2309,9 @@ const SkateChat = (() => {
         if (Object.keys(state.groups).length >= CONFIG.MAX_GROUPS) throw new Error(`Max ${CONFIG.MAX_GROUPS} private groups`);
         const groupId = Crypto.deriveGroupId(secret);
         if (!state.groups[groupId]) {
-            state.groups[groupId] = makeGroup(groupId, name || 'Skating Group', secret, extra);
+            const ex = { ...extra };
+            if (!okPk(ex.owner)) delete ex.owner;                // v3.47: only a well-formed key
+            state.groups[groupId] = makeGroup(groupId, name || 'Skating Group', secret, ex);
             if (subscribed) rekey();
             publishToGroup(groupId, { type: 'chat', text: `${state.myName} joined the group`, from: state.myName, system: true });
             Notify.toast('Joined the group! 🎉', 'success');
@@ -2114,25 +2331,26 @@ const SkateChat = (() => {
         const group = state.groups[groupId];
         if (!group) return null;
         const base = `${window.location.origin}${window.location.pathname}`;
+        const o = okPk(group.owner) ? `.${group.owner}` : '';   // v3.47: who made it, so the one joining knows whose moves to follow
         if (group.hasPassword && group.inviteEnc) {
-            return { url: `${base}#j=${group.id}.${b64u(group.inviteEnc)}.${b64u(group.name)}`, hasPassword: true };
+            return { url: `${base}#j=${group.id}.${b64u(group.inviteEnc)}.${b64u(group.name)}${o}`, hasPassword: true };
         }
-        return { url: `${base}#i=${group.secret}.${b64u(group.name)}`, hasPassword: false };
+        return { url: `${base}#i=${group.secret}.${b64u(group.name)}${o}`, hasPassword: false };
     }
 
     function parseInviteHash(rawHash) {
         const hash = (rawHash || '').replace(/^#/, '');
         if (!hash) return null;
         if (hash.startsWith('i=')) {
-            const [secret, nameB64] = hash.slice(2).split('.');
+            const [secret, nameB64, owner] = hash.slice(2).split('.');
             if (!secret || !/^[0-9a-f]{32,64}$/i.test(secret)) return null;
-            return { mode: 'open', secret: secret.toLowerCase(), name: nameB64 ? unb64u(nameB64) : null };
+            return { mode: 'open', secret: secret.toLowerCase(), name: nameB64 ? unb64u(nameB64) : null, owner: okPk(owner) };
         }
         if (hash.startsWith('j=')) {
-            const [groupId, encB64, nameB64] = hash.slice(2).split('.');
+            const [groupId, encB64, nameB64, owner] = hash.slice(2).split('.');
             const enc = encB64 ? unb64u(encB64) : null;
             if (!groupId || !enc) return null;
-            return { mode: 'password', groupId, enc, name: nameB64 ? unb64u(nameB64) : null };
+            return { mode: 'password', groupId, enc, name: nameB64 ? unb64u(nameB64) : null, owner: okPk(owner) };
         }
         if (hash.length >= 32 && /^[0-9a-f]+$/i.test(hash)) {
             // legacy v2 link: the whole hash is (or hashes to) the secret
@@ -2143,7 +2361,7 @@ const SkateChat = (() => {
 
     async function acceptInvite(invite, password = null) {
         if (invite.mode === 'open') {
-            return joinBySecret(invite.secret, invite.name);
+            return joinBySecret(invite.secret, invite.name, okPk(invite.owner) ? { owner: invite.owner } : {});
         }
         if (invite.mode === 'legacy') {
             const secret = invite.raw.length === 64 ? invite.raw : await Crypto.sha256(invite.raw);
@@ -2155,7 +2373,7 @@ const SkateChat = (() => {
             let secret = null;
             try { secret = NostrTools.nip44.decrypt(invite.enc, Crypto.groupKey(pwKeyHex)); } catch {}
             if (!secret || Crypto.deriveGroupId(secret) !== invite.groupId) throw new Error('Wrong password for this group');
-            return joinBySecret(secret, invite.name, { hasPassword: true, inviteEnc: invite.enc });
+            return joinBySecret(secret, invite.name, { hasPassword: true, inviteEnc: invite.enc, ...(okPk(invite.owner) ? { owner: invite.owner } : {}) });
         }
         throw new Error('Invalid invite link');
     }
@@ -2163,6 +2381,7 @@ const SkateChat = (() => {
     async function renameGroup(groupId, newName) {
         const group = state.groups[groupId];
         if (!group) throw new Error('Only private groups can be renamed');
+        if (group.closed) throw new Error('This group is closed');
         const name = (newName || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
         if (!name) throw new Error('Give the group a name');
         if (SkateMod.checkLocal(name)) throw new Error('That name won\'t fly here');
@@ -2180,8 +2399,8 @@ const SkateChat = (() => {
         const isPublic = !!state.publicRooms[groupId];
         const group = isPublic ? state.publicRooms[groupId] : state.groups[groupId];
         if (!group) return;
-        sendBye([groupId]); // clear the "still online" ghost for everyone else
-        if (!isPublic) publishToGroup(groupId, { type: 'chat', text: `${state.myName} left the group`, from: state.myName, system: true });
+        if (!group.closed) sendBye([groupId]); // clear the "still online" ghost for everyone else (a closed group: nobody to tell)
+        if (!isPublic && !group.closed) publishToGroup(groupId, { type: 'chat', text: `${state.myName} left the group`, from: state.myName, system: true });
         if (isPublic) delete state.publicRooms[groupId];
         else delete state.groups[groupId];
         if (state.activeGroupId === groupId) {
@@ -2585,8 +2804,13 @@ const SkateChat = (() => {
         };
         const mergeGroups = (local, theirs) => {
             for (const [id, g] of Object.entries(theirs || {})) {
-                if (!local[id]) { local[id] = migrateGroupShape(g); resub = true; continue; }   // joined there: its boxes may open here now
+                if (!local[id]) {
+                    if ((state.movedGroups || {})[id]) continue;                                 // v3.47: moved on here already
+                    local[id] = migrateGroupShape(g); resub = true; continue;                     // joined there: its boxes may open here now
+                }
                 const mine = local[id];
+                if (g.closed && !mine.closed) { mine.closed = g.closed; mine.closedBy = g.closedBy; resub = true; }   // v3.47
+                if (okPk(g.owner) && !mine.owner) mine.owner = g.owner;
                 mergeMsgs(mine.messages, g.messages);
                 mine.lastReadTs = Math.max(mine.lastReadTs || 0, g.lastReadTs || 0);
                 if ((g.renamedAt || 0) > (mine.renamedAt || 0)) { mine.name = g.name; mine.renamedAt = g.renamedAt; }
@@ -2598,7 +2822,8 @@ const SkateChat = (() => {
                 }
             }
             for (const id of Object.keys(local)) {
-                if (!(theirs || {})[id] && !local[id].messages.some(m => m.localId)) delete local[id];   // left elsewhere
+                const stale = local[id].movedFrom && (theirs || {})[local[id].movedFrom];          // v3.47: that tab has not seen the move yet
+                if (!(theirs || {})[id] && !stale && !local[id].messages.some(m => m.localId)) delete local[id];   // left elsewhere
             }
         };
         mergeGroups(state.groups, p.groups);
@@ -2617,6 +2842,7 @@ const SkateChat = (() => {
         // v3.46: invites decided in the other tab are decided here too; new ones there arrive here as well
         if (p.invites && p.invites.owner === state.invitesOwner && p.invites.items && typeof p.invites.items === 'object') state.invites = { ...p.invites.items };
         if (Array.isArray(p.hiddenListings)) state.hiddenListings = [...new Set([...state.hiddenListings, ...p.hiddenListings])].slice(-200);
+        if (p.movedGroups && typeof p.movedGroups === 'object') state.movedGroups = { ...p.movedGroups, ...(state.movedGroups || {}) };   // v3.47
         // v3.43: the copy-over's progress, whichever tab made it
         for (const [pk, m] of Object.entries(p.migration || {})) {
             const mine = state.migration[pk];
@@ -2690,7 +2916,7 @@ const SkateChat = (() => {
         subscribed = true;
         startPresence();
         purgeExpired();
-        if (!purgeTimer) purgeTimer = setInterval(() => { if (booted) purgeExpired(); }, 30000);
+        if (!purgeTimer) purgeTimer = setInterval(() => { if (booted) { purgeExpired(); echoMoves(); } }, 30000);
 
         // Tell the room you're gone the moment the tab closes — kills the
         // "2 online" ghost. pagehide (not visibilitychange) so tab switches
@@ -2788,6 +3014,8 @@ const SkateChat = (() => {
         // v3.46
         sendGroupImage, inviteCandidates, sendInvites, getRequests, acceptRequest, declineRequest, block,
         acceptGroupInvite, declineGroupInvite, fetchListings, joinListed, hideListing, unlistGroup, setDisappearing,
+        // v3.47
+        groupMembers, canRemove, removeMembers, ownerOf: (gid) => ownerOf(state.groups[gid]), _echoMoves: echoMoves,
         ttlOf: (kind, id) => ((kind === 'dm' ? state.dmThreads[id] : state.groups[id])?.ttl || 0),
         isRequest: (pk) => isRequest(state.dmThreads[pk]),
         exportBundle, importBundle,

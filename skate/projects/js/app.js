@@ -30,8 +30,19 @@ window.SkateApp = (() => {
         Object.entries(raw).forEach(([cat, sel]) => {
             if (!cats.has(cat)) return;
             if (sel === 'all') out[cat] = 'all';
-            else if (Array.isArray(sel)) { const v = sel.filter(x => subs.has(x)); if (v.length) out[cat] = v; }
+            else if (Array.isArray(sel)) {
+                // v3.47: "Women & girls" is no longer an age group but a switch (sanitizeWomen picks it up)
+                const v = sel.filter(x => subs.has(x) && x !== 'women');
+                if (v.length) out[cat] = v; else if (sel.includes('women')) out[cat] = 'all';
+            }
         });
+        return out;
+    }
+    /** v3.47: Women & girls only, per kind of skating ({cat: true}). A filter saved with the old "Women & girls" age group ticked comes back as the switch. */
+    function sanitizeWomen(raw, typesRaw) {
+        const out = {}, cats = new Set(CFG.programTypes.map(t => t.id));
+        if (raw && typeof raw === 'object') Object.entries(raw).forEach(([c, on]) => { if (on === true && cats.has(c)) out[c] = true; });
+        if (typesRaw && typeof typesRaw === 'object') Object.entries(typesRaw).forEach(([c, sel]) => { if (Array.isArray(sel) && sel.includes('women') && cats.has(c)) out[c] = true; });
         return out;
     }
     /** Persisted hockey kind → null (any kind) or [one kind] (v3.12.3: one at a time; "other" is never a choice). */
@@ -50,6 +61,7 @@ window.SkateApp = (() => {
         // type), cities ([] = everywhere), paidVisible, rinkScope, sort.
         // Session-only: day, age, savedOnly, showPast, nearRink.
         types: sanitizeTypes(SkateSettings.get('typeSel')),
+        womenOnly: sanitizeWomen(SkateSettings.get('womenOnly'), SkateSettings.get('typeSel')),   // v3.47: {cat: true}
         kinds: sanitizeKinds(SkateSettings.get('hockeyKinds')),   // v3.12.2: null = every kind of hockey
         cities: Array.isArray(SkateSettings.get('cities')) ? SkateSettings.get('cities').filter(c => typeof c === 'string') : [],
         day: '',                       // '' | 'today' | 'tomorrow' | 'weekend' | weekday name
@@ -77,7 +89,7 @@ window.SkateApp = (() => {
         expandedCats: {},              // Filters sheet: which categories show their age groups
         activeGuideId: null, guideCat: '',
         chatOpen: false, chatFilter: 'all',
-        replyTo: null,                 // chat reply {id, from, text}
+        replyTos: [],                  // v3.47: what the reply being written answers ({id, who, what}, up to 5)
         guideReply: null,              // guide comment reply {id, name}
         shareCtx: null,                // {type:'program'|'guide', payload}
         pendingInvite: null,
@@ -125,10 +137,13 @@ window.SkateApp = (() => {
          * 'women' | 'older' | 'child' | 'youth' | 'adult' | 'all'. Drives the
          * age-group checkboxes under each category in Filters.
          */
-        subType(p) {
+        subType(p) { return P.isWomen(p) ? 'women' : P.ageGroup(p); },
+        /** v3.47: a session only for women and girls (its title says so). */
+        isWomen(p) { return /women|girls|ladies|female/.test(P.activity(p).toLowerCase()); },
+        /** v3.47: the age group alone, whoever the session is for: 'older' | 'child' | 'youth' | 'adult' | 'all'. */
+        ageGroup(p) {
             const a = ' ' + P.activity(p).toLowerCase() + ' ';
             const min = P.age(p['Age Min']), max = P.age(p['Age Max']);
-            if (/women|girls|ladies|female/.test(a)) return 'women';
             if (/older adult|senior|\b5[05]\+|\b6[05]\+/.test(a) || (min != null && min >= 50)) return 'older';
             if (/child|\btot\b|parent|family|\bkids?\b|preschool|under 4/.test(a) || (max != null && max <= 12)) return 'child';
             if (/youth|teen|junior/.test(a) || (min != null && min >= 13 && max != null && max <= 19)) return 'youth';
@@ -140,11 +155,14 @@ window.SkateApp = (() => {
         city(p) { return CFG.sourceInfo[p.Source || 'city']?.city || p.District || 'Toronto'; },
 
         /** Type filter: {} = everything; per category 'all' or a list of sub-types. */
-        matchesTypes(p, types = S.types, kinds = S.kinds) {
+        matchesTypes(p, types = S.types, kinds = S.kinds, women = S.womenOnly) {
             if (!Object.keys(types).length) return true;
             const cat = P.category(p), sel = types[cat];
             if (!sel) return false;
-            if (sel !== 'all' && !sel.includes(P.subType(p))) return false;
+            if (women && women[cat]) {
+                // v3.47: the switch keeps only sessions for women and girls; the ages ticked then mean their real age
+                if (!P.isWomen(p) || (sel !== 'all' && !sel.includes(P.ageGroup(p)))) return false;
+            } else if (sel !== 'all' && !sel.includes(P.subType(p))) return false;
             // v3.12.2: hockey can also be narrowed by kind, together with the ages
             return !(cat === 'hockey' && Array.isArray(kinds) && kinds.length && !kinds.includes(P.hockeyKind(p)));
         },
@@ -185,6 +203,13 @@ window.SkateApp = (() => {
             if (min != null) return `<span class="age-badge">${min >= 18 ? 'Adults' : 'Ages'} ${min}+</span>`;
             if (max != null) return `<span class="age-badge">Up to ${max}</span>`;
             return '<span class="age-badge all-ages">All Ages</span>';
+        },
+        /** v3.47: who may come, on a session only for women and girls ("Women only", "Girls only"): a hard limit, so it shows. */
+        womenBadge(p) {
+            if (!P.isWomen(p)) return '';
+            const ag = P.ageGroup(p);
+            const who = ag === 'child' || ag === 'youth' ? 'Girls only' : ag === 'adult' || ag === 'older' ? 'Women only' : 'Women & girls only';
+            return `<span class="women-badge" title="Only for women and girls">${who}</span>`;
         }
     };
 
@@ -688,7 +713,8 @@ window.SkateApp = (() => {
             const parts = [];
             if (cat === 'hockey' && Array.isArray(S.kinds) && S.kinds.length) parts.push(S.kinds.length === 1 ? KIND_OF(S.kinds[0]).short : `${KIND_OF(S.kinds[0]).short} +${S.kinds.length - 1}`);
             if (sel !== 'all') parts.push(sel.length === 1 ? SUB_LABEL(sel[0]) : `${SUB_LABEL(sel[0])} +${sel.length - 1}`);
-            pills.push({ key: `type:${cat}`, label: `${CAT_LABEL(cat)}${parts.length ? ': ' + parts.join(', ') : ''}`, ages: subsPresentFor(cat).length > 1 || (cat === 'hockey' && kindsPresent().length > 1) });
+            if (womenOn(cat)) parts.unshift('Women & girls');                 // v3.47: the switch is on (and its sessions wear a tag)
+            pills.push({ key: `type:${cat}`, label: `${CAT_LABEL(cat)}${parts.length ? ': ' + parts.join(', ') : ''}`, ages: subsPresentFor(cat).length > 1 || hasWomen(cat) || (cat === 'hockey' && kindsPresent().length > 1) });
         });
         const present = otherMembersAll();
         const onMembers = present.filter(c => S.types[c]);
@@ -767,66 +793,6 @@ window.SkateApp = (() => {
     }
     /** The schedule is being scrolled: a telling that is waiting its turn waits until the scrolling stops. */
     function noticeWait() { if (noticeArmed) noticeSoon(2500); }
-
-    /* ---------- v3.30, for one week (CFG.nameMoved.until): the rink's name changed its job ----------
-     * Until v3.28 a rink's name opened Google Maps and a small "toronto.ca" chip opened its page; now the name is the
-     * page and Directions is a button. A returning visitor is told once, two ways and nothing added to the screen:
-     *  - the blue jay flies to the first rink name in view and says it (it counts as told once the line has been up
-     *    2.5 seconds; cut short, it tries twice more when things are quiet, then again on the next visit);
-     *  - whoever taps a name before having read that gets the same line with both ways on (the page, Directions)
-     *    in place of a page they did not expect.
-     * A new visitor never sees either (init marks them told). After the date none of this runs: it can all be deleted,
-     * with `nameMoved` in config.js, the two calls (the list's click table, Render.programs) and the line in init.
-     */
-    const NAME_MOVED_LINE = 'New: a rink\'s name now opens its official page. Directions has its own button.';
-    const nameMovedDue = () => !SkateSettings.get('nameMovedTold') && !!CFG.nameMoved && SkateTime.todayKey() <= CFG.nameMoved.until;
-    let nameMovedTries = 0, nameMovedTimer = 0, nameMovedArmed = false, nameMovedOn = false;
-    const nameInView = () => [...document.querySelectorAll('#program-list a.where-link')].find(a => { const r = a.getBoundingClientRect(); return r.width > 0 && r.top > 90 && r.bottom < innerHeight - 40; });
-    /**
-     * Have the bird say it, `delay` ms from now. v3.35: three tries a visit, not one. The bird drops what it is saying on
-     * any scroll or resize anywhere, even while still on its way: a stray one as the page settled, or a visitor who
-     * starts scrolling at once (most do), meant the notice was never seen that visit. Cut short before it was read, it
-     * is asked again a few seconds later; and while the visitor is scrolling it waits for them to stop (nameMovedWait).
-     */
-    function nameMovedSoon(delay) {
-        clearTimeout(nameMovedTimer);
-        nameMovedArmed = false;
-        if (!nameMovedDue() || nameMovedTries >= 3) return;
-        nameMovedArmed = true;
-        nameMovedTimer = setTimeout(() => {
-            nameMovedArmed = false;
-            if (!nameMovedDue() || S.mapMode || S.calMode || !window.SkateBird || typeof SkateBird.point !== 'function' || SkateBird.pointing) return;
-            const link = nameInView();
-            if (!link) return;                                   // no name to stand on just now: the next list drawn, or the next pause in scrolling, asks again
-            nameMovedTries++;
-            nameMovedOn = !!SkateBird.point(link, NAME_MOVED_LINE, {
-                direct: true, ms: 12000,
-                onShown: () => setTimeout(() => { if (SkateBird.pointing) SkateSettings.note('nameMovedTold', true); }, 2500),   // (noted, not set: a set redraws the list under the bird)
-                onEnd: () => { nameMovedOn = false; nameMovedSoon(4000); }
-            });
-        }, delay);
-    }
-    /** After each drawing of the list: the name under the bird is a new element and gets its mark again; or the first telling gets under way. */
-    function nameMovedTip() {
-        if (nameMovedOn && window.SkateBird && SkateBird.pointing) { const again = nameInView(); if (again) again.classList.add('jay-points'); return; }
-        if (!nameMovedArmed && !nameMovedTries && !S.mapMode && !S.calMode) nameMovedSoon(1400);
-    }
-    /** The schedule is being scrolled: a telling that is waiting its turn waits until the scrolling stops. */
-    function nameMovedWait() { if (nameMovedArmed) nameMovedSoon(2500); }
-    /** A tap on a rink's name while the visitor has not been told yet: say it, and offer both ways on. Told, or the week over: the link is a link. */
-    function nameMovedTap(a, e) {
-        if (!nameMovedDue() || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        e.preventDefault();
-        SkateSettings.note('nameMovedTold', true);               // noted, not set: a set redraws the list, and the menu would lose the name it hangs from
-        if (window.SkateBird && SkateBird.pointing) SkateBird.hush();
-        const card = a.closest('.program-item'), dir = card && card.querySelector('.go-btn.dir');
-        const p = card && S.filtered.find(x => P.id(x) === card.dataset.pid);
-        Popover.open(a, [
-            { node: el('p', { class: 'popover-note' }, ['A rink\'s name now opens its official page. Directions has its own button.']) },
-            { label: `Open its page on ${p ? officialSite(p) : 'the official site'} ↗`, onClick: () => window.open(a.href, '_blank', 'noopener') },
-            ...(dir ? [{ label: 'Directions in Google Maps ↗', onClick: () => window.open(dir.href, '_blank', 'noopener') }] : [])
-        ], 'New');
-    }
 
     /** v3.28: on a phone the pills are one row that slides sideways; a fade on the right edge says there are more that way. */
     function pillsEdge() {
@@ -954,6 +920,17 @@ window.SkateApp = (() => {
                     const by = ((f.subsBy ||= {})[kd] ||= {});            // the ages inside each kind
                     by[st] = (by[st] || 0) + 1;
                 }
+                if (st === 'women') {                                  // v3.47: the switch's side, by real age
+                    const ag = P.ageGroup(p);
+                    f.wn = (f.wn || 0) + 1;
+                    (f.wsubs ||= {})[ag] = (f.wsubs[ag] || 0) + 1;
+                    if (k === 'hockey') {
+                        const kd = P.hockeyKind(p);
+                        (f.wkinds ||= {})[kd] = (f.wkinds[kd] || 0) + 1;
+                        const wb = ((f.wsubsBy ||= {})[kd] ||= {});
+                        wb[ag] = (wb[ag] || 0) + 1;
+                    }
+                }
             }
             else if (ci && !pv) {                                    // v3.15.1: what Free only is hiding, per kind
                 const k = P.category(p), f = (cats[k] ||= { n: 0, subs: {} });
@@ -974,14 +951,15 @@ window.SkateApp = (() => {
     let inDataMemo = null;
     const inData = () => {
         if (!inDataMemo || inDataMemo.of !== S.programs) {
-            const cities = new Set(), cats = new Set(), ages = new Map(), kindAges = new Map();
+            const cities = new Set(), cats = new Set(), ages = new Map(), kindAges = new Map(), womenAges = new Map(), kindWomen = new Map();
             const add = (m, k, v) => { if (!m.has(k)) m.set(k, new Set()); m.get(k).add(v); };
             S.programs.forEach(p => {
                 const c = P.category(p), st = P.subType(p);
                 cities.add(P.city(p)); cats.add(c); add(ages, c, st);
                 if (c === 'hockey') add(kindAges, P.hockeyKind(p), st);
+                if (st === 'women') { const ag = P.ageGroup(p); add(womenAges, c, ag); if (c === 'hockey') add(kindWomen, P.hockeyKind(p), ag); }   // v3.47
             });
-            inDataMemo = { of: S.programs, cities, cats, ages, kindAges };
+            inDataMemo = { of: S.programs, cities, cats, ages, kindAges, womenAges, kindWomen };
         }
         return inDataMemo;
     };
@@ -992,7 +970,12 @@ window.SkateApp = (() => {
         return ((ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)) || a.localeCompare(b);
     });
     /** The age groups a kind of skating has in the data at all (v3.15.2: not only those left after your other filters). */
-    const subsPresentFor = (cat) => CFG.subTypes.map(x => x.id).filter(id => (inData().ages.get(cat) || new Set()).has(id));
+    const subsPresentFor = (cat) => CFG.subTypes.map(x => x.id).filter(id => id !== 'women' && (inData().ages.get(cat) || new Set()).has(id));
+    /* v3.47: "Women & girls only", a switch per kind of skating under its ages (not an age group any more) */
+    const womenOn = (cat) => !!(S.womenOnly && S.womenOnly[cat]);
+    const hasWomen = (cat) => inData().womenAges.has(cat);
+    /** How many sessions the switch holds: of the hockey kind picked, if one is. */
+    const womenCount = (cat, f) => (cat === 'hockey' && kindNow() ? ((f.wkinds || {})[kindNow()] || 0) : (f.wn || 0));
     /* v3.12.2: the kinds of hockey in this dataset, in their set order */
     const KIND_OF = (id) => CFG.hockeyKinds.find(k => k.id === id) || { id, label: id, short: id };
     /* v3.15: the kinds of hockey in the data at all, whatever the other filters: both are always offered
@@ -1009,14 +992,19 @@ window.SkateApp = (() => {
     /** The one hockey kind picked, or '' for any (v3.12.3). */
     const kindNow = () => (S.types.hockey && Array.isArray(S.kinds) && S.kinds.length === 1 ? S.kinds[0] : '');
     /** A category's age counts: for hockey with one kind ticked, the ages inside that kind. */
-    const ageCounts = (cat, facet) => (cat === 'hockey' && kindNow() ? ((facet.subsBy || {})[kindNow()] || {}) : (facet.subs || {}));
+    const ageCounts = (cat, facet) => {
+        const w = womenOn(cat);                                   // v3.47: with the switch on, the women's and girls' sessions by age
+        if (cat === 'hockey' && kindNow()) return ((w ? facet.wsubsBy : facet.subsBy) || {})[kindNow()] || {};
+        return (w ? facet.wsubs : facet.subs) || {};
+    };
     /** The age groups worth offering: those with sessions (in the kind picked), and any already picked. */
     const agesShown = (cat, facet) => {
         // v3.15.2: every age group the kind has in the data (for hockey with one kind ticked, that kind's),
         // whatever your other filters leave: Figure's Adult group vanished whenever Toronto or Free only left none.
         // Only a group the kind never has is not offered; one already picked always is.
-        const sel = S.types[cat], known = (cat === 'hockey' && kindNow() ? inData().kindAges.get(kindNow()) : inData().ages.get(cat)) || new Set();
-        return CFG.subTypes.filter(x => known.has(x.id) || (Array.isArray(sel) && sel.includes(x.id)));
+        const w = womenOn(cat), d = inData();
+        const sel = S.types[cat], known = (cat === 'hockey' && kindNow() ? (w ? d.kindWomen : d.kindAges).get(kindNow()) : (w ? d.womenAges : d.ages).get(cat)) || new Set();
+        return CFG.subTypes.filter(x => x.id !== 'women' && (known.has(x.id) || (Array.isArray(sel) && sel.includes(x.id))));   // v3.47: Women & girls is the switch below them
     };
     const subMenuTitle = (cat) => (cat === 'hockey' && kindsPresent().length > 1 ? 'Hockey: kind and age' : CAT_LABEL(cat) + ': age groups');
 
@@ -1060,10 +1048,11 @@ window.SkateApp = (() => {
             const ageN = ageCounts(cat.id, facet);
             const kindsHere = cat.id === 'hockey' ? CFG.hockeyKinds.filter(k => kindsPresent().includes(k.id)) : [];
             const hasKinds = kindsHere.length > 1, hasAges = subsPresent.length > 1;
-            const hasSubs = hasAges || hasKinds;
+            const hasW = hasWomen(cat.id) || womenOn(cat.id);       // v3.47: the switch under the ages
+            const hasSubs = hasAges || hasKinds || hasW;
             const what = hasKinds ? (hasAges ? 'Kind & ages' : 'Kind') : 'Ages';
             const pick = S.expandedCats[cat.id];   // undefined = auto, true/false = the reader's last tap
-            const narrowed = !!sel && (sel !== 'all' || (hasKinds && Array.isArray(S.kinds)));
+            const narrowed = !!sel && (sel !== 'all' || (hasKinds && Array.isArray(S.kinds)) || womenOn(cat.id));
             const open = hasSubs && (pick === true || (pick !== false && narrowed));
             const row = el('div', { class: `fcat type-${cat.id}` + (sel ? ' on' : '') });
             row.appendChild(check(withPaid(cat.label, facet.paidHidden), !!sel, { type: cat.id }, ' cat'));
@@ -1078,7 +1067,7 @@ window.SkateApp = (() => {
                     subs.appendChild(el('div', { class: 'fsubs-head' }, ['Kind']));
                     kindsHere.forEach(k => {
                         const c = check(withPaid(k.label, (facet.kindsPaid || {})[k.id]), !!sel && (!Array.isArray(S.kinds) || S.kinds.includes(k.id)), { kind: k.id });
-                        c.appendChild(count((facet.kinds || {})[k.id] || 0));
+                        c.appendChild(count(((womenOn(cat.id) ? facet.wkinds : facet.kinds) || {})[k.id] || 0));   // v3.47: the switch's side when on
                         subs.appendChild(c);
                     });
                     if (hasAges) subs.appendChild(el('div', { class: 'fsubs-head' }, [kindNow() ? `Ages in ${KIND_OF(kindNow()).label.toLowerCase()}` : 'Ages']));
@@ -1089,6 +1078,12 @@ window.SkateApp = (() => {
                     c.appendChild(count(ageN[x.id] || 0));
                     subs.appendChild(c);
                 });
+                if (hasW) {
+                    // v3.47: only sessions for women and girls, at the ages ticked above
+                    const c = check('Women & girls only', !!sel && womenOn(cat.id), { women: cat.id }, ' fwomen');
+                    c.appendChild(count(womenCount(cat.id, facet)));
+                    subs.appendChild(c);
+                }
                 host.appendChild(subs);
             }
         };
@@ -1409,7 +1404,6 @@ window.SkateApp = (() => {
         list.dataset.firstDay = items.length ? P.dateStr(items[0]).slice(0, 10) : '';
         spyDay();
         topButton();                    // a new list starts wherever the panel stands
-        nameMovedTip();                 // v3.30, for one week
         Render.showMore(filtered.length - items.length);
     };
 
@@ -1911,7 +1905,7 @@ window.SkateApp = (() => {
                 ${goHtml}
                 ${alertHtml}${unverifiedHtml}
                 <div class="program-footer">
-                    <div class="program-badges">${P.tagFor(p)}${P.ageBadge(p)}${isOutdoor(p) ? '<span class="ice-badge" title="Outdoor ice. It can close in warm, wet or very cold weather.">Outdoor</span>' : ''}${price}${padsBadge}${factsBadge}${lendBadge}${spotsBadge}</div>
+                    <div class="program-badges">${P.tagFor(p)}${P.ageBadge(p)}${P.womenBadge(p)}${isOutdoor(p) ? '<span class="ice-badge" title="Outdoor ice. It can close in warm, wet or very cold weather.">Outdoor</span>' : ''}${price}${padsBadge}${factsBadge}${lendBadge}${spotsBadge}</div>
                     <div class="program-actions">${actionHtml}</div>
                     <div class="program-links">${registerLink}</div>
                     ${noteBadge ? `<div class="program-note">${noteBadge}</div>` : ''}
@@ -2035,10 +2029,27 @@ window.SkateApp = (() => {
         $('chats-convo-mode').classList.toggle('hidden', !S.chatOpen);
     };
 
-    Render.replyRef = function (r) {
-        if (!r) return '';
-        const mid = r.id && /^[0-9a-f_]{1,64}$/i.test(r.id) ? ` data-ref="${r.id}"` : '';
-        return `<div class="reply-ref"${mid}>↩ <strong>${escapeHtml(r.from || '')}</strong> ${escapeHtml(r.text || '')}</div>`;
+    /** What a message says in one short line (a reply chip, a quote). */
+    function gistOf(m) {
+        const t = m.type === 'image' ? '📷 Photo' : m.type === 'share' ? `📍 ${m.data?.activity || 'A session'}` : m.type === 'guide' ? `📘 ${m.data?.title || 'A guide'}` : String(m.text || '');
+        return t.replace(/\s+/g, ' ').slice(0, 120);
+    }
+    /**
+     * v3.47: what a reply answers, drawn from this device's own copy of each message and never from words the
+     * replier sent (older apps sent a few): a quote cannot be made up, an unsent or expired message stays gone,
+     * an edit shows as edited. Whatever is not here reads "Earlier message".
+     */
+    Render.replyRefs = function (m, pool) {
+        const ids = Array.isArray(m.re) && m.re.length ? m.re : (m.replyTo ? [m.replyTo.id || ''] : []);
+        if (!ids.length) return '';
+        const lines = ids.slice(0, 5).map(id => {
+            const t = id && pool && pool.get(id);
+            if (!t) return '<div class="reply-ref gone">↩ <em>Earlier message</em></div>';
+            if (t.deleted) return '<div class="reply-ref gone">↩ <em>Message unsent</em></div>';
+            if (!t.mine && t.fromPubkey && SkateChat.Mutes.has(t.fromPubkey)) return '<div class="reply-ref gone">↩ <em>From someone you muted</em></div>';
+            return `<div class="reply-ref" data-ref="${escapeHtml(t.id)}">↩ <strong>${escapeHtml(t.mine ? 'You' : (t.from || 'Skater'))}</strong> ${escapeHtml(gistOf(t))}</div>`;
+        });
+        return lines.length > 1 ? `<div class="reply-refs">${lines.join('')}</div>` : lines.join('');
     };
 
     /** @name tokens: yours glows, everyone else's is tinted (text is already escaped). */
@@ -2183,7 +2194,7 @@ window.SkateApp = (() => {
         return `
             <div class="${cls}" data-mid="${escapeHtml(m.id)}"${m.localId ? ` data-local="${m.localId}"` : ''}>
                 ${sender}
-                <div class="bubble">${Render.replyRef(m.replyTo)}${content}${m.system ? '' : `<span class="msg-time">${SkateSettings.formatWhen(m.ts)}${m.edited ? '<span class="msg-edited"> · edited</span>' : ''}${tick}</span>`}</div>
+                <div class="bubble">${Render.replyRefs(m, opts.pool)}${content}${m.system ? '' : `<span class="msg-time">${SkateSettings.formatWhen(m.ts)}${m.edited ? '<span class="msg-edited"> · edited</span>' : ''}${tick}</span>`}</div>
                 ${reactsHtml}
             </div>`;
     };
@@ -2205,6 +2216,7 @@ window.SkateApp = (() => {
     function renderThread(visible, isDm, conv, chatState, unreadFrom = 0) {
         const parts = [];
         const me = chatState.myPublicKey;
+        const pool = new Map((conv?.messages || []).map(x => [x.id, x]));   // v3.47: what replies quote, by id
         // a reactor's name: the room's roster, the DM thread's name, any name known elsewhere, else a short tag
         const nameOf = (pk) => (conv?.roster?.[pk]?.name) || (isDm && pk === chatState.activeDmRecipient ? conv?.name : null) || SkateChat.nameOf(pk) || `Skater ${pk.slice(0, 4)}`;
         // v3.45: a "New messages" line above the first one that arrived since this conversation was last read
@@ -2224,7 +2236,7 @@ window.SkateApp = (() => {
             const key = m.system ? null : (m.mine ? 'me' : (m.fromPubkey || m.from || 'them'));
             if (i === lineAt) { parts.push('<div class="chat-unread" id="chat-unread-line"><span>New messages</span></div>'); prevKey = null; }
             const cont = !!key && key === prevKey && (m.ts - prevTs) < 5 * 60000;
-            parts.push(Render.msg(m, isDm, { cont, me, myName: chatState.myName, nameOf, request: isDm && chatState.activeIsRequest }));
+            parts.push(Render.msg(m, isDm, { cont, me, myName: chatState.myName, nameOf, pool, request: isDm && chatState.activeIsRequest }));
             prevKey = key; prevTs = m.ts;
         });
         return parts.join('');
@@ -2275,10 +2287,11 @@ window.SkateApp = (() => {
             convKey = 'g:' + activeGroup.id;
             $('chat-title').textContent = `${activeGroup.emoji || (activeGroup.hasPassword ? '🔐' : activeGroup.isPublic ? '🌐' : '🔒')} ${activeGroup.name || 'Skating Group'}`;
             const status = SkateChat.getConnectionStatus();
-            $('chat-status-dot').className = `status-dot ${status === 'connected' ? 'online' : 'offline'}`;
-            const gttl = activeGroup.isPublic ? 0 : SkateChat.ttlOf('group', activeGroup.id);
-            $('chat-status-text').textContent = `#${activeGroup.id.slice(0, 6).toUpperCase()} • ${status}${gttl ? ` · ⏱ ${ttlLabel(gttl)}` : ''}`;
-            const online = chatState.onlineCounts?.[activeGroup.id] || 0;
+            const shut = !activeGroup.isPublic && !!activeGroup.closed;   // v3.47: removed, or moved on without this device
+            $('chat-status-dot').className = `status-dot ${status === 'connected' && !shut ? 'online' : 'offline'}`;
+            const gttl = activeGroup.isPublic || shut ? 0 : SkateChat.ttlOf('group', activeGroup.id);
+            $('chat-status-text').textContent = `#${activeGroup.id.slice(0, 6).toUpperCase()} • ${shut ? 'closed' : status}${gttl ? ` · ⏱ ${ttlLabel(gttl)}` : ''}`;
+            const online = shut ? 0 : (chatState.onlineCounts?.[activeGroup.id] || 0);
             $('chat-online').classList.toggle('hidden', online < 2);
             $('chat-online').innerHTML = `<span class="online-dot"></span>${online} here now`;
 
@@ -2287,7 +2300,7 @@ window.SkateApp = (() => {
                 ? renderThread(visible, false, activeGroup, chatState, S.unreadMark?.key === convKey ? S.unreadMark.ts : 0)
                 : '<div class="chat-empty"><p>No messages yet. Say hi.</p></div>';
 
-            Render.members(activeGroup.id);
+            if (shut) $('members-bar').classList.add('hidden'); else Render.members(activeGroup.id);
             $('chat-input').placeholder = 'Type a message…';
             $('btn-chat-photo').classList.toggle('hidden', !!activeGroup.isPublic);   // v3.46: photos in DMs and custom groups, never the default rooms
         } else {
@@ -2302,7 +2315,14 @@ window.SkateApp = (() => {
         const reqBar = $('chat-request-bar');
         const isReq = viewMode === 'dm' && !!chatState.activeIsRequest;
         reqBar.classList.toggle('hidden', !isReq);
-        $('chat-input-bar').classList.toggle('hidden', isReq);
+        // v3.47: a group I was removed from (or that moved on without this device): read only, with a way to delete it
+        const closed = viewMode !== 'dm' && activeGroup && !activeGroup.isPublic ? activeGroup.closed : null;
+        $('chat-closed-bar').classList.toggle('hidden', !closed);
+        if (closed) $('chat-closed-text').textContent = closed === 'removed'
+            ? `${activeGroup.closedBy || 'Someone'} removed you from this group. What was said before stays here; nothing new reaches you.`
+            : `This group has a new key and this device was not given it. Ask ${activeGroup.closedBy || 'the person who made it'} to invite you again.`;
+        if (closed && (S.replyTos.length || S.editing)) Actions.clearReply();
+        $('chat-input-bar').classList.toggle('hidden', isReq || !!closed);
         if (isReq) $('chat-request-text').textContent = `${activeDmThread.name || 'Someone'} wants to message you. Photos and links stay off until you accept.`;
         // scroll position + jump-to-latest pill
         S.lastVisibleCount = visible.length;
@@ -2870,7 +2890,10 @@ window.SkateApp = (() => {
                 items.push({ node: el('div', { class: 'popover-who' }, reacted.map(([emoji, pks]) =>
                     el('div', { class: 'popover-who-row' }, [el('span', { class: 'popover-who-emoji' }, [emoji]), el('span', {}, [namesList(reactorNames(pks, chatState.myPublicKey, nameOf))])]))) });
             }
-            if (!m.system) items.push({ ...A('reply'), onClick: () => Actions.setReply(m) });
+            if (!m.system && !m.localId && !(isDm && chatState.activeIsRequest) && !(!isDm && chatState.activeGroup?.closed)) {
+                const inReply = S.replyTos.some(r => r.id === m.id);   // v3.47: one reply, up to 5 messages
+                items.push({ ...A(inReply ? 'replyOut' : S.replyTos.length ? 'replyAdd' : 'reply'), onClick: () => Actions.setReply(m) });
+            }
             if (m.text) items.push({ ...A('copyText'), onClick: () => copyText(m.text) });
             if (m.type === 'share' && m.data?.programId) items.push({ ...A('openProgram'), onClick: () => { Actions.switchView('programs'); Actions.focusProgram(m.data.programId); } });
             if (m.type === 'guide' && m.data?.guideId) items.push({ ...A('openGuide'), onClick: () => Actions.openGuide(m.data.guideId) });
@@ -2902,8 +2925,9 @@ window.SkateApp = (() => {
                 items.push({ ...A('deleteThread'), onClick: () => { if (confirm('Delete this DM thread from this device?')) { SkateChat.deleteDmThread(pk); Actions.backToList(); } } });
             } else if (s.activeGroup) {
                 const g = s.activeGroup;
-                if (!g.isPublic) {
+                if (!g.isPublic && !g.closed) {
                     items.push({ ...A('invitePeople'), onClick: () => Actions.openInvitePicker(g.id) });
+                    if (SkateChat.canRemove(g.id)) items.push({ ...A('removePeople'), onClick: () => Actions.openRemovePicker(g.id) });   // v3.47: the one who made it
                     items.push({ ...A('disappearing', { when: ttlLabel(SkateChat.ttlOf('group', g.id)) }), onClick: () => Actions.pickTimer('group', g.id) });
                     if (g.listed && g.listedBy) items.push({ ...A('unlist'), onClick: async () => {
                         if (!confirm('Take this group off the public list? People already in it stay; new people can only join with the link or an invite.')) return;
@@ -3012,14 +3036,18 @@ window.SkateApp = (() => {
             const ks = cat === 'hockey' ? kindsPresent() : [];      // v3.12.2: the kinds first, then the ages
             const cur = kindNow();
             if (ks.length > 1) {          // v3.14: ticks, both on with Hockey; untick one to hide it
-                ks.forEach(id => { const on = !cur || cur === id; items.push({ label: `${on ? '✓ ' : '\u2007\u2007 '}${KIND_OF(id).label} · ${(f.kinds || {})[id] || 0}`, onClick: () => { Actions.setKind(id, !on); reopen(); } }); });
+                ks.forEach(id => { const on = !cur || cur === id; items.push({ label: `${on ? '✓ ' : '\u2007\u2007 '}${KIND_OF(id).label} · ${((womenOn(cat) ? f.wkinds : f.kinds) || {})[id] || 0}`, onClick: () => { Actions.setKind(id, !on); reopen(); } }); });
             }
             const n = ageCounts(cat, f);
-            items.push({ label: `${sel === 'all' ? '✓ ' : '\u2007\u2007 '}Every age group · ${cur ? (f.kinds[cur] || 0) : f.n}`, cls: ks.length > 1 ? 'popover-sep' : '', onClick: () => { Actions.setType(cat, null, true); reopen(); } });
+            const w = womenOn(cat);
+            const every = w ? womenCount(cat, f) : (cur ? (f.kinds[cur] || 0) : f.n);
+            items.push({ label: `${sel === 'all' ? '✓ ' : '\u2007\u2007 '}Every age group · ${every}`, cls: ks.length > 1 ? 'popover-sep' : '', onClick: () => { Actions.setType(cat, null, true); reopen(); } });
             agesShown(cat, f).forEach(x => {
                 const on = sel === 'all' || (Array.isArray(sel) && sel.includes(x.id));
                 items.push({ label: `${on ? '✓ ' : '\u2007\u2007 '}${x.label} · ${n[x.id] || 0}`, onClick: () => { Actions.setType(cat, x.id, !on); reopen(); } });
             });
+            // v3.47: the switch, under the ages
+            if (hasWomen(cat) || w) items.push({ label: `${w ? '✓ ' : '\u2007\u2007 '}Women & girls only · ${womenCount(cat, f)}`, cls: 'popover-sep', onClick: () => { Actions.setWomen(cat, !w); reopen(); } });
             return items;
         },
 
@@ -3209,6 +3237,9 @@ window.SkateApp = (() => {
     /* ---------- Filters sheet + pills ---------- */
     function persistFilters() {
         if (!S.types.hockey) S.kinds = null;                   // v3.12.2: a kind only ever narrows hockey
+        // v3.47: the switch only ever narrows a kind of skating that is on
+        S.womenOnly = Object.fromEntries(Object.entries(S.womenOnly || {}).filter(([c, on]) => on === true && S.types[c]));
+        SkateSettings.set('womenOnly', S.womenOnly);
         SkateSettings.set('hockeyKinds', S.kinds);
         SkateSettings.set('typeSel', S.types);
         SkateSettings.set('cities', S.cities);
@@ -3257,6 +3288,28 @@ window.SkateApp = (() => {
         filtersChanged();
     };
     /**
+     * v3.47: Women & girls only, for one kind of skating. On keeps only sessions for women and girls, and the ages
+     * ticked then mean their real age (Adult + on = adult women's). Turning it on turns the kind on too. An age
+     * ticked that the other side has none of is dropped, so the list is never empty for a reason nobody sees.
+     */
+    Actions.setWomen = function (cat, on) {
+        if (!CFG.programTypes.some(t => t.id === cat)) return;
+        const w = { ...(S.womenOnly || {}) };
+        if (on) w[cat] = true; else delete w[cat];
+        S.womenOnly = w;
+        const types = { ...S.types };
+        if (on && !types[cat]) types[cat] = 'all';
+        if (Array.isArray(types[cat])) {
+            const fc = filterFacets().cats[cat];
+            const present = new Set(fc ? agesShown(cat, fc).map(x => x.id) : []);
+            const left = types[cat].filter(x => present.has(x));
+            types[cat] = left.length ? left : 'all';
+        }
+        S.types = types;
+        S.expandedCats[cat] = true;
+        filtersChanged();
+    };
+    /**
      * The kind of hockey (v3.12.3): one tap picks one, or Any (null). Either way Hockey is on:
      * picking a kind means "show me that hockey". An age group picked before that has no
      * sessions in the new kind is dropped, so the list is never empty for a reason nobody sees.
@@ -3274,7 +3327,7 @@ window.SkateApp = (() => {
         const k = sel.length === 1 && present.length > 1 ? sel[0] : null;
         S.kinds = k ? [k] : null;
         if (k && Array.isArray(types.hockey)) {
-            const f = filterFacets().cats.hockey, n = (f && f.subsBy && f.subsBy[k]) || {};
+            const f = filterFacets().cats.hockey, by = f && (womenOn('hockey') ? f.wsubsBy : f.subsBy), n = (by && by[k]) || {};   // v3.47: the switch's side when on
             const left = types.hockey.filter(x => n[x]);
             types.hockey = left.length ? left : 'all';
         }
@@ -3392,7 +3445,6 @@ window.SkateApp = (() => {
     let flapTimer = 0;
     function topFlap(e) {
         if (e.target !== $('programs-panel')) return;         // the schedule itself: not the pills sliding sideways, not a list inside a sheet
-        nameMovedWait();                                      // v3.35, for one week: see nameMovedSoon
         noticeWait();                                         // v3.38: see noticeSoon
         const b = $('btn-top');
         if (!b) return;
@@ -3517,7 +3569,7 @@ window.SkateApp = (() => {
         filtersChanged();
     };
     Actions.resetFilters = function () {
-        S.types = {}; S.cities = []; S.day = ''; S.age = null; S.savedOnly = false;
+        S.types = {}; S.womenOnly = {}; S.cities = []; S.day = ''; S.age = null; S.savedOnly = false;
         S.showPast = false; S.nearRink = null; S.rinkScope = 'all'; S.sort = 'time'; S.paidVisible = true;
         S.showDropped = false; S.moreFilters = false; S.expandedCats = {}; S.radius = null; S.radiusWanted = null; S.dateFrom = null; S.dateTo = null; S.ice = 'all';
         filtersChanged();
@@ -4033,7 +4085,7 @@ window.SkateApp = (() => {
         'projects/js/moderation.js?v=8',
         'projects/js/nostr-core.js?v=7',
         'projects/js/sealed.js?v=2',
-        'projects/js/chat-v2.js?v=23',
+        'projects/js/chat-v2.js?v=24',
         'projects/js/devchat.js?v=11',
         'projects/js/guides.js?v=6',
         'projects/js/profanity-list.js?v=1'
@@ -4639,21 +4691,45 @@ window.SkateApp = (() => {
         Render.chatUI(SkateChat.getState());
     };
 
+    /**
+     * v3.47: one reply can answer up to 5 messages. Reply on a message starts it; on more ("Add to reply") adds
+     * them; ✕ on a chip, or the menu on one already in, takes it out. Only ids go out (chat-v2.js sanitizeRe).
+     */
     Actions.setReply = function (m) {
         if (S.editing) Actions.cancelEdit();
-        S.replyTo = { id: m.id, from: m.from || 'Skater', text: (m.text || m.data?.title || m.data?.activity || '').slice(0, 120) };
-        $('chat-reply-label').textContent = `↩ Replying to ${S.replyTo.from}: ${S.replyTo.text.slice(0, 60)}`;
-        $('chat-reply-bar').classList.remove('hidden');
+        if (!m || m.system || m.localId) return;
+        if (S.replyTos.some(r => r.id === m.id)) { Actions.unReply(m.id); return; }
+        if (S.replyTos.length >= 5) { SkateUI.toast('One reply can answer up to 5 messages.', 'info', 2500); return; }
+        S.replyTos.push({ id: m.id, who: m.mine ? 'You' : (m.from || 'Skater'), what: gistOf(m) });
+        Render.replyBar();
         Actions.focusChatInput();
     };
+    Actions.unReply = function (id) {
+        S.replyTos = S.replyTos.filter(r => r.id !== id);
+        if (S.replyTos.length) Render.replyBar(); else Actions.clearReply();
+    };
+    Render.replyBar = function () {
+        const n = S.replyTos.length, chips = $('chat-reply-chips');
+        chips.innerHTML = '';
+        if (!n) { $('chat-reply-bar').classList.add('hidden'); chips.classList.add('hidden'); return; }
+        $('chat-reply-label').textContent = n === 1 ? `↩ Replying to ${S.replyTos[0].who}: ${S.replyTos[0].what.slice(0, 60)}` : `↩ Replying to ${n} messages`;
+        if (n > 1) S.replyTos.forEach(r => chips.appendChild(el('span', { class: 'reply-chip' }, [
+            el('span', { class: 'reply-chip-text' }, [`${r.who}: ${r.what}`]),
+            el('button', { class: 'reply-chip-x', type: 'button', title: 'Take this one out', 'aria-label': `Take ${r.who}'s message out of the reply`, dataset: { unreply: r.id } }, ['✕'])
+        ])));
+        chips.classList.toggle('hidden', n < 2);
+        $('chat-reply-bar').classList.remove('hidden');
+    };
     Actions.clearReply = function () {
-        S.replyTo = null;
+        S.replyTos = [];
+        $('chat-reply-chips').innerHTML = '';
+        $('chat-reply-chips').classList.add('hidden');
         if (S.editing) { S.editing = null; $('chat-input').value = S.draftBeforeEdit || ''; S.draftBeforeEdit = ''; }
         $('chat-reply-bar').classList.add('hidden');
     };
     /** v3.45: edit my message in the box below; Send saves it, ✕ puts back what was being typed. */
     Actions.startEdit = function (m, kind, convId) {
-        if (S.replyTo) Actions.clearReply();
+        if (S.replyTos.length) Actions.clearReply();
         if (!S.editing) S.draftBeforeEdit = $('chat-input').value;
         S.editing = { id: m.id, kind, convId };
         $('chat-reply-label').textContent = '✏️ Editing your message';
@@ -4681,9 +4757,12 @@ window.SkateApp = (() => {
     };
 
     /** v3.46: pick people to invite to a custom group (my DMs, people seen in rooms and my other groups). */
-    let invitePick = { gid: null, chosen: new Set(), all: [] };
+    let invitePick = { gid: null, chosen: new Set(), all: [], mode: 'invite' };
+    const INVITE_HINT = 'Each invite waits in their Pending until they say yes. People who switched off private messages do not get it. Anyone who joins can read what the group has said so far.';
     Actions.openInvitePicker = function (gid) {
-        invitePick = { gid, chosen: new Set(), all: SkateChat.inviteCandidates(gid) };
+        invitePick = { gid, chosen: new Set(), all: SkateChat.inviteCandidates(gid), mode: 'invite' };
+        $('invite-pick-title').textContent = 'Invite people';
+        $('invite-pick-hint').textContent = INVITE_HINT;
         $('invite-pick-search').value = '';
         Render.invitePicker();
         Modal.open('invite-pick-modal');
@@ -4693,7 +4772,8 @@ window.SkateApp = (() => {
         const list = $('invite-pick-list');
         list.innerHTML = '';
         const shown = invitePick.all.filter(c => !q || c.name.toLowerCase().includes(q));
-        if (!shown.length) list.appendChild(el('li', { class: 'conv-empty' }, [invitePick.all.length ? 'Nobody by that name.' : 'Nobody to invite yet. People you message, and people seen in the rooms, show up here.']));
+        const removing = invitePick.mode === 'remove';
+        if (!shown.length) list.appendChild(el('li', { class: 'conv-empty' }, [invitePick.all.length ? 'Nobody by that name.' : removing ? 'Nobody else is in this group yet.' : 'Nobody to invite yet. People you message, and people seen in the rooms, show up here.']));
         shown.forEach(c => {
             const id = `inv-${c.pk.slice(0, 16)}`;
             const box = el('input', { type: 'checkbox', id, dataset: { pk: c.pk } });
@@ -4703,8 +4783,19 @@ window.SkateApp = (() => {
                 el('label', { for: id }, [el('span', { html: hueDot(c.pk) }), el('strong', {}, [c.name]), ' ', el('span', { class: 'pk-tag' }, [shortPk(c.pk)]), el('span', { class: 'invite-where' }, [c.where])])
             ]));
         });
-        $('btn-invite-send').disabled = !invitePick.chosen.size;
-        $('btn-invite-send').textContent = invitePick.chosen.size ? `Send ${invitePick.chosen.size} invite${invitePick.chosen.size === 1 ? '' : 's'}` : 'Send invites';
+        const n = invitePick.chosen.size;
+        $('btn-invite-send').disabled = !n;
+        $('btn-invite-send').classList.toggle('danger', removing);
+        $('btn-invite-send').textContent = removing ? (n ? `Remove ${n}` : 'Remove') : (n ? `Send ${n} invite${n === 1 ? '' : 's'}` : 'Send invites');
+    };
+    /** v3.47: pick people to remove from a group I made (everyone else moves to its new key by themselves). */
+    Actions.openRemovePicker = function (gid) {
+        invitePick = { gid, chosen: new Set(), all: SkateChat.groupMembers(gid).map(x => ({ ...x, where: '' })), mode: 'remove' };
+        $('invite-pick-title').textContent = 'Remove people';
+        $('invite-pick-hint').textContent = 'Everyone else moves to a new key for this group by itself. Whoever you remove keeps what was already said but sees nothing new. Old invite links stop working.';
+        $('invite-pick-search').value = '';
+        Render.invitePicker();
+        Modal.open('invite-pick-modal');
     };
 
     /** v3.46: New → Create a group: private (invite only) or public (listed for anyone). */
@@ -4752,11 +4843,11 @@ window.SkateApp = (() => {
         }
         input.value = '';
         input.style.height = '';
-        const reply = S.replyTo;
+        const reply = S.replyTos.map(r => r.id);
         Actions.clearReply();
         const s = SkateChat.getState();
-        if (s.viewMode === 'dm') await SkateChat.sendDm(text, reply);
-        else await SkateChat.sendMessage(text, reply);
+        if (s.viewMode === 'dm') await SkateChat.sendDm(text, reply.length ? reply : null);
+        else await SkateChat.sendMessage(text, reply.length ? reply : null);
     };
 
     function findMessage(chatState, mid) {
@@ -5147,6 +5238,7 @@ window.SkateApp = (() => {
             sheetTap = null;
             if (t.id === 'f-age') return Actions.setAge(t.value);
             if (t.dataset.flag) return Actions.setFlag(t.dataset.flag, t.checked);
+            if (t.dataset.women) return Actions.setWomen(t.dataset.women, t.checked);   // v3.47
             if (t.dataset.kind) return Actions.setKind(t.dataset.kind, t.checked);
             if (t.dataset.type) return Actions.setType(t.dataset.type, t.dataset.sub || null, t.checked);
         });
@@ -5199,7 +5291,6 @@ window.SkateApp = (() => {
         delegate($('program-list'), [
             ['.loc-note', (n, e) => { e.stopPropagation(); SkateUI.toast(n.dataset.note, 'info', 6000); }],
             ['.day-out', (b) => Actions.jumpOutdoor(b.dataset.outDay)],
-            ['a.where-link', (a, e) => nameMovedTap(a, e)],                // v3.30, for one week: see nameMovedTip
             ['[data-rink-star]', (b, e) => {
                 e.stopPropagation();
                 const key = b.dataset.rinkStar, was = (SkateSettings.get('myRinks') || []).includes(key);
@@ -5494,9 +5585,14 @@ window.SkateApp = (() => {
         $('chat-input').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); Actions.sendCurrent(); } };
         $('chat-input').oninput = () => { const ta = $('chat-input'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; };
         $('btn-reply-cancel').onclick = Actions.clearReply;
+        $('chat-reply-chips').addEventListener('click', (e) => { const b = e.target.closest('[data-unreply]'); if (b) Actions.unReply(b.dataset.unreply); });   // v3.47
         // v3.46: a conversation waiting in Pending
         const reqPk = () => SkateChat.getState().activeDmRecipient;
         $('btn-req-accept').onclick = () => { const pk = reqPk(); if (pk) SkateChat.acceptRequest(pk); Actions.focusChatInput(); };
+        $('btn-closed-delete').onclick = () => {                   // v3.47
+            const g = SkateChat.getState().activeGroup;
+            if (g && confirm(`Delete ${g.name} from this device?`)) { SkateChat.leaveGroup(g.id); Actions.backToList(); }
+        };
         $('btn-req-delete').onclick = () => { const pk = reqPk(); if (pk && confirm('Delete this request? Nothing is sent to them.')) { SkateChat.declineRequest(pk); Actions.backToList(); } };
         $('btn-req-block').onclick = () => {
             const st = SkateChat.getState(), pk = st.activeDmRecipient;
@@ -5508,12 +5604,26 @@ window.SkateApp = (() => {
         $('invite-pick-list').addEventListener('change', (e) => {
             const box = e.target.closest('input[type=checkbox]');
             if (!box) return;
-            if (box.checked && invitePick.chosen.size >= 25) { box.checked = false; SkateUI.toast('Up to 25 at a time.', 'info', 2500); return; }
+            const most = invitePick.mode === 'remove' ? 20 : 25;
+            if (box.checked && invitePick.chosen.size >= most) { box.checked = false; SkateUI.toast(`Up to ${most} at a time.`, 'info', 2500); return; }
             if (box.checked) invitePick.chosen.add(box.dataset.pk); else invitePick.chosen.delete(box.dataset.pk);
             Render.invitePicker();
         });
         $('btn-invite-send').onclick = async () => {
             const btn = $('btn-invite-send');
+            if (invitePick.mode === 'remove') {                  // v3.47
+                const chosen = [...invitePick.chosen];
+                const names = invitePick.all.filter(x => invitePick.chosen.has(x.pk)).map(x => x.name);
+                const list = names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+                if (!confirm(`Remove ${list}?\n\nEveryone else moves to a new key for this group by itself. ${list} will keep what was said before but see nothing new.`)) return;
+                btn.disabled = true; btn.textContent = 'Removing…';
+                try {
+                    const r = await SkateChat.removeMembers(invitePick.gid, chosen);
+                    Modal.close('invite-pick-modal');
+                    if (r) SkateUI.toast(`Removed. ${r.moved ? `${r.moved} ${r.moved === 1 ? 'person moves' : 'people move'} to the new key with you.` : 'Nobody else was in it.'}`, 'success', 4000);
+                } catch (e) { SkateUI.toast(e.message, 'error', 4000); Render.invitePicker(); }
+                return;
+            }
             btn.disabled = true; btn.textContent = 'Sending…';
             const n = await SkateChat.sendInvites(invitePick.gid, [...invitePick.chosen]);
             Modal.close('invite-pick-modal');
@@ -5547,9 +5657,11 @@ window.SkateApp = (() => {
             if (!/^image\//.test(file.type)) { SkateUI.toast('Photos only. For a video, paste a link.', 'info', 3000); return; }
             let dataUrl;
             try { dataUrl = await SkateDev.shrink(file); } catch (e) { SkateUI.toast(e.message, 'error', 4000); return; }
+            const re = S.replyTos.map(r => r.id);              // v3.47: a photo answers what the reply bar holds
+            if (re.length) Actions.clearReply();
             const ok = t.kind === 'dm'
-                ? await SkateChat.sendDmImage(t.id, dataUrl, { toName: t.st.activeDmThread?.name, fromName: t.st.myName })
-                : await SkateChat.sendGroupImage(t.id, dataUrl);
+                ? await SkateChat.sendDmImage(t.id, dataUrl, { toName: t.st.activeDmThread?.name, fromName: t.st.myName, re })
+                : await SkateChat.sendGroupImage(t.id, dataUrl, re);
             if (!ok) SkateUI.toast('The photo did not reach the relays. Try again.', 'error', 3500);
         };
         $('btn-chat-photo').onclick = () => $('chat-photo-file').click();
@@ -5849,7 +5961,6 @@ window.SkateApp = (() => {
         // hearts must work even on a schedule-only (no chat/guides) visit.
         SkateFavorites.load();
         const freshInstall = Actions.firstRun();
-        if (freshInstall) SkateSettings.set('nameMovedTold', true);   // v3.30: a new visitor never knew the old way: nothing to tell (see nameMovedTip)
         Actions.applyVisibility();   // also kicks off bootCommunity() if a section is visible
         initPullToRefresh();
         // v3.38: a notice for right now, if config.js has one. The jay's menu offers it for as long as it applies, and a
