@@ -707,7 +707,7 @@ const SkateChat = (() => {
         if (wasNew && !mine && !c.system && ts > bootTs && !Mutes.has(meta.pubkey)) {   // v3.48: as this conversation's notification setting says (v3.51: never for someone muted)
             const nm = notifOf('group', group.id).mode;
             const toMe = msg.mention || (Array.isArray(msg.re) && msg.re.some(id => msgById(group.messages, id)?.mine));
-            if (nm === 'all' || (nm === 'mentions' && toMe)) maybeNotify('group', group.id, msg.mention ? `${msg.from || 'Someone'} mentioned you in ${group.name}` : toMe ? `${msg.from || 'Someone'} replied to you in ${group.name}` : `${msg.from || 'Someone'} in ${group.name}`, msg.sticker ? 'sent a sticker' : msg.type === 'poll' ? 'made a poll' : msg.text);
+            if (nm === 'all' || (nm === 'mentions' && toMe)) maybeNotify('group', group.id, msg.mention ? `${msg.from || 'Someone'} mentioned you in ${group.name}` : toMe ? `${msg.from || 'Someone'} replied to you in ${group.name}` : `${msg.from || 'Someone'} in ${group.name}`, msg.sticker ? 'sent a sticker' : msg.type === 'poll' ? 'made a poll' : plainWords(msg.text));
         }
         saveState();
         notifyUpdate();
@@ -902,6 +902,7 @@ const SkateChat = (() => {
         if (!hit) {
             remember(state.unopened, ev.id);
             remember(state.dmTried, ev.id);
+            lookLive(ev);                                     // v3.53
             return;
         }
         state.unopened.delete(ev.id);
@@ -1374,7 +1375,7 @@ const SkateChat = (() => {
 
         if (!isFromMe && ts > (thread.lastReadTs || 0) && state.activeDmRecipient === otherPubkey && state.viewOpen && document.visibilityState === 'visible') thread.lastReadTs = ts;
         // (a request rings nothing: it waits in Pending)
-        if (fresh && ts > bootTs && !Mutes.has(otherPubkey) && !isRequest(thread) && !quiet('dm', otherPubkey)) maybeNotify('dm', otherPubkey, thread.name, msg.sticker ? 'sent a sticker' : msg.type === 'poll' ? 'made a poll' : msg.type === 'chat' ? msg.text : (msg.type === 'share' ? 'shared a session' : 'shared a guide'));
+        if (fresh && ts > bootTs && !Mutes.has(otherPubkey) && !isRequest(thread) && !quiet('dm', otherPubkey)) maybeNotify('dm', otherPubkey, thread.name, msg.sticker ? 'sent a sticker' : msg.type === 'poll' ? 'made a poll' : msg.type === 'chat' ? plainWords(msg.text) : (msg.type === 'share' ? 'shared a session' : 'shared a guide'));
         saveState();
         notifyUpdate();
     }
@@ -1637,7 +1638,7 @@ const SkateChat = (() => {
         const cap = Math.min(2000, Math.max(CONFIG.MAX_MESSAGE_LENGTH, (msg.text || '').length));
         const text = String(newText || '').trim().slice(0, cap);
         if (!text || text === msg.text) return false;
-        const verdict = await SkateMod.check(text, kind === 'dm' ? { remote: false } : moderationOpts(getGroupOrRoom(convId)));
+        const verdict = await SkateMod.check(wordsToCheck(text), kind === 'dm' ? { remote: false } : moderationOpts(getGroupOrRoom(convId)));
         if (!verdict.ok) { Notify.toast('That edit will not fly here. Keep it friendly.', 'error', 3000); return false; }
         const before = { text: msg.text, edited: msg.edited, editedAt: msg.editedAt };
         msg.text = text; msg.edited = true; msg.editedAt = Date.now();
@@ -1865,7 +1866,7 @@ const SkateChat = (() => {
         if (!group || group.closed || !text.trim()) return false;
         const trimmed = text.trim().slice(0, CONFIG.MAX_MESSAGE_LENGTH);
 
-        const verdict = ownSticker(trimmed, extra) ? { ok: true } : await SkateMod.check(trimmed, moderationOpts(group));
+        const verdict = ownSticker(trimmed, extra) ? { ok: true } : await SkateMod.check(wordsToCheck(trimmed), moderationOpts(group));
         if (!verdict.ok) {
             Notify.toast('That message will not fly here. Keep it friendly.', 'error', 3000);
             return false;
@@ -1895,7 +1896,7 @@ const SkateChat = (() => {
         if (!to || !thread || !text.trim()) return false;
         const trimmed = text.trim().slice(0, CONFIG.MAX_MESSAGE_LENGTH);
 
-        const verdict = ownSticker(trimmed, extra) ? { ok: true } : await SkateMod.check(trimmed, { remote: false }); // DMs never leave the device for moderation
+        const verdict = ownSticker(trimmed, extra) ? { ok: true } : await SkateMod.check(wordsToCheck(trimmed), { remote: false }); // DMs never leave the device for moderation
         if (!verdict.ok) {
             Notify.toast('That message won\'t fly here 🙈', 'error', 3000);
             return false;
@@ -2737,6 +2738,177 @@ const SkateChat = (() => {
         throw new Error('Invalid invite link');
     }
 
+    // ---------- v3.53: a group's link in a message shows as a card of that group ----------
+    // The card has the group's name and a few counts: people, messages and the last sign of life in 30 days, and a bar
+    // a day for two weeks. Whoever holds the link can open and read the group anyway, so they are counted from the group
+    // itself, on this device: our relay is asked once for the whole shared mailbox, the very question every start asks
+    // (it names no group, so the relay cannot tell which one is being looked at), and the boxes the link's key opens are
+    // counted. Counts are all that is kept, in memory only: no words and no names from inside; nobody in it is told.
+    const LOOK = { DAYS: 14, MAX: 20, PAGES: 3, BOXES: 1500 };
+    const bareUrl = (u) => u.origin + u.pathname.replace(/index\.html$/, '');
+    /** The links to groups of this app in some words: [{ url, inv }], each group once. */
+    function groupLinks(text) {
+        const src = String(text || ''), out = [];
+        if (!src.includes('#')) return out;
+        const here = [bareUrl(window.location)];
+        try { here.push(bareUrl(new URL(window.SkateConfig.siteUrl))); } catch {}
+        const seen = new Set();
+        for (const m of src.matchAll(/\bhttps?:\/\/[^\s<>"'`]+/gi)) {
+            const url = m[0].replace(/[),.;:!?\]}]+$/, '');
+            let u; try { u = new URL(url); } catch { continue; }
+            if (!u.hash || !here.includes(bareUrl(u))) continue;
+            const inv = parseInviteHash(u.hash);
+            const key = inv && (inv.secret || inv.raw || inv.groupId);
+            if (!inv || seen.has(key)) continue;
+            seen.add(key); out.push({ url, inv });
+        }
+        return out;
+    }
+    const linkName = (inv) => asText(inv.name, 40).replace(/[\u0000-\u001f\u007f]/g, '').trim() || 'Skating Group';
+    function swapLinks(text, to) {
+        let out = String(text || '');
+        for (const l of groupLinks(out)) out = out.split(l.url).join(to(l.inv));
+        return out;
+    }
+    /** Words for a place too small for a card (the chat list, a quote, a notification): a group's name, not its address. */
+    const plainWords = (text) => swapLinks(text, (inv) => `Group: ${SkateMod.clean(linkName(inv))}`);
+    /**
+     * What the word filters are shown: the name a link's card will show, never the link. In a public room the words go to
+     * a third party, and a group's link holds its key (it went along with the rest until v3.53).
+     */
+    const wordsToCheck = (text) => swapLinks(text, linkName).trim() || 'group';
+
+    const looks = new Map();          // gid → what the link's key opened so far
+    let lookBoxes = null, lookRead = null, lookTried = 0;     // the mailbox as read for looks (boxes by id); new boxes join it
+    /** One message of a looked-at group, counted. */
+    function countIn(p, id, pk, ts, c) {
+        if (!c || typeof c !== 'object' || ts < Date.now() - CONFIG.WINDOW_DAYS * 86400000) return;
+        const end = expiryOf(c);
+        if (end && end <= Date.now()) return;
+        if (c.type === 'rename') {
+            const name = SkateMod.clean(linkName({ name: c.name }));
+            if (asText(c.name, 40).trim() && ts >= (p.name?.ts || 0)) p.name = { ts, text: name };
+        } else if (c.type === 'delete') { if (typeof c.to === 'string') p.gone.add(`${c.to}|${pk}`); }
+        else if (c.type === 'react') { if (c.move === 1) p.moves.add(pk); }
+        else if (['chat', 'share', 'guide', 'poll'].includes(c.type)) {
+            if (c.system && isAppLine(c)) {
+                const was = p.lines.get(pk);
+                if (!was || ts >= was.ts) p.lines.set(pk, { ts, out: / left the group$/.test(c.text) });
+                if (/ created the group$/.test(c.text) && (!p.made || ts < p.made.ts)) p.made = { pk, ts };
+            } else p.msgs.set(id, { pk, ts });
+        }
+    }
+    /** Does this box open with a looked-at group's key? Then it is counted. */
+    function lookInto(p, ev) {
+        let hit = null;
+        try { hit = SkateSeal.trial(ev, [p], null); } catch {}
+        if (!hit) return false;
+        const r = SkateSeal.unseal(hit.json, () => p.sealKey);
+        const inIt = (tags) => Array.isArray(tags) && tags.some(t => t[0] === 'g' && t[1] === p.gid);
+        if (!r || r.kind !== SkateSeal.KIND.GROUP || !inIt(r.tags)) return true;
+        if (r.c.type === 'legacy') {                          // the sealed copy of an old message
+            const o = r.c.ev;
+            try {
+                if (o && o.kind === CONFIG.KINDS.GROUP && inIt(o.tags) && NostrTools.verifyEvent(o)) countIn(p, o.id, o.pubkey, clampTs(o.created_at), JSON.parse(Crypto.decryptForGroup(o.content, p.secret)));
+            } catch {}
+        } else countIn(p, r.id, r.pubkey, clampTs(r.created_at) + msOf(r.c), r.c);
+        return true;
+    }
+    /** A box that opened with none of my keys: it may be of a group whose card is on show. */
+    function lookLive(ev) {
+        if (!lookBoxes || lookBoxes.has(ev.id)) return;
+        lookBoxes.set(ev.id, ev);
+        if (lookBoxes.size > LOOK.BOXES * 2) lookBoxes.delete(lookBoxes.keys().next().value);
+        for (const p of looks.values()) if (lookInto(p, ev)) { p.rev++; notifyUpdate(); break; }
+    }
+    async function readMailbox() {
+        const got = new Map(), since = nowS() - (CONFIG.WINDOW_DAYS + 2) * 86400;   // (a box's own time is blurred by up to two days)
+        let until = 0;
+        for (let page = 0; page < LOOK.PAGES; page++) {
+            let low = Infinity;
+            const before = got.size;
+            const r = await SkateNostr.subOnce([{ kinds: [SkateSeal.KIND.WRAP], '#p': [SkateSeal.MAILBOX], since, ...(until ? { until } : {}), limit: 500 }],
+                (ev) => { got.set(ev.id, ev); if (ev.created_at < low) low = ev.created_at; }, 10000, { only: [SkateNostr.OWN], fresh: true, detail: true });
+            if (!r.eose && !got.size) throw new Error('no answer');
+            if (r.n < 450 || got.size === before) break;
+            until = low;
+        }
+        return got;
+    }
+    async function countAll(p) {
+        let t = performance.now();
+        for (const ev of lookBoxes.values()) {
+            lookInto(p, ev);
+            if (performance.now() - t > 10) { await new Promise(r => setTimeout(r)); t = performance.now(); }   // (never a long stall: the thread stays alive)
+        }
+        p.ready = true; p.busy = false; p.rev++;
+        notifyUpdate();
+    }
+    function wantLook(p) {
+        if (p.ready || p.busy) return;
+        if (lookBoxes) { p.busy = true; countAll(p).catch(() => { p.busy = false; }); return; }
+        if (lookRead || !subscribed || !SkateNostr.isOpen(SkateNostr.OWN) || Date.now() - lookTried < 30000) return;
+        lookTried = Date.now();
+        lookRead = readMailbox().then(b => { lookBoxes = b; }).catch(() => {}).finally(() => { lookRead = null; notifyUpdate(); });
+    }
+    /** People, messages, the last one's time and a count a day, from messages ({ pk, ts }) and who came and went. */
+    function tally(msgs, lines) {
+        const midnight = new Date(); midnight.setHours(24, 0, 0, 0);
+        const days = new Array(LOOK.DAYS).fill(0), people = new Map();
+        let last = 0;
+        for (const m of msgs) {
+            people.set(m.pk, Math.max(people.get(m.pk) || 0, m.ts));
+            if (m.ts > last) last = m.ts;
+            const ago = Math.floor((midnight - m.ts) / 86400000);
+            if (ago >= 0 && ago < LOOK.DAYS) days[LOOK.DAYS - 1 - ago]++;
+        }
+        for (const [pk, l] of lines) {
+            if (l.out && l.ts >= (people.get(pk) || 0)) people.delete(pk);
+            else if (!l.out && !people.has(pk)) people.set(pk, l.ts);
+        }
+        return { people: people.size, messages: msgs.length, last, days };
+    }
+    /** The same counts for a group or room I am in, from its thread here. */
+    function tallyHere(g) {
+        const from = Date.now() - CONFIG.WINDOW_DAYS * 86400000, msgs = [], lines = new Map();
+        for (let i = afterTs(g.messages, from); i < g.messages.length; i++) {
+            const m = g.messages[i], pk = m.mine ? state.myPublicKey : m.fromPubkey;
+            if (!okPk(pk) || m.deleted) continue;
+            if (!m.system) { if (m.type !== 'image') msgs.push({ pk, ts: m.ts }); }
+            else if (/ (created|joined|left) the group$/.test(m.text || '')) lines.set(pk, { ts: m.ts, out: / left the group$/.test(m.text) });
+        }
+        return tally(msgs, lines);
+    }
+    /**
+     * What a group's card shows: { gid, name, joined (its id here, if I am in it), room (one of the default rooms: its key),
+     * locked (its link needs a password), ready, moved (the link is out of date), people, messages, last, days }, or null
+     * for a link that leads nowhere. Counts of a group I am not in come a moment later (an update says so).
+     */
+    function lookAt(inv) {
+        const secret = inv?.mode === 'open' ? inv.secret : inv?.mode === 'legacy' ? inv.raw : null;
+        const gid = secret && /^[0-9a-f]{64}$/.test(secret) ? Crypto.deriveGroupId(secret) : inv?.mode === 'password' && /^[0-9a-f]{12}$/.test(inv.groupId) ? inv.groupId : null;
+        if (!gid) return null;
+        const out = { gid, name: SkateMod.clean(linkName(inv)), joined: null, room: null, locked: inv.mode === 'password', ready: false, moved: false, people: 0, messages: 0, last: 0, days: [] };
+        const key = secret && Object.keys(state.publicRoomSecrets || {}).find(k => state.publicRoomSecrets[k] === secret);
+        if (key && PUBLIC_ROOMS[key]) { out.room = key; out.name = PUBLIC_ROOMS[key].name; }
+        const mine = getGroupOrRoom(gid) || state.groups[(state.movedGroups || {})[gid]];
+        if (mine) return Object.assign(out, tallyHere(mine), { name: mine.name || out.name, joined: mine.id, ready: true, locked: false });
+        if (out.locked) return out;                           // (its key is not in the link: nothing to count)
+        let p = looks.get(gid);
+        if (!p) {
+            if (looks.size >= LOOK.MAX) return out;           // (a wall of links costs nobody more than this)
+            const sealKey = Crypto.groupKey(secret);
+            p = { gid, secret, sealKey, wrapKey: SkateSeal.groupWrapKey(sealKey), msgs: new Map(), lines: new Map(), gone: new Set(), moves: new Set(), name: null, made: null, ready: false, busy: false, rev: 0 };
+            looks.set(gid, p);
+        }
+        wantLook(p);
+        if (!p.ready) return out;
+        const today = new Date().toDateString();
+        if (!p.memo || p.memo.rev !== p.rev || p.memo.today !== today) p.memo = { rev: p.rev, today, sum: tally([...p.msgs].filter(([id, m]) => !p.gone.has(`${id}|${m.pk}`)).map(([, m]) => m), p.lines) };
+        const maker = okPk(inv.owner) || p.made?.pk;          // only the one who made it can move it (see onMove)
+        return Object.assign(out, p.memo.sum, { name: out.room ? out.name : p.name?.text || out.name, ready: true, moved: !!maker && p.moves.has(maker) });
+    }
+
     async function renameGroup(groupId, newName) {
         const group = state.groups[groupId];
         if (!group) throw new Error('Only private groups can be renamed');
@@ -2855,7 +3027,7 @@ const SkateChat = (() => {
             if (m.type === 'share') return `${who}📤 shared a program`;
             if (m.type === 'guide') return `${who}📖 shared a guide`;
             if (m.type === 'poll' && m.data?.q) return `${who}Poll: ${m.data.q}`.slice(0, 60);
-            return who + (m.text || '').slice(0, 48);
+            return who + plainWords(m.text).slice(0, 48);
         }
         return null;
     }
@@ -3324,6 +3496,7 @@ const SkateChat = (() => {
         try { SkateNostr.unsub('skate-main'); } catch {}
         try { SkateNostr.unsub('skate-legacy'); } catch {}
         subscribed = false;
+        lookBoxes = null; looks.clear();                      // v3.53: boxes stop coming: the cards count afresh next time
         if (!keepRelays) { try { SkateNostr.stop(); } catch {} }
         booted = false;
         Notify.updateTitle(0);
@@ -3391,6 +3564,7 @@ const SkateChat = (() => {
         exportBundle, importBundle,
         createGroup, joinPublicRoom, leaveGroup, renameGroup,
         parseInviteHash, acceptInvite, getInviteInfo,
+        groupLinks, lookAt, plainWords,                       // v3.53: a group's link as a card
         sendMessage, shareProgram, shareGuide, retryMessage,
         startDm, sendDm, sendDmTo, sendDmImage, importIdentity, resetIdentity, closeDm, openConversation, deleteDmThread, clearHistory,
         getConversations, getRoster,

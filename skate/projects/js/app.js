@@ -2122,11 +2122,41 @@ window.SkateApp = (() => {
         }
         return `<div class="going-row"><button class="going-btn${mine ? ' on' : ''}" type="button" data-going="${mine ? 0 : 1}"${opts.closed ? ' disabled' : ''} aria-pressed="${mine}">${mine ? '✓ Going' : "I'm going"}</button>${timeBtn}${pks.length ? `<span class="going-who">${pks.length} going: ${escapeHtml(names)}</span>` : ''}</div>${strip}`;
     };
+    /** A day is as close as it gets: Today, Yesterday, 3 days ago, Dec 2. */
+    function dayAgo(ts) {
+        const at = new Date(ts), a = new Date(at.getFullYear(), at.getMonth(), at.getDate()), now = new Date();
+        const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - a) / 86400000);
+        return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 7 ? `${days} days ago` : at.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
+    }
+    /**
+     * v3.53: a group's link in a message, as a card: what it is called, how alive it is, and the way in. The counts come a
+     * moment after the card does (SkateChat.lookAt); it keeps its size meanwhile, so nothing below it moves.
+     */
+    Render.groupCard = function (inv, i) {
+        const g = SkateChat.lookAt(inv);
+        if (!g) return '';
+        const mark = g.name.split(/\s+/).map(w => Array.from(w)[0] || '').filter(ch => /[\p{L}\p{N}]/u.test(ch)).slice(0, 2).join('').toUpperCase() || '#';
+        const kind = g.room ? 'Main room' : 'Group chat';
+        const many = (n, one, more) => `<span><b>${g.ready ? n : '–'}</b>${g.ready && n === 1 ? one : more}</span>`;
+        const last = !g.ready ? '–' : g.last ? dayAgo(g.last) : 'Quiet';
+        let body;
+        if (g.moved) body = '<p class="gcard-note">This link is out of date: the group has moved on. Ask for a new one.</p>';
+        else if (g.locked) body = '<p class="gcard-note">Needs a password. Its numbers show once you are in.</p>';
+        else {
+            const days = g.days.length ? g.days : new Array(14).fill(0), peak = Math.max(1, ...days);
+            const bars = days.map(n => `<i${n ? ' class="n"' : ''} style="height:${n ? Math.round(25 + 75 * n / peak) : 9}%"></i>`).join('');
+            body = `<div class="gcard-days${g.ready ? '' : ' wait'}" aria-hidden="true">${bars}</div><div class="gcard-cap" aria-hidden="true"><span>2 weeks ago</span><span>Today</span></div>
+                <div class="gcard-nums" title="In the last 30 days">${many(g.people, 'person', 'people')}${many(g.messages, 'message', 'messages')}<span><b>${last}</b>${g.ready && !g.last ? 'no messages' : 'last active'}</span></div>`;
+        }
+        const said = g.moved ? 'This link is out of date.' : g.locked ? 'Needs a password.' : g.ready ? `${g.people} ${g.people === 1 ? 'person' : 'people'} and ${g.messages} ${g.messages === 1 ? 'message' : 'messages'} in the last 30 days, ${g.last ? `last active ${last.toLowerCase()}` : 'no messages yet'}.` : '';
+        const go = g.moved && !g.joined ? '' : `<button class="gcard-go${g.joined ? ' in' : ''}" type="button" data-gcard="${i}">${g.joined ? 'Open' : g.locked ? 'Join with password' : 'Join'}</button>`;
+        return `<div class="gcard" role="group" aria-label="${escapeHtml(`${kind} ${g.name}. ${said}`)}"><div class="gcard-top"><span class="gcard-mark" style="--hue:${hueOf(g.gid)}" aria-hidden="true">${escapeHtml(mark)}</span><span class="gcard-who"><strong class="gcard-name" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</strong><span class="gcard-kind">${kind}${g.joined ? ' · you are in it' : ''}</span></span></div>${body}${go}</div>`;
+    };
     /** What a message says in one short line (a reply chip, a quote). */
     function gistOf(m) {
         if (m.sticker && window.SkateStickers && SkateStickers.has(m.sticker)) return `${SkateStickers.words(m.sticker)} sticker`;
         if (m.type === 'poll' && m.data?.q) return `Poll: ${m.data.q}`.slice(0, 120);
-        const t = m.type === 'image' ? '📷 Photo' : m.type === 'share' ? `📍 ${m.data?.activity || 'A session'}` : m.type === 'guide' ? `📘 ${m.data?.title || 'A guide'}` : String(m.text || '');
+        const t = m.type === 'image' ? '📷 Photo' : m.type === 'share' ? `📍 ${m.data?.activity || 'A session'}` : m.type === 'guide' ? `📘 ${m.data?.title || 'A guide'}` : SkateChat.plainWords(m.text);   // (v3.53: a group's link by its name)
         return t.replace(/\s+/g, ' ').slice(0, 120);
     }
     /**
@@ -2158,7 +2188,7 @@ window.SkateApp = (() => {
      * tappable. A link always shows its whole address (no hidden target), opens in a new
      * tab, and tells the site nothing about where it came from.
      */
-    function richText(text, myName) {
+    function richText(text, myName, cards = null) {
         const src = String(text || '');
         const out = [];
         const re = /\bhttps?:\/\/[^\s<>"'`]+/gi;
@@ -2169,6 +2199,7 @@ window.SkateApp = (() => {
             try { const u = new URL(url); ok = u.protocol === 'https:' || u.protocol === 'http:'; } catch { /* not an address */ }
             if (!ok) continue;
             out.push(highlightMentions(escapeHtml(src.slice(last, m.index)), myName));
+            if (cards && cards.has(url)) { last = m.index + url.length; re.lastIndex = last; continue; }   // v3.53: it is shown as a card below
             out.push(`<a class="msg-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer nofollow ugc">${escapeHtml(url)}</a>`);
             last = m.index + url.length;
             re.lastIndex = last;
@@ -2243,7 +2274,11 @@ window.SkateApp = (() => {
         if (stkUrl) cls += ' sticker-msg';
 
         // v3.46: in a request (someone you have not accepted), links stay text and photos stay hidden
-        let content = opts.request ? highlightMentions(escapeHtml(m.text || ''), opts.myName) : richText(m.text || '', opts.myName);
+        // v3.53: a link to a group of this app shows as a card of that group (two at most), and its long address goes
+        const links = m.type === 'chat' && !m.system && !stkUrl && !opts.request ? SkateChat.groupLinks(m.text).slice(0, 2) : [];
+        const cards = links.map((l, i) => ({ url: l.url, html: Render.groupCard(l.inv, i) })).filter(c => c.html);
+        let content = opts.request ? highlightMentions(escapeHtml(m.text || ''), opts.myName) : richText(m.text || '', opts.myName, cards.length ? new Set(cards.map(c => c.url)) : null);
+        if (cards.length) { cls += ' has-gcard'; content = `${content.trim() ? `<div class="gcard-words">${content.trim()}</div>` : ''}${cards.map(c => c.html).join('')}`; }
         if (m.type === 'share' && m.data) {
             const loc = m.data.location;
             const town = String(m.data.city || 'Toronto').slice(0, 40);   // rode the wire — clamp it
@@ -4286,7 +4321,7 @@ window.SkateApp = (() => {
         'projects/js/moderation.js?v=9',
         'projects/js/nostr-core.js?v=7',
         'projects/js/sealed.js?v=2',
-        'projects/js/chat-v2.js?v=30',
+        'projects/js/chat-v2.js?v=31',
         'projects/js/stickers.js?v=4',
         'projects/js/devchat.js?v=11',
         'projects/js/guides.js?v=6',
@@ -5384,6 +5419,17 @@ window.SkateApp = (() => {
         btn.disabled = false;
     };
 
+    /** v3.53: a group's card: into the group if you are in it (or it is one of the main rooms), else the invite, as if its link was opened. */
+    Actions.openGroupCard = async function (inv) {
+        const g = SkateChat.lookAt(inv);
+        if (!g) return;
+        if (g.joined) return Actions.openConversation('group', g.joined);
+        if (g.room) {
+            try { await SkateChat.joinPublicRoom(g.room); } catch (e) { return SkateUI.toast(e.message || 'Could not join', 'error'); }
+            return Actions.openConversation('group', g.gid);
+        }
+        Actions.showInvite({ ...inv, name: g.name });
+    };
     Actions.dismissInvite = function () {
         S.pendingInvite = null;
         Modal.close('invite-modal');
@@ -6207,6 +6253,12 @@ window.SkateApp = (() => {
                 S.jumpBase += added;   // older history is not "new messages"
                 requestAnimationFrame(() => requestAnimationFrame(() => { msgs.scrollTop = top + (msgs.scrollHeight - h); }));
                 if (!added) SkateUI.toast('That is all the history the relays still hold.', 'info', 2500);
+            }],
+            ['[data-gcard]', (b, e) => {                       // v3.53: the card of a group
+                e.stopPropagation();
+                const st = SkateChat.getState(), row = b.closest('.chat-msg'), m = row && findMessage(st, row.dataset.local || row.dataset.mid);
+                const link = m && SkateChat.groupLinks(m.text)[Number(b.dataset.gcard)];
+                if (link) Actions.openGroupCard(link.inv);
             }],
             ['[data-react]', (chip, e) => {
                 e.stopPropagation();

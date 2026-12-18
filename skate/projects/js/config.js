@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.52',
+    version: '3.53',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,13 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.53', date: '2026-12-18', items: [
+                'A link to a group chat now shows as a card: the group\'s name, how many people and messages it has, when it was last active, and a button to join or open it. In General, in other groups and in private chats.',
+                'Your phone counts those numbers by itself, from the link. Nobody in the group is told, and our server cannot tell which group you are looking at.',
+                'Posting a group link in a public room: the outside word filter now sees only the group\'s name, never the link.'
+            ]
+        },
         {
             v: '3.52', date: '2026-12-18', items: [
                 'A second lock for your chats: the page now runs only the app\'s own files and talks only to the addresses it needs. If something harmful ever slipped into a message, it could not run or send anything away.',

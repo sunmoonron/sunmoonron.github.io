@@ -481,6 +481,26 @@ DMs, presence, votes, invites, mutes, favorites.
   (they told the sender you had read it, and accepted them) and in a closed
   group. A listed group's maker is only what its own record says: anyone can
   join one and post "created the group".
+- *Group cards (v3.53).* A link to a group of this app in a message
+  (`#i=`, `#j=`, on this site's address only: `groupLinks`) is drawn as a card of
+  that group (`Render.groupCard`), two a message at most, and its address is
+  taken out of the words. The card has the name it goes by now, people and
+  messages in 30 days, the last day anything was said (a day is as close as it
+  gets: nobody's hours), a bar a day for two weeks, and Join or Open. Where the
+  numbers come from (`lookAt`): whoever has the link can open and read the group,
+  so the device counts them itself. It reads the whole shared mailbox once from
+  our relay, the question every start asks (it names no group: the relay cannot
+  tell which one is looked at), opens what the link's key opens, and keeps
+  counts only, in memory: no words, no names from inside, and nobody in it is
+  told. Boxes that arrive later are counted too. Not counted: reactions, unsent
+  and expired messages, photos (their parts sit in the other mailbox), the
+  "joined" lines (those tell who is there). A link with a password has nothing to
+  count; one whose maker moved the group says it is out of date (only the
+  maker's move counts, as in `onMove`). In Pending a link stays text. At most 20
+  groups are looked into per session. Elsewhere (chat list, quotes,
+  notifications) a link reads "Group: <name>" (`plainWords`), and the word
+  filters, which are a third party's in public rooms, get the name only
+  (`wordsToCheck`): the link holds the group's key, and went along until then.
 - *The page's policy (v3.52).* A Content Security Policy in `index.html`
   (GitHub Pages sends no headers of ours, so it is a `<meta>`, first in the
   head) is the second line behind the escaping: script files of this site run
