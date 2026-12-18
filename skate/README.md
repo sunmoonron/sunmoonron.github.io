@@ -456,6 +456,49 @@ DMs, presence, votes, invites, mutes, favorites.
   grid scrolls (a grid with its own height in a popover that also scrolled hid
   its last row on short windows). Menus and sheets are sized in `dvh` where
   the browser has it.
+- *Lists, order and lookups (v3.51).* A conversation's messages are an array
+  in time order (what the thread draws), kept so by binary insertion
+  (`insertByTs`), not a sort per message. Beside it a `WeakMap` index finds any
+  message by id, or an echo by its local id, at once (`SkateChat.msgById`): it
+  is updated by insert, remove and trim, and rebuilds itself when its list was
+  replaced, grew behind its back, or a message took its relay id in place
+  (`renamed`). Unread counts start at the read mark (a binary search).
+  Everything that travels is newest-wins by when it was written: reactions now
+  too (`reactAt`; one taken back used to return when its older "on" came last,
+  as history does), beside edits, votes, going, pins and names. What this app
+  sends carries `ms` next to the sealed note's second, so a message, or a
+  reaction and its undo, sent in the same second keep their order everywhere.
+- *What comes in is cleaned (v3.51).* `cleanData` keeps only the fields a card
+  is drawn from, as short strings (a time only when it is HH:MM), words to
+  2000 characters, names to 24. Before, a shared session's `time` went into the
+  page unescaped (anyone in General could run code in every reader's browser and
+  read their chat key), and an `endTime` that was not text stopped the room
+  drawing; a card's "Verify on …" named any link with the sender's own words
+  (now the link's real host). The default rooms ignore renames and `system`
+  lines sent into them (a system line shows no sender and has no mute). A
+  stranger's `archive` record waits in Pending like a message. Someone muted
+  cannot put invites in Pending or ring. Reactions are refused in a request
+  (they told the sender you had read it, and accepted them) and in a closed
+  group. A listed group's maker is only what its own record says: anyone can
+  join one and post "created the group".
+- *Gone stays gone (v3.51).* Clearing a chat, deleting a conversation and
+  declining a request or an invite note a time (`state.gone`; per chat key for
+  DMs and invites). The relays still hold those boxes and every start reads the
+  last days again, so without it they came back. Anything written after is new
+  and shows; the other tab applies it too.
+- *Sending again (v3.51).* A message is saved as it goes out, with its time on
+  its own copy (`payload.stamp`, never sent). Retry, and the automatic resend
+  after a reconnect or a restart, first ask the relays for its box (the box's
+  one-time key is derived from the message): if one has it, it was delivered.
+  Otherwise it goes again as the same message (same id, so nobody sees two), or
+  as a new one once ten minutes have passed (an old time would land it above
+  what people have already read, unseen).
+- *The sticker picker's box (v3.51).* Every pack fills the same grid (three rows
+  and a peek at the fourth, shrinking only on a short window), so changing packs
+  moves nothing; a popover flipped above its button is held by its bottom edge
+  (`Popover.open`), so one whose content changes height grows upward and stays on
+  its button. The pack's name heads the picker and its tab is underlined in
+  `--primary`; ← → step through the packs.
 - *Painting the thread (v3.47.3).* `paintThread` keeps the element of every
   piece whose HTML did not change (keys: `m:<id>`, `a:<photo id>` for photos,
   day lines, the unread line), and a photo keeps its <img> even when its

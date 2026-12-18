@@ -68,6 +68,7 @@ const SkateSettings = (() => {
 
     /** "14:30" or "2:30 PM" from an "HH:MM" string (program times). */
     function formatClock(hhmm) {
+        if (typeof hhmm !== 'string') return '';               // v3.51: whatever else it may be (a message can carry anything)
         if (!hhmm || !hhmm.includes(':')) return hhmm || '';
         if (settings.timeFormat === '24h') return hhmm;
         const [h, m] = hhmm.split(':').map(Number);

@@ -226,6 +226,7 @@ window.SkateApp = (() => {
        external venues link to their own site. */
     const TORONTO_LOC_URL = 'https://www.toronto.ca/explore-enjoy/parks-recreation/places-spaces/parks-and-recreation-facilities/location/?id=';
     const httpOnly = u => (/^https?:\/\//i.test(u || '') ? u : null);
+    const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, '') || 'the link'; } catch { return 'the link'; } };   // v3.51
     function officialUrl(p) {
         if (!p) return null;
         if (!p.Source || p.Source === 'city') return p['Location ID'] != null ? TORONTO_LOC_URL + encodeURIComponent(p['Location ID']) : null;
@@ -2247,7 +2248,8 @@ window.SkateApp = (() => {
             const loc = m.data.location;
             const town = String(m.data.city || 'Toronto').slice(0, 40);   // rode the wire — clamp it
             const locLink = loc ? `<a href="${mapsUrl(loc, town)}" target="_blank" rel="noopener" title="Directions in Google Maps">${escapeHtml(loc)} ↗</a>` : '';
-            content = `<strong>${escapeHtml(m.data.activity)}</strong><br>${locLink}<br>${escapeHtml(m.data.date || '')}${m.data.time ? ' · ' + fmtClock(m.data.time) : ''}${m.data.endTime ? '–' + fmtClock(m.data.endTime) : ''}`;
+            const from = escapeHtml(fmtClock(m.data.time)), to = escapeHtml(fmtClock(m.data.endTime));   // v3.51: escaped like the rest (a "time" sent by anyone was put into the page as it was)
+            content = `<strong>${escapeHtml(m.data.activity)}</strong><br>${locLink}<br>${escapeHtml(m.data.date || '')}${from ? ' · ' + from : ''}${to ? '–' + to : ''}`;
             // Paid heads-up on shared cards (price sanitized — it rode the wire)
             if (m.data.paid) {
                 const p = Number(m.data.price);
@@ -2256,7 +2258,8 @@ window.SkateApp = (() => {
             }
             if (m.data.note) content += `<br><span class="share-note">${escapeHtml(String(m.data.note).slice(0, 120))}</span>`;
             const offUrl = httpOnly(m.data.official);
-            if (offUrl) content += `<br><a class="share-official" href="${escapeHtml(offUrl)}" target="_blank" rel="noopener">Verify on ${escapeHtml(String(m.data.site || 'official site').slice(0, 30))} ↗</a>`;
+            // v3.51: the link names where it really goes (the sender's own words used to name it)
+            if (offUrl) content += `<br><a class="share-official" href="${escapeHtml(offUrl)}" target="_blank" rel="noopener">Verify on ${escapeHtml(hostOf(offUrl))} ↗</a>`;
             if (m.data.programId) content += `<br><span class="share-open" data-open-program="${escapeHtml(m.data.programId)}">Open in Programs →</span>`;
         } else if (m.type === 'image' && opts.request) {
             content = '<span class="msg-hidden-photo">📷 Photo hidden until you accept</span>';
@@ -2275,7 +2278,7 @@ window.SkateApp = (() => {
 
         const tick = !m.mine ? '' :
             m.status === 'pending' ? '<span class="msg-tick pending" title="Sending…">⏳</span>' :
-            m.status === 'failed' ? '<span class="msg-tick failed" title="Not delivered. Tap the message to retry.">⚠ retry</span>' :
+            m.status === 'failed' ? (m.payload ? '<span class="msg-tick failed" title="Not delivered. Tap the message to retry.">⚠ retry</span>' : '<span class="msg-tick failed" title="Not delivered. Send the photo again.">⚠ not sent</span>') :
             '<span class="msg-tick" title="Delivered to relays">✓</span>';
 
         const sender = (!m.mine && !m.system && !opts.cont)
@@ -2351,7 +2354,7 @@ window.SkateApp = (() => {
     function renderThread(visible, isDm, conv, chatState, unreadFrom = 0) {
         const parts = [];
         const me = chatState.myPublicKey;
-        const pool = new Map((conv?.messages || []).map(x => [x.id, x]));   // v3.47: what replies quote, by id
+        const pool = { get: (id) => SkateChat.msgById(conv?.messages, id) };   // v3.47: what replies quote, by id (v3.51: the chat's own index, no map built per draw)
         // a reactor's name: the room's roster, the DM thread's name, any name known elsewhere, else a short tag
         const nameOf = (pk) => (conv?.roster?.[pk]?.name) || (isDm && pk === chatState.activeDmRecipient ? conv?.name : null) || SkateChat.nameOf(pk) || `Skater ${pk.slice(0, 4)}`;
         // v3.45: a "New messages" line above the first one that arrived since this conversation was last read
@@ -3056,7 +3059,8 @@ window.SkateApp = (() => {
             const convId = isDm ? chatState.activeDmRecipient : chatState.activeGroup?.id;
             const kind = isDm ? 'dm' : 'group';
             if (m.deleted) return items;
-            if (!m.system && !m.localId) {
+            const open = !(isDm && chatState.activeIsRequest) && !(!isDm && chatState.activeGroup?.closed);   // v3.51: a conversation that takes something new
+            if (!m.system && !m.localId && open) {
                 items.push({ reactions: SkateChat.REACTIONS, active: Object.keys(m.reacts || {}).filter(e => (m.reacts[e] || []).includes(chatState.myPublicKey)), onPick: (emoji) => SkateChat.react(kind, convId, m.id, emoji) });
             }
             // v3.45: who reacted with what (on a phone this is where the names are; a computer also shows them on hover)
@@ -3080,10 +3084,10 @@ window.SkateApp = (() => {
             if (m.text) items.push({ ...A('copyText'), onClick: () => copyText(m.text) });
             if (m.type === 'share' && m.data?.programId) items.push({ ...A('openProgram'), onClick: () => { Actions.switchView('programs'); Actions.focusProgram(m.data.programId); } });
             if (m.type === 'guide' && m.data?.guideId) items.push({ ...A('openGuide'), onClick: () => Actions.openGuide(m.data.guideId) });
-            if (m.mine && m.status === 'failed' && m.localId) {
+            if (m.mine && m.status === 'failed' && m.localId && m.payload) {
                 items.push({ ...A('retry'), onClick: () => SkateChat.retryMessage(isDm ? 'dm' : 'group', convId, m.localId) });
             }
-            if (m.mine && !m.localId && !m.system && m.type === 'chat') items.push({ ...A('edit'), onClick: () => Actions.startEdit(m, kind, convId) });
+            if (m.mine && !m.localId && !m.system && m.type === 'chat' && open) items.push({ ...A('edit'), onClick: () => Actions.startEdit(m, kind, convId) });
             if (m.mine && !m.localId && !m.system) {
                 items.push({ ...A('unsend'), onClick: () => { if (confirm('Unsend this message for everyone?')) SkateChat.unsend(kind, convId, m.id); } });
             }
@@ -4282,7 +4286,7 @@ window.SkateApp = (() => {
         'projects/js/moderation.js?v=8',
         'projects/js/nostr-core.js?v=7',
         'projects/js/sealed.js?v=2',
-        'projects/js/chat-v2.js?v=28',
+        'projects/js/chat-v2.js?v=29',
         'projects/js/stickers.js?v=4',
         'projects/js/devchat.js?v=11',
         'projects/js/guides.js?v=6',
@@ -4898,7 +4902,7 @@ window.SkateApp = (() => {
     Render.pinBar = function (kind, id, conv) {
         const bar = $('chat-pin-bar');
         const p = id && conv && !conv.isPublic ? SkateChat.pinOf(kind, id) : null;
-        const t = p && (conv.messages || []).find(x => x.id === p.to && !x.deleted);
+        const hit = p && SkateChat.msgById(conv.messages, p.to), t = hit && hit.id === p.to && !hit.deleted ? hit : null;
         bar.classList.toggle('hidden', !t);
         if (!t) return;
         bar.dataset.mid = t.id;
@@ -5072,12 +5076,21 @@ window.SkateApp = (() => {
         if (!packs.length) { SkateUI.toast('The stickers could not load. Try again online.', 'error', 3000); return; }
         if (!packs.some(p => p.id === S.stickerPack)) S.stickerPack = packs[0].id;
         const tabs = el('div', { class: 'sticker-packs', role: 'tablist', 'aria-label': 'Sticker packs' });
-        const grid = el('div', { class: 'sticker-grid', role: 'tabpanel' });
-        const show = (pid) => {
+        const grid = el('div', { class: 'sticker-grid', role: 'tabpanel', id: 'sticker-grid' });
+        const titleOf = (pack) => (packs.length > 1 ? `${pack.name} stickers` : 'Stickers');
+        // v3.51: every pack shows in the same box (CSS gives the grid one height), so switching packs moves nothing;
+        // the pack's name heads the picker and its tab is underlined, as tabs are elsewhere in the app
+        const show = (pid, focus = false) => {
             S.stickerPack = pid;
             const pack = packs.find(p => p.id === pid) || packs[0];
-            [...tabs.children].forEach(t => { const on = t.dataset.pack === pack.id; t.classList.toggle('on', on); t.setAttribute('aria-selected', on ? 'true' : 'false'); });
+            [...tabs.children].forEach(t => {
+                const on = t.dataset.pack === pack.id;
+                t.classList.toggle('on', on); t.setAttribute('aria-selected', on ? 'true' : 'false'); t.tabIndex = on ? 0 : -1;
+                if (on && focus) t.focus();
+            });
             grid.setAttribute('aria-label', `${pack.name} stickers`);
+            const head = $('popover').querySelector('.sticker-picker') && $('popover').querySelector('.popover-title');
+            if (head) { head.textContent = titleOf(pack); head.title = titleOf(pack); }
             grid.replaceChildren(...pack.stickers.map(st => {
                 const b = el('button', { class: 'sticker-pick', type: 'button', title: st.label, 'aria-label': `Send the ${st.label} sticker`, html: `<img src="${SkateStickers.url(st.id)}" alt="" width="68" height="68" decoding="async" draggable="false">` });
                 b.onclick = (e) => { e.stopPropagation(); Popover.close(); Actions.sendSticker(st.id); };
@@ -5087,15 +5100,22 @@ window.SkateApp = (() => {
         };
         if (packs.length > 1) packs.forEach(p => {
             const icon = p.icon && SkateStickers.packOf(p.icon) === p.id ? p.icon : p.stickers[0].id;
-            const t = el('button', { class: 'sticker-pack', type: 'button', role: 'tab', title: p.name, 'aria-label': `${p.name} stickers`, dataset: { pack: p.id }, html: `<img src="${SkateStickers.url(icon)}" alt="" width="40" height="40" decoding="async" draggable="false">` });
+            const t = el('button', { class: 'sticker-pack', type: 'button', role: 'tab', title: p.name, 'aria-label': `${p.name} stickers`, 'aria-controls': 'sticker-grid', dataset: { pack: p.id }, html: `<img src="${SkateStickers.url(icon)}" alt="" width="40" height="40" decoding="async" draggable="false">` });
             t.onclick = (e) => { e.stopPropagation(); show(p.id); };
             tabs.appendChild(t);
+        });
+        // ← and → step through the packs, as in any row of tabs
+        tabs.addEventListener('keydown', (e) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            e.preventDefault();
+            const i = packs.findIndex(p => p.id === S.stickerPack), n = packs.length;
+            show(packs[(i + (e.key === 'ArrowRight' ? 1 : n - 1)) % n].id, true);
         });
         const wrap = el('div', { class: 'sticker-picker' });
         if (tabs.children.length) wrap.appendChild(tabs);
         wrap.appendChild(grid);
         show(S.stickerPack);
-        Popover.open($('btn-chat-sticker'), [{ node: wrap }], 'Stickers');
+        Popover.open($('btn-chat-sticker'), [{ node: wrap }], titleOf(packs.find(p => p.id === S.stickerPack) || packs[0]));
     };
     Actions.sendSticker = async function (id) {
         const st = SkateChat.getState(), re = S.replyTos.map(r => r.id);
@@ -5272,7 +5292,7 @@ window.SkateApp = (() => {
         const pool = chatState.viewMode === 'dm'
             ? chatState.activeDmThread?.messages
             : chatState.activeGroup?.messages;
-        return (pool || []).find(m => m.id === mid || m.localId === mid) || null;
+        return SkateChat.msgById(pool, mid);
     }
 
     Actions.scrollToMsg = function (mid) {
@@ -6195,6 +6215,7 @@ window.SkateApp = (() => {
                 const kind = st.viewMode === 'dm' ? 'dm' : 'group';
                 const id = kind === 'dm' ? st.activeDmRecipient : st.activeGroup?.id;
                 const mid = chip.closest('.chat-msg')?.dataset.mid;
+                if ((kind === 'dm' && st.activeIsRequest) || (kind === 'group' && st.activeGroup?.closed)) return;   // v3.51
                 if (mid) SkateChat.react(kind, id, mid, chip.dataset.react);
             }],
             ['[data-open-program]', (n) => { Actions.switchView('programs'); Actions.focusProgram(n.dataset.openProgram); }],

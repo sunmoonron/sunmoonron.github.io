@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.50.2',
+    version: '3.51',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,17 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.51', date: '2026-12-18', items: [
+                'Security: a shared session could carry hidden code that ran for everyone who opened the chat. What a message carries is now only ever shown as words. Nobody can rename General or the other main rooms, or post there as if they were the app.',
+                'Stickers: every pack opens in the same size box and stays on its button, with the chosen pack underlined and named at the top. The arrow keys step through the packs.',
+                'What you clear, delete or decline stays gone. A cleared chat, a deleted conversation and a declined invite used to come back after a restart.',
+                'Reactions stay right: one you took back no longer comes back, and things sent in the same second keep their order.',
+                'A message cut off while sending goes out again once, never twice.',
+                'Reacting to a chat request no longer accepts it, someone you muted cannot invite you to groups, and a room behind an open DM is not marked as read.',
+                'Faster in busy rooms: a message is found and put in its place in a few steps, not by going through them all.'
+            ]
+        },
         {
             v: '3.50.2', date: '2026-12-18', items: [
                 'Fixed: a busy room like General no longer flashes in the chat list when your mouse rests on it. Only a conversation that changed is drawn again.'

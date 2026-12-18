@@ -91,6 +91,8 @@ function world({ policy = true, down = [] } = {}) {
     }
     const api = {
         N, OWN, PUBLIC, MAILBOX, BULK, log, stores,
+        /** v3.51: on, a relay takes what is sent and passes it on, but never says OK (an answer lost on the way). */
+        silent: false,
         /** Put events on relays before anyone connects ('all' or a list of urls). */
         seed(events, urls = 'all') { for (const u of urls === 'all' ? [...stores.keys()] : urls) for (const ev of events) store(u).set(ev.id, ev); },
         /** An event published by someone outside the test's browsers (an old app, say): kept and passed to live subscriptions. */
@@ -133,7 +135,7 @@ function world({ policy = true, down = [] } = {}) {
                         if (!pass) { log.rejected.push({ url, ev, msg }); ws.send(JSON.stringify(['OK', ev.id, false, msg])); return; }
                         log.published.push({ url, ev });
                         accept(url, ev);
-                        ws.send(JSON.stringify(['OK', ev.id, true, '']));
+                        if (!api.silent) ws.send(JSON.stringify(['OK', ev.id, true, '']));
                     }
                 });
                 ws.onClose(() => { for (const s of mine) live.delete(s); });

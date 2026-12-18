@@ -2622,16 +2622,22 @@ img.sticker { width: 136px; height: 136px; display: block; -webkit-user-drag: no
    row never came into view. */
 #popover:has(.sticker-picker) { display: flex; flex-direction: column; overflow: hidden; }
 .sticker-picker { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
-.sticker-picker .sticker-grid { flex: 1 1 auto; min-height: 0; }
-/* v3.49: a tab per pack, its own sticker as the tab */
-.sticker-packs { display: flex; gap: 4px; padding: 0 2px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; }
-.sticker-pack { flex: none; width: 48px; height: 48px; padding: 3px; border: 0; border-radius: 12px; background: none; cursor: pointer; opacity: .55; transition: opacity .15s; }
+/* v3.51: one box for every pack: the grid has a set height (three rows and a peek at the fourth, so a longer pack
+   shows it scrolls), whatever the pack holds; it gives way only on a window too short for it. Switching packs moves
+   nothing, and the popover, held by its bottom edge over the button, stays on it. */
+.sticker-picker .sticker-grid { flex: 0 1 auto; height: 246px; min-height: 0; grid-auto-rows: 68px; align-content: start; scrollbar-width: thin; scrollbar-gutter: stable; }   /* (room for the scrollbar kept, or a pack that scrolls is wider) */
+/* v3.49: a tab per pack, its own sticker as the tab. v3.51: the chosen one underlined in the app's blue (it had a
+   brownish fill), the others dimmed; hover and keyboard focus in the same blue as everywhere else */
+.sticker-packs { display: flex; gap: 4px; padding: 0 2px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; }
+.sticker-pack { position: relative; flex: none; width: 48px; height: 48px; padding: 3px; border: 0; border-radius: 12px; background: none; cursor: pointer; opacity: .5; filter: saturate(.6); transition: opacity .15s, filter .15s; }
 .sticker-pack img { width: 100%; height: 100%; display: block; }
-.sticker-pack.on { opacity: 1; background: color-mix(in srgb, var(--acc-chats) 18%, transparent); }
-.sticker-pack:hover, .sticker-pack:focus-visible { opacity: 1; }
+.sticker-pack.on { opacity: 1; filter: none; }
+.sticker-pack.on::after { content: ''; position: absolute; left: 9px; right: 9px; bottom: -5px; height: 3px; border-radius: 2px; background: var(--primary); }
+.sticker-pack:hover { opacity: .85; filter: none; }
+.sticker-pack:focus-visible, .sticker-pick:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; opacity: 1; filter: none; }
 .sticker-pick { width: 68px; height: 68px; padding: 3px; border: 0; border-radius: 12px; background: none; cursor: pointer; }
 .sticker-pick img { width: 100%; height: 100%; display: block; }
-.sticker-pick:hover, .sticker-pick:focus-visible { background: color-mix(in srgb, var(--acc-chats) 14%, transparent); }
+.sticker-pick:hover, .sticker-pick:focus-visible { background: color-mix(in srgb, var(--primary) 14%, transparent); }
 /* v3.48.1: the sticker button like the photo button (no fill), the jay centred in it (it sat in the top left corner) */
 .chat-input-bar #btn-chat-sticker { display: inline-flex; align-items: center; justify-content: center; flex: none; overflow: hidden; background: transparent; color: var(--text); border: 1px solid var(--border); }
 body.dark-mode .chat-input-bar #btn-chat-sticker { background: transparent; color: var(--text); border-color: #38485a; }

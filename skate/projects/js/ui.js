@@ -155,7 +155,7 @@ window.SkateUI = (() => {
             const p = $('popover');
             p.classList.add('hidden');
             p.innerHTML = '';
-            p.style.width = ''; p.style.maxWidth = '';
+            p.style.width = ''; p.style.maxWidth = ''; p.style.bottom = '';
         },
         /** items: [{label, danger?, cls?, onClick}] — built with textContent, never innerHTML.
          *  title: what the menu is about (a session, a person, a room) — it heads the
@@ -191,9 +191,14 @@ window.SkateUI = (() => {
             p.style.width = opts.width ? pw + 'px' : '';
             p.style.maxWidth = opts.width ? pw + 'px' : '';   // the sheet's 240px cap is for menus
             p.style.left = Math.min(Math.max(8, r.left), window.innerWidth - pw - 8) + 'px';
-            p.style.top = (r.bottom + 6) + 'px';
+            p.style.top = (r.bottom + 6) + 'px'; p.style.bottom = '';
             const ph = p.offsetHeight;
-            if (r.bottom + 6 + ph > window.innerHeight - 8) p.style.top = Math.max(8, r.top - ph - 6) + 'px';
+            if (r.bottom + 6 + ph > window.innerHeight - 8) {
+                // above it: v3.51, held by its bottom edge just over what it hangs from, so a panel whose height changes
+                // inside (a sticker pack of fewer stickers) grows and shrinks upward and never drifts off its button
+                if (r.top - ph - 6 >= 8) { p.style.top = 'auto'; p.style.bottom = (window.innerHeight - r.top + 6) + 'px'; }
+                else p.style.top = Math.max(8, r.top - ph - 6) + 'px';
+            }
         },
         isOpen() { return !$('popover').classList.contains('hidden'); }
     };
