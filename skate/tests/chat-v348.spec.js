@@ -66,24 +66,37 @@ test.describe('chat v3.48', () => {
         });
         expect(off[0]).toBeLessThan(1.5); expect(off[1]).toBeLessThan(1.5); expect(off[2]).toBeGreaterThanOrEqual(32);
         await a.page.click('#btn-chat-sticker');
-        await expect(a.page.locator('#popover .sticker-pick')).toHaveCount(12);
+        // v3.49: a tab per pack, the jay's first and open
+        await expect(a.page.locator('#popover .sticker-pack')).toHaveCount(4);
+        await expect(a.page.locator('#popover .sticker-pack.on')).toHaveAttribute('aria-label', 'Blue jay stickers');
+        await expect(a.page.locator('#popover .sticker-pick')).toHaveCount(13);
         await expect.poll(() => a.page.evaluate(() => [...document.querySelectorAll('#popover .sticker-pick img')].every(i => i.complete && i.naturalWidth === 320))).toBe(true);
         await a.page.locator('#popover .sticker-pick[title="LOL"]').click();
         await expect.poll(async () => (await dmMsgs(b, A.pk)).filter(m => m.sticker).map(m => [m.sticker, m.text]), { timeout: 15000 }).toEqual([['lol', '[LOL]']]);
+        // another pack: its tab, its stickers, its tag in the words
+        await a.page.click('#btn-chat-sticker');
+        await a.page.locator('#popover .sticker-pack[aria-label="Raccoon stickers"]').click();
+        await expect(a.page.locator('#popover .sticker-pack.on')).toHaveAttribute('aria-label', 'Raccoon stickers');
+        await expect(a.page.locator('#popover .sticker-pick')).toHaveCount(8);
+        await a.page.locator('#popover .sticker-pick[title="Mine!"]').click();
+        await expect.poll(async () => (await dmMsgs(b, A.pk)).filter(m => m.sticker).map(m => [m.sticker, m.text]), { timeout: 15000 }).toEqual([['lol', '[LOL]'], ['raccoon-mine', '[Raccoon Mine!]']]);
+        await a.page.click('#btn-chat-sticker');
+        await expect(a.page.locator('#popover .sticker-pack.on')).toHaveAttribute('aria-label', 'Raccoon stickers');   // the pack last opened
+        await a.page.keyboard.press('Escape');
         await openConv(b, 'dm', A.pk);
-        const pic = b.page.locator('.chat-msg.sticker-msg img.sticker');
-        await expect(pic).toHaveCount(1);
+        const pic = b.page.locator('.chat-msg.sticker-msg img.sticker').first();
+        await expect(b.page.locator('.chat-msg.sticker-msg img.sticker')).toHaveCount(2);
         await expect(pic).toHaveAttribute('alt', 'LOL sticker');
         await expect(pic).toHaveAttribute('src', /^assets\/stickers\/lol\.webp\?v=\d+$/);
         await expect.poll(() => pic.evaluate(i => i.complete && i.naturalWidth)).toBe(320);
         // a newer app's sticker this one does not list: its words show
         await a.page.evaluate(() => SkateChat.sendDm('[Unicorn dance]', null, { sticker: 'unicorn-dance' }));
         await expect(b.page.locator('.chat-msg', { hasText: '[Unicorn dance]' })).toHaveCount(1, { timeout: 15000 });
-        await expect(b.page.locator('.chat-msg.sticker-msg')).toHaveCount(1);
+        await expect(b.page.locator('.chat-msg.sticker-msg')).toHaveCount(2);
         // a listed sticker whose picture this phone cannot get: its words too
         await a.page.evaluate(() => SkateApp.Actions.sendSticker('love'));
         await expect(b.page.locator('.chat-msg .sticker-words', { hasText: '[Love u]' })).toHaveCount(1, { timeout: 15000 });
-        await expect(b.page.locator('.chat-msg.sticker-msg')).toHaveCount(1);
+        await expect(b.page.locator('.chat-msg.sticker-msg')).toHaveCount(2);
         await a.app.noErrors(); await b.app.noErrors();
     });
 
@@ -104,22 +117,36 @@ test.describe('chat v3.48', () => {
         const ids = await a.page.evaluate(() => SkateStickers.list.map(s => s.id));
         for (const id of ids) await a.page.evaluate((i) => SkateApp.Actions.sendSticker(i), id);
         const sent = () => a.page.evaluate((g) => SkateChat.getState().publicRooms[g].messages.filter(m => m.sticker && !m.localId).map(m => [m.sticker, m.text]), gen);
-        await expect.poll(async () => (await sent()).length, { timeout: 20000 }).toBe(ids.length);
-        const words = await a.page.evaluate(() => Object.fromEntries(SkateStickers.list.map(s => [s.id, `[${s.label}]`])));
+        await expect.poll(async () => (await sent()).length, { timeout: 90000 }).toBe(ids.length);
+        const words = await a.page.evaluate(() => Object.fromEntries(SkateStickers.list.map(s => [s.id, SkateStickers.words(s.id)])));
+        expect(words['raccoon-mine']).toBe('[Raccoon Mine!]');
+        expect(words.lol).toBe('[LOL]');
         for (const [id, text] of await sent()) expect(text).toBe(words[id]);
         expect(shown).toBe(2);
         await expect(a.page.locator('#chat-messages img.sticker')).toHaveCount(ids.length);
         await a.app.noErrors();
     });
 
-    test('Sticker list: every sticker listed has its picture (320 px WebP), every picture is listed, the ids are ones a message may carry', async () => {
+    test('Sticker list: every sticker listed has its picture (320 px WebP), every picture is listed, the ids are ones a message may carry, every pack is real, and the words in brackets stand for one sticker each', async () => {
         const dir = path.join(__dirname, '..', 'assets', 'stickers');
-        const list = JSON.parse(fs.readFileSync(path.join(dir, 'stickers.json'), 'utf8')).stickers;
+        const data = JSON.parse(fs.readFileSync(path.join(dir, 'stickers.json'), 'utf8'));
+        const list = data.stickers;
         const ids = list.map(s => s.id);
-        expect(ids.length).toBeGreaterThanOrEqual(12);
+        expect(ids.length).toBeGreaterThanOrEqual(38);
+        const packs = new Map(data.packs.map(p => [p.id, p]));
+        expect([...packs.keys()]).toEqual(['jay', 'flake', 'tower', 'raccoon']);
+        expect(packs.get('jay').tag).toBe('');
+        for (const p of packs.values()) {
+            expect(p.id).toMatch(/^[a-z][a-z0-9-]{1,23}$/);
+            expect(list.some(s => s.id === p.icon && s.pack === p.id)).toBe(true);
+            expect(list.filter(s => s.pack === p.id).map(s => s.label)).toContain("Let's skate!");   // every pack can say it
+        }
+        const words = list.map(s => { const tag = packs.get(s.pack)?.tag; return (tag ? `[${tag} ${s.label}]` : `[${s.label}]`).toLowerCase(); });
+        expect(new Set(words).size).toBe(words.length);
         expect(new Set(ids).size).toBe(ids.length);
         for (const s of list) {
             expect(s.id).toMatch(/^[a-z][a-z0-9-]{1,23}$/);
+            expect(packs.has(s.pack)).toBe(true);
             expect(s.label.length).toBeGreaterThan(0);
             expect(s.label.length).toBeLessThanOrEqual(24);
             expect(Number.isInteger(s.v) && s.v >= 1).toBe(true);
@@ -128,8 +155,6 @@ test.describe('chat v3.48', () => {
             expect(buf.subarray(8, 12).toString()).toBe('WEBP');
             expect(buf.length).toBeLessThan(60 * 1024);
         }
-        const labels = list.map(s => s.label.toLowerCase());
-        expect(new Set(labels).size).toBe(labels.length);
         const pictures = fs.readdirSync(dir).filter(f => f.endsWith('.webp')).map(f => f.slice(0, -5)).sort();
         expect(pictures).toEqual([...ids].sort());
     });

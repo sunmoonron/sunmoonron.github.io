@@ -370,6 +370,21 @@ DMs, presence, votes, invites, mutes, favorites.
   list gets the line (redoing an id raises its `v`, so phones fetch it
   again). `sticker-prep.py check` matches pictures and list; so does a test.
   The list is fetched with the app's version, so it changes with a release.
+  *Packs (v3.49):* `stickers.json` names its packs (`id`, `name`, `tag`,
+  `icon`), one tab each in the picker: the jay (no tag: "[LOL]"); Flake, a
+  snowflake ("[Flake Chill]", frosty icy-blue letters); the Tower, a chibi
+  Toronto tower with 90s cool ("[Tower Rad!]", hot pink and teal letters with
+  a black outline); and a Toronto raccoon ("[Raccoon Mine!]", messy green and
+  orange marker). Each pack has its own lettering, and the words sit somewhere
+  different on each sticker (a speech bubble, a sign, the side, the trail of
+  the action), never the same brown word over the head. Every pack has a
+  "Let's skate!". `sticker-prep.py pack <id> '<Name>' '<Tag>' <icon>` makes a
+  pack, `add … <pack>` puts a sticker in it, `remove <id>` takes out one that
+  never shipped; the words in brackets must be unique across every pack (the
+  tool and a test check). One Cora conversation per pack keeps its character
+  the same; spell the words letter by letter in the prompt, or they come out
+  scribbled. The tool reads each picture's own paper shade from its border, so
+  a pale outline is not mistaken for background (Flake's first set leaked).
   The look follows what LINE and KakaoTalk users send most (LINE's 2025 usage
   review; the top packs Chiikawa, Milk & Mocha, Shimaenaga, Kakao's duck): a
   soft mochi jay, mostly white, a light blue cap that dips to a point so the

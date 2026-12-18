@@ -58,6 +58,7 @@ window.SkateApp = (() => {
     }
 
     const S = {
+        stickerPack: null,   // v3.49: the sticker pack last opened in the picker (this page load only)
         programs: [], filtered: [], limit: 30, paidMatching: 0,
         facts: null,   // v3.7 venue-facts.json (rentals / admission / helmets per rink key)
         lending: null, // v3.11 lending.json (free skates: the City's lending van + other confirmed options)
@@ -4221,7 +4222,7 @@ window.SkateApp = (() => {
         'projects/js/nostr-core.js?v=7',
         'projects/js/sealed.js?v=2',
         'projects/js/chat-v2.js?v=27',
-        'projects/js/stickers.js?v=3',
+        'projects/js/stickers.js?v=4',
         'projects/js/devchat.js?v=11',
         'projects/js/guides.js?v=6',
         'projects/js/profanity-list.js?v=1'
@@ -4945,18 +4946,40 @@ window.SkateApp = (() => {
             if (i === sr.at && scroll) node.scrollIntoView({ block: 'center' });
         });
     };
-    /** v3.48: the sticker picker: every sticker in assets/stickers/stickers.json, in its order. */
+    /**
+     * v3.48: the sticker picker, from assets/stickers/stickers.json. v3.49: a tab per pack along the top (its own sticker as
+     * the tab), the pack's stickers below; the pack last opened comes up first until the page is reloaded.
+     */
     Actions.openStickers = function () {
         if (SkateStickers.state === 'loading') { SkateUI.toast('The stickers are on their way. Try again in a moment.', 'info', 2500); return; }
-        const list = SkateStickers.list;
-        if (!list.length) { SkateUI.toast('The stickers could not load. Try again online.', 'error', 3000); return; }
-        const grid = el('div', { class: 'sticker-grid' });
-        list.forEach(st => {
-            const b = el('button', { class: 'sticker-pick', type: 'button', title: st.label, 'aria-label': `Send the ${st.label} sticker`, html: `<img src="${SkateStickers.url(st.id)}" alt="" width="68" height="68" decoding="async" draggable="false">` });
-            b.onclick = (e) => { e.stopPropagation(); Popover.close(); Actions.sendSticker(st.id); };
-            grid.appendChild(b);
+        const packs = SkateStickers.packs;
+        if (!packs.length) { SkateUI.toast('The stickers could not load. Try again online.', 'error', 3000); return; }
+        if (!packs.some(p => p.id === S.stickerPack)) S.stickerPack = packs[0].id;
+        const tabs = el('div', { class: 'sticker-packs', role: 'tablist', 'aria-label': 'Sticker packs' });
+        const grid = el('div', { class: 'sticker-grid', role: 'tabpanel' });
+        const show = (pid) => {
+            S.stickerPack = pid;
+            const pack = packs.find(p => p.id === pid) || packs[0];
+            [...tabs.children].forEach(t => { const on = t.dataset.pack === pack.id; t.classList.toggle('on', on); t.setAttribute('aria-selected', on ? 'true' : 'false'); });
+            grid.setAttribute('aria-label', `${pack.name} stickers`);
+            grid.replaceChildren(...pack.stickers.map(st => {
+                const b = el('button', { class: 'sticker-pick', type: 'button', title: st.label, 'aria-label': `Send the ${st.label} sticker`, html: `<img src="${SkateStickers.url(st.id)}" alt="" width="68" height="68" decoding="async" draggable="false">` });
+                b.onclick = (e) => { e.stopPropagation(); Popover.close(); Actions.sendSticker(st.id); };
+                return b;
+            }));
+            grid.scrollTop = 0;
+        };
+        if (packs.length > 1) packs.forEach(p => {
+            const icon = p.icon && SkateStickers.packOf(p.icon) === p.id ? p.icon : p.stickers[0].id;
+            const t = el('button', { class: 'sticker-pack', type: 'button', role: 'tab', title: p.name, 'aria-label': `${p.name} stickers`, dataset: { pack: p.id }, html: `<img src="${SkateStickers.url(icon)}" alt="" width="40" height="40" decoding="async" draggable="false">` });
+            t.onclick = (e) => { e.stopPropagation(); show(p.id); };
+            tabs.appendChild(t);
         });
-        Popover.open($('btn-chat-sticker'), [{ node: grid }], 'Stickers');
+        const wrap = el('div', { class: 'sticker-picker' });
+        if (tabs.children.length) wrap.appendChild(tabs);
+        wrap.appendChild(grid);
+        show(S.stickerPack);
+        Popover.open($('btn-chat-sticker'), [{ node: wrap }], 'Stickers');
     };
     Actions.sendSticker = async function (id) {
         const st = SkateChat.getState(), re = S.replyTos.map(r => r.id);

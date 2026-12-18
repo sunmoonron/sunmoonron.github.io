@@ -1,39 +1,78 @@
 {
   "about": "Chat stickers, in picker order. Add one with skate/tests/tools/sticker-prep.py add.",
+  "packs": [
+    {
+      "id": "jay",
+      "name": "Blue jay",
+      "tag": "",
+      "icon": "love"
+    },
+    {
+      "id": "flake",
+      "name": "Snowflake",
+      "tag": "Flake",
+      "icon": "flake-hi"
+    },
+    {
+      "id": "tower",
+      "name": "Tower",
+      "tag": "Tower",
+      "icon": "tower-sup"
+    },
+    {
+      "id": "raccoon",
+      "name": "Raccoon",
+      "tag": "Raccoon",
+      "icon": "raccoon-hehe"
+    }
+  ],
   "stickers": [
     {
       "id": "lol",
       "label": "LOL",
       "emoji": "😂",
-      "v": 1
+      "v": 1,
+      "pack": "jay"
     },
     {
       "id": "love",
       "label": "Love u",
       "emoji": "🥰",
-      "v": 1
+      "v": 1,
+      "pack": "jay"
     },
     {
       "id": "yay",
       "label": "YAY!",
       "emoji": "🙌",
-      "v": 1
+      "v": 1,
+      "pack": "jay"
     },
     {
       "id": "ok",
       "label": "OK!",
       "emoji": "👍",
-      "v": 1
+      "v": 1,
+      "pack": "jay"
     },
     {
       "id": "thx",
       "label": "Thank you",
       "emoji": "🙏",
-      "v": 1
+      "v": 1,
+      "pack": "jay"
     },
     {
       "id": "omw",
       "label": "On my way",
+      "emoji": "⛸️",
+      "v": 1,
+      "pack": "jay"
+    },
+    {
+      "id": "skate",
+      "pack": "jay",
+      "label": "Let's skate!",
       "emoji": "⛸️",
       "v": 1
     },
@@ -41,37 +80,218 @@
       "id": "beep",
       "label": "Beep beep",
       "emoji": "🚜",
-      "v": 1
+      "v": 1,
+      "pack": "jay"
     },
     {
       "id": "brrr",
       "label": "Brrr",
       "emoji": "🥶",
-      "v": 1
+      "v": 1,
+      "pack": "jay"
     },
     {
       "id": "wipeout",
       "label": "Oof",
       "emoji": "💫",
-      "v": 1
+      "v": 1,
+      "pack": "jay"
     },
     {
       "id": "nooo",
       "label": "Noooo",
       "emoji": "😭",
-      "v": 1
+      "v": 1,
+      "pack": "jay"
     },
     {
       "id": "what",
       "label": "WHAT?!",
       "emoji": "😱",
-      "v": 1
+      "v": 1,
+      "pack": "jay"
     },
     {
       "id": "zzz",
       "label": "Zzz",
       "emoji": "😴",
+      "v": 1,
+      "pack": "jay"
+    },
+    {
+      "id": "flake-hi",
+      "pack": "flake",
+      "label": "Hi!",
+      "emoji": "👋",
       "v": 1
+    },
+    {
+      "id": "flake-skate",
+      "pack": "flake",
+      "label": "Let's skate!",
+      "emoji": "⛸️",
+      "v": 1
+    },
+    {
+      "id": "flake-chill",
+      "pack": "flake",
+      "label": "Chill",
+      "emoji": "😎",
+      "v": 1
+    },
+    {
+      "id": "flake-snow-problem",
+      "pack": "flake",
+      "label": "Snow problem",
+      "emoji": "👌",
+      "v": 2
+    },
+    {
+      "id": "flake-cool",
+      "pack": "flake",
+      "label": "Cool cool cool",
+      "emoji": "😅",
+      "v": 1
+    },
+    {
+      "id": "flake-cold-shoulder",
+      "pack": "flake",
+      "label": "Cold shoulder",
+      "emoji": "🙄",
+      "v": 1
+    },
+    {
+      "id": "flake-achoo",
+      "pack": "flake",
+      "label": "Achoo!",
+      "emoji": "🤧",
+      "v": 1
+    },
+    {
+      "id": "flake-adopt-me",
+      "pack": "flake",
+      "label": "Adopt me",
+      "emoji": "🥺",
+      "v": 1
+    },
+    {
+      "id": "flake-night",
+      "pack": "flake",
+      "label": "Night night",
+      "emoji": "😴",
+      "v": 1
+    },
+    {
+      "id": "tower-sup",
+      "pack": "tower",
+      "label": "Sup",
+      "emoji": "😎",
+      "v": 1
+    },
+    {
+      "id": "tower-skate",
+      "pack": "tower",
+      "label": "Let's skate!",
+      "emoji": "⛸️",
+      "v": 1
+    },
+    {
+      "id": "tower-rad",
+      "pack": "tower",
+      "label": "Rad!",
+      "emoji": "🛹",
+      "v": 1
+    },
+    {
+      "id": "tower-judging",
+      "pack": "tower",
+      "label": "Judging",
+      "emoji": "🧐",
+      "v": 1
+    },
+    {
+      "id": "tower-bonk",
+      "pack": "tower",
+      "label": "Bonk",
+      "emoji": "💫",
+      "v": 1
+    },
+    {
+      "id": "tower-fine",
+      "pack": "tower",
+      "label": "I'm fine",
+      "emoji": "⚡",
+      "v": 2
+    },
+    {
+      "id": "tower-too-high",
+      "pack": "tower",
+      "label": "Too high",
+      "emoji": "😱",
+      "v": 2
+    },
+    {
+      "id": "tower-hugs",
+      "pack": "tower",
+      "label": "Hugs",
+      "emoji": "🤗",
+      "v": 1
+    },
+    {
+      "id": "raccoon-hehe",
+      "pack": "raccoon",
+      "label": "Hehe",
+      "emoji": "😏",
+      "v": 1
+    },
+    {
+      "id": "raccoon-skate",
+      "pack": "raccoon",
+      "label": "Let's skate!",
+      "emoji": "⛸️",
+      "v": 1
+    },
+    {
+      "id": "raccoon-mine",
+      "pack": "raccoon",
+      "label": "Mine!",
+      "emoji": "🍕",
+      "v": 1
+    },
+    {
+      "id": "raccoon-bin",
+      "pack": "raccoon",
+      "label": "Bin there",
+      "emoji": "🗑️",
+      "v": 1
+    },
+    {
+      "id": "raccoon-yeet",
+      "pack": "raccoon",
+      "label": "Yeet",
+      "emoji": "🤪",
+      "v": 1
+    },
+    {
+      "id": "raccoon-nope",
+      "pack": "raccoon",
+      "label": "Nope",
+      "emoji": "🙅",
+      "v": 1
+    },
+    {
+      "id": "raccoon-sorry",
+      "pack": "raccoon",
+      "label": "Sorry",
+      "emoji": "🙇",
+      "v": 1
+    },
+    {
+      "id": "raccoon-gotta-go",
+      "pack": "raccoon",
+      "label": "Gotta go",
+      "emoji": "💨",
+      "v": 2
     }
   ]
 }
