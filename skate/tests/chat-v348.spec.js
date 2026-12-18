@@ -72,6 +72,10 @@ test.describe('chat v3.48', () => {
         await expect(a.page.locator('#popover .sticker-pick')).toHaveCount(13);
         await expect.poll(() => a.page.evaluate(() => [...document.querySelectorAll('#popover .sticker-pick img')].every(i => i.complete && i.naturalWidth === 320))).toBe(true);
         await a.page.locator('#popover .sticker-pick[title="LOL"]').click();
+        // v3.49.1: the picture you sent keeps its <img> from ⏳ to ✓ (a remade one flashes while it decodes again)
+        await a.page.evaluate(() => { const im = document.querySelector('#chat-messages img.sticker'); if (im) im.__probe = 1; });
+        await expect.poll(() => a.page.evaluate(() => [...document.querySelectorAll('#chat-messages .chat-msg.mine')].some(m => m.querySelector('img.sticker') && !m.querySelector('.msg-tick.pending'))), { timeout: 15000 }).toBe(true);
+        expect(await a.page.evaluate(() => document.querySelector('#chat-messages img.sticker')?.__probe)).toBe(1);
         await expect.poll(async () => (await dmMsgs(b, A.pk)).filter(m => m.sticker).map(m => [m.sticker, m.text]), { timeout: 15000 }).toEqual([['lol', '[LOL]']]);
         // another pack: its tab, its stickers, its tag in the words
         await a.page.click('#btn-chat-sticker');
@@ -124,6 +128,27 @@ test.describe('chat v3.48', () => {
         for (const [id, text] of await sent()) expect(text).toBe(words[id]);
         expect(shown).toBe(2);
         await expect(a.page.locator('#chat-messages img.sticker')).toHaveCount(ids.length);
+        await a.app.noErrors();
+    });
+
+    test('Sticker picker on a short window: the head and pack tabs stay put, only the stickers scroll, and the last row comes fully into view', async ({ browser }) => {
+        const w = world();
+        const a = await device(browser, w, person('Ann'));
+        await a.page.setViewportSize({ width: 672, height: 409 });
+        const gen = await a.page.evaluate(() => Object.values(SkateChat.getState().publicRooms).find(r => r.roomKey === 'general').id);
+        await openConv(a, 'group', gen);
+        await a.page.waitForFunction(() => SkateStickers.state === 'ready');
+        await a.page.click('#btn-chat-sticker');
+        await expect(a.page.locator('#popover .sticker-pick')).toHaveCount(13);
+        const fit = () => a.page.evaluate(() => {
+            const p = document.getElementById('popover'), g = p.querySelector('.sticker-grid'), last = [...g.children].pop();
+            g.scrollTop = g.scrollHeight;
+            const pr = p.getBoundingClientRect(), gr = g.getBoundingClientRect(), lr = last.getBoundingClientRect();
+            return { popScrolls: p.scrollHeight > p.clientHeight + 1, inGrid: lr.bottom <= gr.bottom + 1, inPop: gr.bottom <= pr.bottom + 1, inWindow: pr.bottom <= innerHeight, tabsShown: p.querySelector('.sticker-packs').getBoundingClientRect().top >= pr.top };
+        });
+        await expect.poll(fit).toEqual({ popScrolls: false, inGrid: true, inPop: true, inWindow: true, tabsShown: true });
+        await a.page.locator('#popover .sticker-pack[aria-label="Snowflake stickers"]').click();
+        await expect.poll(fit).toEqual({ popScrolls: false, inGrid: true, inPop: true, inWindow: true, tabsShown: true });
         await a.app.noErrors();
     });
 
@@ -193,6 +218,67 @@ test.describe('chat v3.48', () => {
         expect(await a.page.evaluate(() => window.__churn)).toBe(0);
         await expect(a.page.locator('#members-list .member-chip', { hasText: 'HandsomeBen 🙈' })).toHaveCount(1);
         await a.app.noErrors();
+    });
+
+    test('The thread stays where you put it: scrolled up a little, updates and new messages leave you there (a pill says what came); at the bottom it follows; what you send always shows; a click beside a bubble opens nothing, a click on it opens its menu', async ({ browser }) => {
+        const w = world();
+        const { A, B, a, b } = await pair(browser, w);
+        const long = (i) => `Message ${i}: ` + 'the ice at the square is smooth tonight and the lights are on, '.repeat(4);
+        await b.page.evaluate((pk) => SkateChat.startDm(pk, 'Ann'), A.pk);
+        for (let i = 1; i <= 10; i++) await b.page.evaluate((t) => SkateChat.sendDm(t), long(i));
+        await b.page.evaluate(() => SkateChat.sendDm('short one'));
+        await openConv(a, 'dm', B.pk);
+        await expect(a.page.locator('.chat-msg', { hasText: 'short one' })).toHaveCount(1, { timeout: 20000 });
+        const gap = () => a.page.evaluate(() => { const m = document.getElementById('chat-messages'); return Math.round(m.scrollHeight - m.scrollTop - m.clientHeight); });
+        expect(await a.page.evaluate(() => { const m = document.getElementById('chat-messages'); return m.scrollHeight > m.clientHeight + 200; })).toBe(true);
+        await expect.poll(gap).toBeLessThan(4);
+        // a little way up (40 px, well inside the old 80 px "near the bottom")
+        await a.page.locator('#chat-messages').hover({ position: { x: 60, y: 60 } });
+        await a.page.mouse.wheel(0, -40);
+        await expect.poll(gap).toBeGreaterThan(30);
+        const before = await gap();
+        for (let i = 0; i < 3; i++) await a.page.evaluate(() => SkateApp.Render.chatUI(SkateChat.getState()));
+        await b.page.evaluate(() => SkateChat.sendDm('while you were up'));
+        await expect(a.page.locator('.chat-msg', { hasText: 'while you were up' })).toHaveCount(1, { timeout: 15000 });
+        await a.page.waitForTimeout(400);
+        expect(await gap()).toBeGreaterThanOrEqual(before);
+        await expect(a.page.locator('#jump-pill')).toBeVisible();
+        await expect(a.page.locator('#jump-pill')).toContainText('1 new message');
+        // back at the bottom, it follows again
+        await a.page.locator('#jump-pill').click();
+        await expect.poll(gap).toBeLessThan(4);
+        await b.page.evaluate(() => SkateChat.sendDm('and now you follow'));
+        await expect(a.page.locator('.chat-msg', { hasText: 'and now you follow' })).toHaveCount(1, { timeout: 15000 });
+        await expect.poll(gap).toBeLessThan(4);
+        // well up the thread, what you send still shows
+        await a.page.locator('#chat-messages').hover({ position: { x: 60, y: 60 } });
+        await a.page.mouse.wheel(0, -400);
+        await expect.poll(gap).toBeGreaterThan(300);
+        await a.page.fill('#chat-input', 'mine, from up there');
+        await a.page.click('#btn-send');
+        await expect(a.page.locator('.chat-msg.mine', { hasText: 'mine, from up there' })).toHaveCount(1);
+        await expect.poll(gap).toBeLessThan(4);
+        // a message's menu stays open when a new message arrives (the thread does not move under it; the pill says so)
+        await a.page.locator('.chat-msg.mine', { hasText: 'mine, from up there' }).locator('.bubble').click();
+        await expect(a.page.locator('#popover .popover-item').first()).toBeVisible();
+        await b.page.evaluate(() => SkateChat.sendDm('while your menu was open'));
+        await expect(a.page.locator('.chat-msg', { hasText: 'while your menu was open' })).toHaveCount(1, { timeout: 15000 });
+        await a.page.waitForTimeout(300);
+        await expect(a.page.locator('#popover .popover-item').first()).toBeVisible();
+        await expect(a.page.locator('#jump-pill')).toBeVisible();
+        await a.page.keyboard.press('Escape');
+        // the empty row beside a bubble is just space; the bubble opens its menu
+        const row = a.page.locator('.chat-msg', { hasText: 'short one' });
+        const bubble = row.locator('.bubble');
+        await bubble.scrollIntoViewIfNeeded();
+        const rb = await row.boundingBox(), bb = await bubble.boundingBox();
+        expect(rb.x + rb.width - (bb.x + bb.width)).toBeGreaterThan(60);
+        await a.page.mouse.click(bb.x + bb.width + (rb.x + rb.width - bb.x - bb.width) / 2, bb.y + bb.height / 2);
+        await a.page.waitForTimeout(300);
+        await expect(a.page.locator('#popover .popover-item')).toHaveCount(0);
+        await bubble.click();
+        await expect(a.page.locator('#popover .popover-item').first()).toBeVisible();
+        await a.app.noErrors(); await b.app.noErrors();
     });
 
     test('Polls: made in the poll maker, one tap to vote, results on both sides, a change of mind, several picks, forged picks ignored', async ({ browser }) => {

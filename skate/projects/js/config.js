@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.49',
+    version: '3.49.1',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,14 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.49.1', date: '2026-12-17', items: [
+                'Fixed: scrolling up a little in a chat no longer pulls you back down. The chat follows new messages only while you are at the bottom, and what you send always shows.',
+                'Clicking the empty space beside a message no longer opens its menu; only the message itself does.',
+                'The sticker picker fits a short window: the packs stay at the top and every sticker scrolls into view.',
+                'A message\'s menu no longer closes by itself when a new message comes in, and a sticker you send no longer flickers as it goes out.'
+            ]
+        },
         {
             v: '3.49', date: '2026-12-17', items: [
                 'Three new sticker packs: Flake the snowflake, the Tower, and a Toronto raccoon, each with its own jokes and its own lettering. Pick a pack along the top of the sticker picker.',

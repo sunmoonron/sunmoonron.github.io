@@ -59,6 +59,8 @@ window.SkateApp = (() => {
 
     const S = {
         stickerPack: null,   // v3.49: the sticker pack last opened in the picker (this page load only)
+        chatAtBottom: null,  // v3.49.1: is the reader at the bottom of the thread (null: not scrolled yet)
+        followNext: false,   // v3.49.1: the next paint goes to the bottom (you just sent something)
         programs: [], filtered: [], limit: 30, paidMatching: 0,
         facts: null,   // v3.7 venue-facts.json (rentals / admission / helmets per rink key)
         lending: null, // v3.11 lending.json (free skates: the City's lending van + other confirmed options)
@@ -2277,7 +2279,7 @@ window.SkateApp = (() => {
         for (const node of box.children) if (node.__key) old.set(node.__key, node);
         const keep = new Set(items.filter(it => old.get(it.key)?.__html === it.html).map(it => old.get(it.key)));
         const imgs = new Map();
-        for (const node of box.children) if (!keep.has(node)) node.querySelectorAll('img.msg-img').forEach(im => imgs.set(im.getAttribute('src'), im));
+        for (const node of box.children) if (!keep.has(node)) node.querySelectorAll('img.msg-img, img.sticker').forEach(im => imgs.set(im.getAttribute('src'), im));
         const nodes = items.map(({ key, html }) => {
             const was = old.get(key);
             if (was && keep.has(was)) return was;
@@ -2285,10 +2287,11 @@ window.SkateApp = (() => {
             t.innerHTML = html;
             const node = t.content.firstElementChild;
             node.__key = key; node.__html = html;
-            node.querySelectorAll('img.msg-img').forEach(im => {
+            // v3.49.1: a sticker keeps its <img> too (yours went ⏳ to ✓ and its picture flashed while it was decoded again)
+            node.querySelectorAll('img.msg-img, img.sticker').forEach(im => {
                 const src = im.getAttribute('src'), had = imgs.get(src);
                 if (had) { im.replaceWith(had); imgs.delete(src); }
-                else if (stick) im.addEventListener('load', () => { box.scrollTop = box.scrollHeight; }, { once: true });
+                else if (stick && im.classList.contains('msg-img')) im.addEventListener('load', () => { if (S.chatAtBottom !== false) box.scrollTop = box.scrollHeight; }, { once: true });
             });
             return node;
         });
@@ -2355,7 +2358,14 @@ window.SkateApp = (() => {
         if (!S.chatOpen) return;
         const { activeGroup, viewMode, activeDmThread, activeDmRecipient } = chatState;
         const msgs = $('chat-messages');
-        const nearBottom = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
+        // v3.49.1: follow new messages only while the reader is right at the bottom. "Near" (80 px) pulled anyone who had
+        // scrolled up a little straight back down at the next update; the scroll handler now says where the reader is.
+        const gap = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight;
+        // v3.49.1: and not under an open menu: a message's menu closes when what it hangs from moves, so a new message
+        // arriving while you reacted pulled the thread and shut the menu (the pill says what came instead)
+        const menuOnThread = Popover.isOpen() && !!Popover.anchor && msgs.contains(Popover.anchor);
+        const nearBottom = !menuOnThread && (S.followNext || (S.chatAtBottom === false ? gap < 2 : gap < 80));
+        S.followNext = false;                // (set when you send something: your own message always shows)
 
         let convKey = null, visible = [];
 
@@ -2438,6 +2448,7 @@ window.SkateApp = (() => {
         S.lastVisibleCount = visible.length;
         if (convKey !== S.lastRenderedConv) {
             S.lastRenderedConv = convKey;
+            S.chatAtBottom = null;     // v3.49.1: where the reader is in this one is not known until they scroll
             membersExpanded = false;   // fresh conversation → collapsed member bar
             S.jumpBase = visible.length;
             msgs.scrollTop = msgs.scrollHeight;
@@ -4902,6 +4913,7 @@ window.SkateApp = (() => {
         const re = S.replyTos.map(r => r.id);
         Modal.close('poll-modal');
         if (re.length) Actions.clearReply();
+        S.followNext = true;
         if (!await SkateChat.sendPoll(pollFor.kind, pollFor.id, q, opts, $('poll-multi').checked, re.length ? re : null)) SkateUI.toast('The poll did not reach the relays. Try again.', 'error', 3000);
     };
     /** v3.48: search this conversation, on this device: every match marked, one at a time in view (↑ earlier, ↓ later). */
@@ -4985,6 +4997,7 @@ window.SkateApp = (() => {
         const st = SkateChat.getState(), re = S.replyTos.map(r => r.id);
         if (re.length) Actions.clearReply();
         const fallback = SkateStickers.words(id);   // "[LOL]": what an app shows where it cannot draw the sticker (v3.48.1)
+        S.followNext = true;
         if (st.viewMode === 'dm') await SkateChat.sendDm(fallback, re.length ? re : null, { sticker: id });
         else await SkateChat.sendMessage(fallback, re.length ? re : null, { sticker: id });
     };
@@ -5146,6 +5159,7 @@ window.SkateApp = (() => {
         const reply = S.replyTos.map(r => r.id);
         Actions.clearReply();
         const s = SkateChat.getState();
+        S.followNext = true;                 // v3.49.1: what you send shows, wherever you had scrolled to
         if (s.viewMode === 'dm') await SkateChat.sendDm(text, reply.length ? reply : null);
         else await SkateChat.sendMessage(text, reply.length ? reply : null);
     };
@@ -5975,6 +5989,7 @@ window.SkateApp = (() => {
             try { dataUrl = await SkateDev.shrink(file); } catch (e) { SkateUI.toast(e.message, 'error', 4000); return; }
             const re = S.replyTos.map(r => r.id);              // v3.47: a photo answers what the reply bar holds
             if (re.length) Actions.clearReply();
+            S.followNext = true;
             const ok = t.kind === 'dm'
                 ? await SkateChat.sendDmImage(t.id, dataUrl, { toName: t.st.activeDmThread?.name, fromName: t.st.myName, re })
                 : await SkateChat.sendGroupImage(t.id, dataUrl, re);
@@ -6024,11 +6039,12 @@ window.SkateApp = (() => {
         };
         $('chat-messages').addEventListener('scroll', () => {
             const msgs = $('chat-messages');
-            if (msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80) {
+            S.chatAtBottom = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 4;   // v3.49.1
+            if (S.chatAtBottom) {
                 S.jumpBase = S.lastVisibleCount;
                 $('jump-pill').classList.add('hidden');
             }
-        });
+        }, { passive: true });
         delegate($('members-list'), [
             ['.member-chip', (chip, e) => { e.stopPropagation(); Popover.open(chip, Menus.user(chip.dataset.pk, chip.dataset.name), chip.dataset.name || 'Skater'); }]
         ]);
@@ -6077,12 +6093,14 @@ window.SkateApp = (() => {
             ['[data-open-guide]', (n) => Actions.openGuide(n.dataset.openGuide)],
             ['.reply-ref[data-ref]', (n) => Actions.scrollToMsg(n.dataset.ref)],
             ['.sender[data-pk]', (n, e) => { e.stopPropagation(); Popover.open(n, Menus.user(n.dataset.pk, n.dataset.name), n.dataset.name || 'Skater'); }],
-            ['.chat-msg', (msgEl, e) => {
+            // v3.49.1: a message's menu opens from the message itself; the empty row beside it is just space
+            ['.chat-msg .bubble', (bubble, e) => {
+                const msgEl = bubble.closest('.chat-msg');
                 const st = SkateChat.getState();
-                const m = findMessage(st, msgEl.dataset.local || msgEl.dataset.mid);
+                const m = msgEl && findMessage(st, msgEl.dataset.local || msgEl.dataset.mid);
                 if (!m) return;
                 e.stopPropagation();
-                Popover.open(msgEl.querySelector('.bubble') || msgEl, Menus.message(m, st), m.mine ? 'Your message' : `${m.from || 'Skater'}'s message`);
+                Popover.open(bubble, Menus.message(m, st), m.mine ? 'Your message' : `${m.from || 'Skater'}'s message`);
             }]
         ]);
 

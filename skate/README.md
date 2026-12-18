@@ -430,6 +430,19 @@ DMs, presence, votes, invites, mutes, favorites.
   person's name is the one they wrote most recently (`trackMember` keeps
   `nameAt`), not the last to arrive: history comes newest first and from
   several relays, so a renamed person's old name used to come back.
+- *Where the thread stays (v3.49.1).* The scroll handler records whether
+  the reader is at the bottom (within 4 px, `S.chatAtBottom`); a repaint
+  follows new messages only then (it used to follow anyone within 80 px, so a
+  small scroll up was pulled back down at the next update), never while a
+  menu hangs from a message in the thread (moving the thread closed it), and
+  always right after you send something (`S.followNext`). A photo decoding
+  later only scrolls if you are still at the bottom. A message's menu opens
+  from its bubble, not from the empty part of its row. Stickers keep their
+  `<img>` through a repaint like photos (sending → sent flashed). The sticker
+  picker is a column inside its popover: head and pack tabs stay, only the
+  grid scrolls (a grid with its own height in a popover that also scrolled hid
+  its last row on short windows). Menus and sheets are sized in `dvh` where
+  the browser has it.
 - *Painting the thread (v3.47.3).* `paintThread` keeps the element of every
   piece whose HTML did not change (keys: `m:<id>`, `a:<photo id>` for photos,
   day lines, the unread line), and a photo keeps its <img> even when its
