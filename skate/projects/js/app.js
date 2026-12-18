@@ -2071,7 +2071,7 @@ window.SkateApp = (() => {
     };
     /** What a message says in one short line (a reply chip, a quote). */
     function gistOf(m) {
-        if (m.sticker && window.SkateStickers && SkateStickers.label(m.sticker)) return `🐦 ${SkateStickers.label(m.sticker)} sticker`;
+        if (m.sticker && window.SkateStickers && SkateStickers.has(m.sticker)) return `${SkateStickers.words(m.sticker)} sticker`;
         if (m.type === 'poll' && m.data?.q) return `📊 ${m.data.q}`;
         const t = m.type === 'image' ? '📷 Photo' : m.type === 'share' ? `📍 ${m.data?.activity || 'A session'}` : m.type === 'guide' ? `📘 ${m.data?.title || 'A guide'}` : String(m.text || '');
         return t.replace(/\s+/g, ' ').slice(0, 120);
@@ -4220,8 +4220,8 @@ window.SkateApp = (() => {
         'projects/js/moderation.js?v=8',
         'projects/js/nostr-core.js?v=7',
         'projects/js/sealed.js?v=2',
-        'projects/js/chat-v2.js?v=26',
-        'projects/js/stickers.js?v=2',
+        'projects/js/chat-v2.js?v=27',
+        'projects/js/stickers.js?v=3',
         'projects/js/devchat.js?v=11',
         'projects/js/guides.js?v=6',
         'projects/js/profanity-list.js?v=1'
@@ -4961,7 +4961,7 @@ window.SkateApp = (() => {
     Actions.sendSticker = async function (id) {
         const st = SkateChat.getState(), re = S.replyTos.map(r => r.id);
         if (re.length) Actions.clearReply();
-        const fallback = `${SkateStickers.emoji(id)} ${SkateStickers.label(id)}`;   // what an app from before v3.48 shows
+        const fallback = SkateStickers.words(id);   // "[LOL]": what an app shows where it cannot draw the sticker (v3.48.1)
         if (st.viewMode === 'dm') await SkateChat.sendDm(fallback, re.length ? re : null, { sticker: id });
         else await SkateChat.sendMessage(fallback, re.length ? re : null, { sticker: id });
     };

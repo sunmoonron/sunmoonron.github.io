@@ -17,8 +17,10 @@
 #   python3 -I skate/tests/tools/sticker-prep.py check       every sticker in the list has a picture, and the reverse
 #
 # id: 2 to 24 of a-z 0-9 -, starting with a letter (it is what travels in a message: `sticker: 'lol'`).
-# Label: what the sticker says, at most 24 characters (alt text, and the words an older app shows instead).
-# Emoji: one emoji that means the same (it leads those words).
+# Label: what the sticker says, at most 24 characters, unique in the list: alt text, and in brackets ("[LOL]") the words a
+#   message carries for an app that cannot draw the sticker, which may stand for it later. A later pack names its own
+#   ("[Cat LOL]").
+# Emoji: one emoji that means the same (kept in the list for later; not sent).
 import json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -107,9 +109,12 @@ def add(sid, label, emoji, src):
     emoji = emoji.strip()
     if not emoji or len(emoji) > 8 or re.search(r'[A-Za-z0-9<>"&]', emoji):
         raise SystemExit('emoji: one emoji')
+    data = load_list()
+    taken = next((s['id'] for s in data['stickers'] if s['id'] != sid and s['label'].lower() == label.lower()), None)
+    if taken:
+        raise SystemExit(f'label "{label}" is already {taken}\'s: "[{label}]" must stand for one sticker')
     os.makedirs(OUT, exist_ok=True)
     size = make_sticker(src, os.path.join(OUT, sid + '.webp'))
-    data = load_list()
     found = next((s for s in data['stickers'] if s['id'] == sid), None)
     if found:
         found.update(label=label, emoji=emoji, v=int(found.get('v', 1)) + 1)
@@ -124,9 +129,11 @@ def check():
     ids = [s['id'] for s in data['stickers']]
     bad = [i for i in ids if not ID_RE.match(i)]
     dup = sorted({i for i in ids if ids.count(i) > 1})
+    labels = [s['label'].lower() for s in data['stickers']]
+    dup += sorted({s['label'] for s in data['stickers'] if labels.count(s['label'].lower()) > 1})
     missing = [i for i in ids if not os.path.exists(os.path.join(OUT, i + '.webp'))]
     extra = sorted(f[:-5] for f in os.listdir(OUT) if f.endswith('.webp') and f[:-5] not in ids)
-    for what, items in (('bad id', bad), ('listed twice', dup), ('no picture', missing), ('picture not listed', extra)):
+    for what, items in (('bad id', bad), ('listed twice (id or label)', dup), ('no picture', missing), ('picture not listed', extra)):
         if items:
             print(f'{what}: {", ".join(items)}')
     ok = not (bad or dup or missing or extra)

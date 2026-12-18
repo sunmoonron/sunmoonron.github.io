@@ -1598,13 +1598,20 @@ const SkateChat = (() => {
         return { remote: isPublic && remoteAllowed };
     }
 
+    /**
+     * v3.48.1: a sticker from this app's own list with the words it always carries ("[LOL]"): nothing typed, so nothing
+     * to check, and nothing to show a third-party filter (which flagged "💫 Oof" as a swear, so Oof would not send in
+     * General). Anything else with a sticker name on it is checked like any message.
+     */
+    const ownSticker = (text, extra) => !!(extra && STICKER_RE.test(extra.sticker || '') && window.SkateStickers?.has(extra.sticker) && text === SkateStickers.words(extra.sticker));
+
     async function sendMessage(text, replyTo = null, extra = null) {
         const groupId = state.activeGroupId;
         const group = getGroupOrRoom(groupId);
         if (!group || group.closed || !text.trim()) return false;
         const trimmed = text.trim().slice(0, CONFIG.MAX_MESSAGE_LENGTH);
 
-        const verdict = await SkateMod.check(trimmed, moderationOpts(group));
+        const verdict = ownSticker(trimmed, extra) ? { ok: true } : await SkateMod.check(trimmed, moderationOpts(group));
         if (!verdict.ok) {
             Notify.toast('That message will not fly here. Keep it friendly.', 'error', 3000);
             return false;
@@ -1634,7 +1641,7 @@ const SkateChat = (() => {
         if (!to || !thread || !text.trim()) return false;
         const trimmed = text.trim().slice(0, CONFIG.MAX_MESSAGE_LENGTH);
 
-        const verdict = await SkateMod.check(trimmed, { remote: false }); // DMs never leave the device for moderation
+        const verdict = ownSticker(trimmed, extra) ? { ok: true } : await SkateMod.check(trimmed, { remote: false }); // DMs never leave the device for moderation
         if (!verdict.ok) {
             Notify.toast('That message won\'t fly here 🙈', 'error', 3000);
             return false;

@@ -59,11 +59,17 @@ test.describe('chat v3.48', () => {
         const { A, B, a, b } = await pair(browser, w, { beforeB: (ctx) => ctx.route('**/assets/stickers/love.webp*', (r) => r.abort()) });
         await openConv(a, 'dm', B.pk);
         await expect(a.page.locator('#btn-chat-sticker img')).toBeVisible();
+        // the jay sits in the middle of its round button (v3.48.1: it sat in the top left corner)
+        const off = await a.page.evaluate(() => {
+            const b = document.getElementById('btn-chat-sticker').getBoundingClientRect(), i = document.querySelector('#btn-chat-sticker img').getBoundingClientRect();
+            return [Math.abs((b.left + b.right) / 2 - (i.left + i.right) / 2), Math.abs((b.top + b.bottom) / 2 - (i.top + i.bottom) / 2), i.width];
+        });
+        expect(off[0]).toBeLessThan(1.5); expect(off[1]).toBeLessThan(1.5); expect(off[2]).toBeGreaterThanOrEqual(32);
         await a.page.click('#btn-chat-sticker');
         await expect(a.page.locator('#popover .sticker-pick')).toHaveCount(12);
         await expect.poll(() => a.page.evaluate(() => [...document.querySelectorAll('#popover .sticker-pick img')].every(i => i.complete && i.naturalWidth === 320))).toBe(true);
         await a.page.locator('#popover .sticker-pick[title="LOL"]').click();
-        await expect.poll(async () => (await dmMsgs(b, A.pk)).filter(m => m.sticker).map(m => [m.sticker, m.text]), { timeout: 15000 }).toEqual([['lol', '😂 LOL']]);
+        await expect.poll(async () => (await dmMsgs(b, A.pk)).filter(m => m.sticker).map(m => [m.sticker, m.text]), { timeout: 15000 }).toEqual([['lol', '[LOL]']]);
         await openConv(b, 'dm', A.pk);
         const pic = b.page.locator('.chat-msg.sticker-msg img.sticker');
         await expect(pic).toHaveCount(1);
@@ -71,14 +77,39 @@ test.describe('chat v3.48', () => {
         await expect(pic).toHaveAttribute('src', /^assets\/stickers\/lol\.webp\?v=\d+$/);
         await expect.poll(() => pic.evaluate(i => i.complete && i.naturalWidth)).toBe(320);
         // a newer app's sticker this one does not list: its words show
-        await a.page.evaluate(() => SkateChat.sendDm('🦄 Unicorn', null, { sticker: 'unicorn-dance' }));
-        await expect(b.page.locator('.chat-msg', { hasText: '🦄 Unicorn' })).toHaveCount(1, { timeout: 15000 });
+        await a.page.evaluate(() => SkateChat.sendDm('[Unicorn dance]', null, { sticker: 'unicorn-dance' }));
+        await expect(b.page.locator('.chat-msg', { hasText: '[Unicorn dance]' })).toHaveCount(1, { timeout: 15000 });
         await expect(b.page.locator('.chat-msg.sticker-msg')).toHaveCount(1);
         // a listed sticker whose picture this phone cannot get: its words too
         await a.page.evaluate(() => SkateApp.Actions.sendSticker('love'));
-        await expect(b.page.locator('.chat-msg .sticker-words', { hasText: '🥰 Love u' })).toHaveCount(1, { timeout: 15000 });
+        await expect(b.page.locator('.chat-msg .sticker-words', { hasText: '[Love u]' })).toHaveCount(1, { timeout: 15000 });
         await expect(b.page.locator('.chat-msg.sticker-msg')).toHaveCount(1);
         await a.app.noErrors(); await b.app.noErrors();
+    });
+
+    test('Stickers in General: every one sends even where the word filter would flag its words (it flagged "💫 Oof"), and none is shown to the filter; typed words, and other words under a sticker name, are still checked', async ({ browser }) => {
+        const w = world();
+        const a = await device(browser, w, person('Ann'));
+        // a third-party filter that calls everything a swear, and counts what it is shown
+        let shown = 0;
+        await a.context.route('https://vector.profanity.dev/**', (r) => { shown++; r.fulfill({ status: 200, contentType: 'application/json', body: '{"isProfanity":true,"score":0.9}' }); });
+        await a.context.route('https://www.purgomalum.com/**', (r) => { shown++; r.fulfill({ status: 200, contentType: 'text/plain', body: 'true' }); });
+        const gen = await a.page.evaluate(() => Object.values(SkateChat.getState().publicRooms).find(r => r.roomKey === 'general').id);
+        await openConv(a, 'group', gen);
+        await a.page.waitForFunction(() => SkateStickers.state === 'ready');
+        expect(await a.page.evaluate(() => SkateChat.sendMessage('hello all'))).toBe(false);
+        expect(shown).toBe(1);
+        expect(await a.page.evaluate(() => SkateChat.sendMessage('anything at all', null, { sticker: 'lol' }))).toBe(false);
+        expect(shown).toBe(2);
+        const ids = await a.page.evaluate(() => SkateStickers.list.map(s => s.id));
+        for (const id of ids) await a.page.evaluate((i) => SkateApp.Actions.sendSticker(i), id);
+        const sent = () => a.page.evaluate((g) => SkateChat.getState().publicRooms[g].messages.filter(m => m.sticker && !m.localId).map(m => [m.sticker, m.text]), gen);
+        await expect.poll(async () => (await sent()).length, { timeout: 20000 }).toBe(ids.length);
+        const words = await a.page.evaluate(() => Object.fromEntries(SkateStickers.list.map(s => [s.id, `[${s.label}]`])));
+        for (const [id, text] of await sent()) expect(text).toBe(words[id]);
+        expect(shown).toBe(2);
+        await expect(a.page.locator('#chat-messages img.sticker')).toHaveCount(ids.length);
+        await a.app.noErrors();
     });
 
     test('Sticker list: every sticker listed has its picture (320 px WebP), every picture is listed, the ids are ones a message may carry', async () => {
@@ -97,6 +128,8 @@ test.describe('chat v3.48', () => {
             expect(buf.subarray(8, 12).toString()).toBe('WEBP');
             expect(buf.length).toBeLessThan(60 * 1024);
         }
+        const labels = list.map(s => s.label.toLowerCase());
+        expect(new Set(labels).size).toBe(labels.length);
         const pictures = fs.readdirSync(dir).filter(f => f.endsWith('.webp')).map(f => f.slice(0, -5)).sort();
         expect(pictures).toEqual([...ids].sort());
     });

@@ -380,9 +380,16 @@ DMs, presence, votes, invites, mutes, favorites.
   turned down first. Every picture is fetched together when the chat code
   loads (the service worker keeps them), never one by one as messages show
   them, so the host cannot tell which sticker anyone looks at. A message
-  carries only `sticker: '<id>'` plus words an older app shows ("😂 LOL");
-  an id this copy of the list lacks, or a picture that cannot load, shows
-  those words.
+  carries only `sticker: '<id>'` plus its words in brackets, "[LOL]"
+  (`SkateStickers.words`; v3.48.1, "😂 LOL" before), which an app shows where
+  it cannot draw it (an app from before v3.48, an id its copy of the list
+  lacks, a picture it cannot load): plainly a sticker, not typing, and one
+  sticker per label (the tool and a test keep labels unique), so the words
+  can stand for it later; a later pack names its own ("[Cat LOL]"). A sticker
+  from the list with exactly its words skips the word filter (nothing
+  typed; the third-party filter took "💫 Oof" for a swear, so Oof would not
+  send in General, and it now never learns who sends stickers); other words
+  under a sticker name are checked like any message.
   **Polls**: `{type: 'poll', poll: {q, opts (2-6),
   multi}}` with `📊 <question>` as the words older apps show; votes,
   **I'm going** on a shared session and **pins** travel as off-palette

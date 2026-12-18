@@ -10,10 +10,13 @@
  * jay's own marks: a light blue cap that dips to a point, so the white face is a heart; a fluffy crest; a dark
  * necklace. The first twelve were drawn by Canva's AI, one prompt each in one conversation.
  *
- * Only a sticker's name travels in a message ({sticker: 'lol'}, a few bytes); every app shows it from its own copy. A
- * name this copy does not list (a sticker newer than it) shows the words that came with it ("😂 LOL"), as an app from
- * before v3.48 does. The pictures are fetched together once the chat code loads, and the service worker keeps them, so
- * the site's host never sees which sticker anyone looks at, or when.
+ * Only a sticker's name travels in a message ({sticker: 'lol'}, a few bytes); every app shows it from its own copy. With
+ * it go its words in brackets, "[LOL]" (v3.48.1; "😂 LOL" before), which an app shows where it cannot draw the sticker
+ * (one from before v3.48, a name its copy of the list lacks, a picture it cannot get): plainly a sticker, not something
+ * typed, and the same words for the same sticker, so they can stand for it later (labels are unique; a later pack can
+ * name its own, "[Cat LOL]"). Nothing typed means nothing to check: stickers skip the word filter. The pictures are
+ * fetched together once the chat code loads, and the service worker keeps them, so the site's host never sees which
+ * sticker anyone looks at, or when.
  */
 window.SkateStickers = (() => {
     const RE = /^[a-z][a-z0-9-]{1,23}$/;
@@ -56,6 +59,8 @@ window.SkateStickers = (() => {
         has: (id) => byId.has(id),
         url,
         label: (id) => byId.get(id)?.label || '',
+        /** The words a sticker travels with and shows where it cannot be drawn: "[LOL]". */
+        words: (id) => (byId.has(id) ? `[${byId.get(id).label}]` : ''),
         emoji: (id) => byId.get(id)?.emoji || ''
     };
 })();

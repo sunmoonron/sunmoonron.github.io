@@ -2614,7 +2614,10 @@ img.sticker { width: 136px; height: 136px; display: block; -webkit-user-drag: no
 .sticker-pick { width: 68px; height: 68px; padding: 3px; border: 0; border-radius: 12px; background: none; cursor: pointer; }
 .sticker-pick img { width: 100%; height: 100%; display: block; }
 .sticker-pick:hover, .sticker-pick:focus-visible { background: color-mix(in srgb, var(--acc-chats) 14%, transparent); }
-#btn-chat-sticker img { width: 28px; height: 28px; display: block; }
+/* v3.48.1: the sticker button like the photo button (no fill), the jay centred in it (it sat in the top left corner) */
+.chat-input-bar #btn-chat-sticker { display: inline-flex; align-items: center; justify-content: center; flex: none; overflow: hidden; background: transparent; color: var(--text); border: 1px solid var(--border); }
+body.dark-mode .chat-input-bar #btn-chat-sticker { background: transparent; color: var(--text); border-color: #38485a; }
+#btn-chat-sticker img { width: 36px; height: 36px; display: block; flex: none; }
 /* v3.48: polls */
 .poll { min-width: 220px; max-width: 320px; }
 .poll-q { font-weight: 700; margin-bottom: 6px; }

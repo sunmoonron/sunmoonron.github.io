@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.48',
+    version: '3.48.1',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,13 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.48.1', date: '2026-12-17', items: [
+                'Stickers send in General again. The word filter was checking a sticker\'s words, and it took "Oof" for a swear. Stickers are never typed, so they skip it now.',
+                'Where a sticker cannot be shown, its words now come in brackets, like [LOL], so nobody mistakes them for something typed.',
+                'The sticker button\'s jay sits in the middle of its circle.'
+            ]
+        },
         {
             v: '3.48', date: '2026-12-17', items: [
                 'Blue-jay stickers: twelve of our own little jay, from LOL and YAY! to Brrr in an ice cube, Oof on the ice and Beep beep on an ice resurfacer. Tap the jay next to the message box. More can be added any time.',
