@@ -430,6 +430,19 @@ DMs, presence, votes, invites, mutes, favorites.
   person's name is the one they wrote most recently (`trackMember` keeps
   `nameAt`), not the last to arrive: history comes newest first and from
   several relays, so a renamed person's old name used to come back.
+- *Going at a time (v3.50).* "I'm going" stays one tap and asks nothing.
+  Once you are going, a longer session offers 🕒 Add your time: choices cut
+  from the session itself (`SkateChat.goingSlots`: half hours up to two hours,
+  hours up to twelve, longer steps past that, never more than twelve; none
+  under 45 minutes or without an end time). Tap when you get there, then when
+  you leave; or the whole time; or clear it ("Not sure when"). The going
+  control carries `at: [from, to]` (minutes after midnight); a receiver keeps it
+  only inside the session (`okAt`), and the newest word from each person wins
+  (`goingAt[pk] = {at, ts}`), so a replay cannot undo a change. Older apps see
+  plain going. The card lists each person with their span ("You 6–10 PM, Ann
+  5–6 PM, Ben") and a strip of the session's times counts who is there in
+  each, so spans of any length add up; the busiest is named. In a public room
+  the picker says everyone there sees the time.
 - *Where the thread stays (v3.49.1).* The scroll handler records whether
   the reader is at the bottom (within 4 px, `S.chatAtBottom`); a repaint
   follows new messages only then (it used to follow anyone within 80 px, so a

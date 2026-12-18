@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.49.1',
+    version: '3.50',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,12 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.50', date: '2026-12-17', items: [
+                'I\'m going, at a time if you like: going is still one tap. Then, on a longer session, 🕒 Add your time lets you say when you\'ll be there, from times that fit that session (6 to 10, or just 5 to 6). Not sure? Leave it, or clear it later.',
+                'Everyone\'s times add up in a little strip under the session, with the busiest hour named.'
+            ]
+        },
         {
             v: '3.49.1', date: '2026-12-17', items: [
                 'Fixed: scrolling up a little in a chat no longer pulls you back down. The chat follows new messages only while you are at the bottom, and what you send always shows.',

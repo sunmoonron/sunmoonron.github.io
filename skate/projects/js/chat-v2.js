@@ -996,7 +996,13 @@ const SkateChat = (() => {
     /** author: who wrote msg (its unsend counts only from them). */
     function applyPending(msg, author) {
         const list = pendingReacts.get(msg.id);
-        if (list) { pendingReacts.delete(msg.id); list.forEach(r => setReaction(msg, r.pk, r.emoji, r.on)); }
+        if (list) {
+            pendingReacts.delete(msg.id);
+            list.forEach(r => {
+                if (r.emoji === GOING) { if (msg.type === 'share' && setGoingAt(msg, r.pk, r.on, okAt(msg, r.at), r.ts || 0)) setReaction(msg, r.pk, GOING, r.on); }   // v3.50
+                else setReaction(msg, r.pk, r.emoji, r.on);
+            });
+        }
         const by = pendingDeletes.get(msg.id);
         if (by) { pendingDeletes.delete(msg.id); if (by === author && !msg.system) markDeleted(msg); }
         const ed = pendingEdits.get(msg.id);
@@ -1214,13 +1220,44 @@ const SkateChat = (() => {
         if (ok.length) v[pk] = { picks: ok, ts }; else delete v[pk];
         return true;
     }
+    // ---------- v3.50: "I'm going" at a time that fits the session ----------
+    const clockMin = (s) => { const x = /^(\d{1,2}):(\d{2})/.exec(String(s || '')); return x && +x[1] < 24 && +x[2] < 60 ? +x[1] * 60 + +x[2] : null; };
+    /**
+     * The times you can pick on a shared session, cut to fit it: half hours for a session of up to two hours, hours
+     * up to twelve, longer steps past that (never more than twelve choices, so a long drop-in still fits on a phone).
+     * None for a session under 45 minutes or one whose times are unknown: going means all of it.
+     */
+    function goingSlots(data) {
+        const start = clockMin(data?.time), end = clockMin(data?.endTime);
+        if (start == null || end == null || end - start < 45) return null;
+        const len = end - start;
+        let step = len <= 120 ? 30 : 60;
+        while (Math.ceil(len / step) > 12) step += 30;
+        const slots = [];
+        for (let f = start; f < end; f += step) slots.push([f, Math.min(end, f + step)]);
+        return { start, end, step, slots };
+    }
+    /** A time someone sent ([from, to] in minutes after midnight): whole minutes, at least 15 of them, inside the session. */
+    function okAt(msg, at) {
+        const w = goingSlots(msg?.data);
+        if (!w || !Array.isArray(at) || at.length !== 2) return null;
+        const f = Number(at[0]), t = Number(at[1]);
+        return Number.isInteger(f) && Number.isInteger(t) && f >= w.start && t <= w.end && t - f >= 15 ? [f, t] : null;
+    }
+    /** Who is going when: the newest word from each person counts (history arrives newest first, from several relays). */
+    function setGoingAt(msg, pk, on, at, ts) {
+        const g = msg.goingAt || (msg.goingAt = {});
+        if (g[pk] && g[pk].ts > ts) return false;
+        g[pk] = { at: on ? at : null, ts };
+        return true;
+    }
     function onControl(conv, c, pk, ts, kind) {
         if (!c || c.type !== 'react') return false;
         if (c.going === 1) {
             if (typeof c.to !== 'string') return true;
             const target = conv.messages.find(m => m.id === c.to);
-            if (target) { if (target.type === 'share') { setReaction(target, pk, GOING, !!c.on); saveState(); notifyUpdate(); } }
-            else park(c.to, { pk, emoji: GOING, on: !!c.on });
+            if (target) { if (target.type === 'share' && setGoingAt(target, pk, !!c.on, okAt(target, c.at), ts)) { setReaction(target, pk, GOING, !!c.on); saveState(); notifyUpdate(); } }
+            else park(c.to, { pk, emoji: GOING, on: !!c.on, at: Array.isArray(c.at) ? c.at.slice(0, 2) : null, ts });
             return true;
         }
         if (c.vote === 1) {
@@ -1257,14 +1294,19 @@ const SkateChat = (() => {
         const r = kind === 'dm' ? await publishDm(convId, p) : await publishToGroup(convId, p);
         return !!r.ok;
     }
-    /** "I'm going" on a shared session, or not any more. */
-    async function setGoing(kind, convId, msgId, on) {
+    /** "I'm going" on a shared session (v3.50: and when, [from, to] in minutes inside the session), or not any more. */
+    async function setGoing(kind, convId, msgId, on, at = null) {
         const { msg } = findMsg(kind, convId, msgId);
         if (!msg || msg.type !== 'share' || msg.localId || msg.deleted || convOf(kind, convId)?.closed) return false;
-        const me = state.myPublicKey;
+        const me = state.myPublicKey, when = on ? okAt(msg, at) : null;
+        const was = msg.goingAt?.[me] ? { ...msg.goingAt[me] } : null, wasOn = !!msg.reacts?.[GOING]?.includes(me);
+        setGoingAt(msg, me, !!on, when, Date.now());
         setReaction(msg, me, GOING, !!on); saveState(); notifyUpdate();
-        const ok = await publishControl(kind, convId, { e: 'going', going: 1, to: msgId, on: on ? 1 : 0 });
-        if (!ok) { setReaction(msg, me, GOING, !on); saveState(); notifyUpdate(); }
+        const ok = await publishControl(kind, convId, { e: 'going', going: 1, to: msgId, on: on ? 1 : 0, ...(when ? { at: when } : {}) });
+        if (!ok) {
+            if (was) msg.goingAt[me] = was; else if (msg.goingAt) delete msg.goingAt[me];
+            setReaction(msg, me, GOING, wasOn); saveState(); notifyUpdate();
+        }
         return ok;
     }
     /** A poll: the question and 2 to 6 answers, one pick each unless it allows several. */
@@ -3073,7 +3115,7 @@ const SkateChat = (() => {
         // v3.47
         groupMembers, canRemove, removeMembers, ownerOf: (gid) => ownerOf(state.groups[gid]), _echoMoves: echoMoves,
         // v3.48
-        setGoing, sendPoll, vote, pin, unpin, pinOf, notifOf, setNotif, GOING,
+        setGoing, sendPoll, vote, pin, unpin, pinOf, notifOf, setNotif, GOING, goingSlots,
         ttlOf: (kind, id) => ((kind === 'dm' ? state.dmThreads[id] : state.groups[id])?.ttl || 0),
         isRequest: (pk) => isRequest(state.dmThreads[pk]),
         exportBundle, importBundle,

@@ -354,6 +354,81 @@ test.describe('chat v3.48', () => {
         await a.app.noErrors(); await b.app.noErrors();
     });
 
+    test("I'm going at a time, if you like (v3.50): one tap is going and nothing is asked; the time is optional and cut to the session; 6-10 and 5-6 add up in the strip; unsure clears it; a forged time is ignored; a public room says who sees it", async ({ browser }) => {
+        const w = world();
+        const { A, B, a, b } = await pair(browser, w);
+        // the choices fit the session: 12 hours → 12 hourly ones; 90 minutes → three half hours; 15 hours → still at most 12;
+        // 30 minutes, or no end time → none (going means all of it)
+        expect(await a.page.evaluate(() => SkateChat.goingSlots({ time: '10:00', endTime: '22:00' }).slots.length)).toBe(12);
+        expect(await a.page.evaluate(() => SkateChat.goingSlots({ time: '16:00', endTime: '17:30' }).slots.map(x => x[0]))).toEqual([960, 990, 1020]);
+        expect(await a.page.evaluate(() => SkateChat.goingSlots({ time: '07:00', endTime: '22:00' }).slots.length)).toBeLessThanOrEqual(12);
+        expect(await a.page.evaluate(() => SkateChat.goingSlots({ time: '16:00', endTime: '16:30' }))).toBe(null);
+        expect(await a.page.evaluate(() => SkateChat.goingSlots({ time: '16:00' }))).toBe(null);
+        const program = { Activity: 'Leisure Skate', LocationName: 'Test Square', 'Start Date Time': '2026-10-25T10:00:00', 'Start Time': '10:00', 'End Time': '22:00' };
+        await a.page.evaluate(([pk, prog]) => SkateChat.shareProgram(prog, { kind: 'dm', id: pk, name: 'Ben' }), [B.pk, program]);
+        const share = async (d, pk) => (await dmMsgs(d, pk)).find(m => m.type === 'share' && !m.localId);
+        await expect.poll(() => share(b, A.pk), { timeout: 15000 }).toBeTruthy();
+        const sid = (await share(b, A.pk)).id;
+        await openConv(b, 'dm', A.pk);
+        await openConv(a, 'dm', B.pk);
+        const row = (d) => d.page.locator(`.chat-msg[data-mid="${sid}"]`);
+        // one tap: going, no question asked
+        await expect(row(b).locator('.going-time')).toHaveCount(0);
+        await row(b).locator('.going-btn').click();
+        await expect(row(b).locator('.going-btn')).toHaveText('✓ Going');
+        await expect(b.page.locator('#popover .going-pick')).toHaveCount(0);
+        await expect(row(a).locator('.going-who')).toHaveText('1 going: Ben', { timeout: 15000 });
+        // the time, only if Ben wants: 6 PM, then 9 PM → 6–10 PM
+        await expect(row(b).locator('.going-time')).toHaveText('🕒 Add your time');
+        await row(b).locator('.going-time').click();
+        await expect(b.page.locator('#popover .going-slot')).toHaveCount(12);
+        await expect(b.page.locator('#popover .going-go')).toBeDisabled();
+        await b.page.locator('#popover .going-slot', { hasText: /^6 PM$/ }).click();
+        await b.page.locator('#popover .going-slot', { hasText: /^9 PM$/ }).click();
+        await expect(b.page.locator('#popover .going-go')).toHaveText('Save: 6–10 PM');
+        await b.page.locator('#popover .going-go').click();
+        await expect(row(b).locator('.going-time')).toHaveText('🕒 6–10 PM');
+        await expect(row(a).locator('.going-who')).toHaveText('1 going: Ben 6–10 PM', { timeout: 15000 });
+        // Ann comes 5–6: different lengths add up hour by hour
+        await row(a).locator('.going-btn').click();
+        await row(a).locator('.going-time').click();
+        await a.page.locator('#popover .going-slot', { hasText: /^5 PM$/ }).click();
+        await a.page.locator('#popover .going-go').click();
+        await expect(row(b).locator('.going-who')).toHaveText('2 going: You 6–10 PM, Ann 5–6 PM', { timeout: 15000 });
+        const strip = () => row(b).locator('.going-strip i').evaluateAll(els => els.map(e => e.title));
+        await expect.poll(strip).toEqual(expect.arrayContaining(['10–11 AM: 0 going', '5–6 PM: 1 going', '6–7 PM: 1 going', '9–10 PM: 1 going']));
+        await expect(row(b).locator('.going-best')).toHaveCount(0);   // nobody overlaps yet: no "busiest" to name
+        // Ann stays till 7: now they overlap at 6–7, and that is named
+        await row(a).locator('.going-time').click();
+        await a.page.locator('#popover .going-slot', { hasText: /^6 PM$/ }).click();
+        await a.page.locator('#popover .going-go').click();
+        await expect(row(b).locator('.going-who')).toHaveText('2 going: You 6–10 PM, Ann 5–7 PM', { timeout: 15000 });
+        await expect(row(b).locator('.going-best')).toHaveText('Busiest 6–7 PM: 2 there');
+        // unsure after all: Ann clears her time and is still going
+        await row(a).locator('.going-time').click();
+        await a.page.locator('#popover .going-clear').click();
+        await expect(row(b).locator('.going-who')).toHaveText('2 going: You 6–10 PM, Ann', { timeout: 15000 });
+        await expect(row(a).locator('.going-time')).toHaveText('🕒 Add your time');
+        // in General: a time outside the session is ignored, one inside it counts; the picker says everyone sees it
+        const gen = await a.page.evaluate(() => Object.values(SkateChat.getState().publicRooms).find(r => r.roomKey === 'general').id);
+        await a.page.evaluate(([g, prog]) => SkateChat.shareProgram(prog, { kind: 'group', id: g, name: 'General' }), [gen, program]);
+        const gshare = async () => (await a.page.evaluate((g) => SkateChat.getState().publicRooms[g].messages, gen)).find(m => m.type === 'share' && !m.localId);
+        await expect.poll(gshare, { timeout: 15000 }).toBeTruthy();
+        const gid = (await gshare()).id;
+        inject(w, S.group(B.sk, B.pk, gen, groupKey(GENERAL), { type: 'react', e: 'going', going: 1, to: gid, on: 1, at: [300, 2000], from: 'Ben' }, {}));
+        const benAt = () => a.page.evaluate(([g, id, pk]) => { const m = SkateChat.getState().publicRooms[g].messages.find(x => x.id === id); return [!!m?.reacts?.[SkateChat.GOING]?.includes(pk), m?.goingAt?.[pk]?.at ?? null]; }, [gen, gid, B.pk]);
+        await expect.poll(benAt, { timeout: 15000 }).toEqual([true, null]);
+        inject(w, S.group(B.sk, B.pk, gen, groupKey(GENERAL), { type: 'react', e: 'going', going: 1, to: gid, on: 1, at: [1080, 1140], from: 'Ben' }, { at: Math.floor(Date.now() / 1000) + 5 }));
+        await expect.poll(benAt, { timeout: 15000 }).toEqual([true, [1080, 1140]]);
+        await openConv(a, 'group', gen);
+        const grow = a.page.locator(`.chat-msg[data-mid="${gid}"]`);
+        await grow.locator('.going-btn').click();
+        await grow.locator('.going-time').click();
+        await expect(a.page.locator('#popover .going-note')).toContainText('everyone here sees when you will be there');
+        await a.page.keyboard.press('Escape');
+        await a.app.noErrors(); await b.app.noErrors();
+    });
+
     test('Pins: for a while or until unpinned, on both sides; anyone in the chat can unpin; one that ran out is gone; the default rooms have none', async ({ browser }) => {
         const w = world();
         const { A, B, a, b } = await pair(browser, w);

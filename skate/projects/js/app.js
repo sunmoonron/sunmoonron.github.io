@@ -2064,13 +2064,46 @@ window.SkateApp = (() => {
         }).join('');
         return `<div class="poll"><div class="poll-q">📊 ${escapeHtml(p.q)}</div>${rows}<div class="poll-foot">${voters} ${voters === 1 ? 'vote' : 'votes'}${p.multi ? ' · pick any' : ' · pick one'}</div></div>`;
     };
-    /** v3.48: "I'm going" under a shared session, and who is. */
+    /** v3.50: minutes after midnight on the reader's clock: 6 PM, 6:30 PM (or 6 with suffix off), 18:00. */
+    const minClock = (v, suffix = true) => {
+        const h = Math.floor(v / 60) % 24, mm = v % 60;
+        if (SkateSettings.get('timeFormat') === '24h') return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+        const h12 = h % 12 === 0 ? 12 : h % 12;
+        return `${h12}${mm ? ':' + String(mm).padStart(2, '0') : ''}${suffix ? (h >= 12 ? ' PM' : ' AM') : ''}`;
+    };
+    /** v3.50: a span: 6–8 PM, 11 AM–1 PM, 18:00–20:00. */
+    const minSpan = ([f, t]) => {
+        if (SkateSettings.get('timeFormat') === '24h') return `${minClock(f)}–${minClock(t)}`;
+        const pm = (v) => Math.floor(v / 60) % 24 >= 12;
+        return `${minClock(f, pm(f) !== pm(t))}–${minClock(t)}`;
+    };
+    /**
+     * v3.48: "I'm going" under a shared session, and who is. v3.50: with when, if they said: their hours next to their
+     * name, and a strip of the session's times showing how many will be there in each (the busiest named).
+     */
     Render.going = function (m, opts) {
         if (m.localId || opts.request) return '';
         const pks = (m.reacts && m.reacts[SkateChat.GOING]) || [], me = opts.me, mine = pks.includes(me);
+        const at = (pk) => m.goingAt?.[pk]?.at || null;
         const nameOf = (pk) => (pk === me ? 'You' : (opts.nameOf ? opts.nameOf(pk) : 'Skater'));
-        const names = pks.slice(0, 4).map(nameOf).join(', ') + (pks.length > 4 ? ` and ${pks.length - 4} more` : '');
-        return `<div class="going-row"><button class="going-btn${mine ? ' on' : ''}" type="button" data-going="${mine ? 0 : 1}"${opts.closed ? ' disabled' : ''} aria-pressed="${mine}">${mine ? '✓ Going' : "I'm going"}</button>${pks.length ? `<span class="going-who">${pks.length} going: ${escapeHtml(names)}</span>` : ''}</div>`;
+        const who = (pk) => nameOf(pk) + (at(pk) ? ' ' + minSpan(at(pk)) : '');
+        const order = [...pks].sort((x, y) => (x === me ? -1 : y === me ? 1 : (at(x)?.[0] ?? 9999) - (at(y)?.[0] ?? 9999)));
+        const names = order.slice(0, 4).map(who).join(', ') + (pks.length > 4 ? ` and ${pks.length - 4} more` : '');
+        const myAt = mine ? at(me) : null;
+        const slots = SkateChat.goingSlots ? SkateChat.goingSlots(m.data) : null;
+        // the time is never asked for: going is one tap, and a time can be added after (or never)
+        const timeBtn = mine && slots && !opts.closed ? `<button class="going-time${myAt ? ' set' : ''}" type="button" data-going-time="1" aria-label="${myAt ? escapeHtml(`Your time: ${minSpan(myAt)}. Change it`) : 'Add the time you will be there (optional)'}">🕒 ${escapeHtml(myAt ? minSpan(myAt) : 'Add your time')}</button>` : '';
+        let strip = '';
+        if (slots && pks.some(at)) {
+            const counts = slots.slots.map(([f, t]) => pks.filter(pk => { const a = at(pk); return !!a && a[0] < t && a[1] > f; }).length);
+            // the busiest stretch is named only when people overlap (two or more at once), as the whole run of it
+            const most = Math.max(...counts);
+            let r0 = -1, r1 = -1;
+            if (most >= 2) { r0 = counts.indexOf(most); r1 = r0; while (r1 + 1 < counts.length && counts[r1 + 1] === most) r1++; }
+            const peak = r0 >= 0 ? minSpan([slots.slots[r0][0], slots.slots[r1][1]]) : null;
+            strip = `<div class="going-strip" role="img" aria-label="${escapeHtml(peak ? `Busiest ${peak}: ${most} there` : 'Who will be there when')}">${counts.map((n, i) => `<i class="${n ? 'n' : ''}${most >= 2 && n === most ? ' top' : ''}" style="height:${n ? Math.round(35 + 65 * n / most) : 14}%" title="${escapeHtml(`${minSpan(slots.slots[i])}: ${n} going`)}"></i>`).join('')}</div>${peak ? `<div class="going-best">Busiest ${escapeHtml(peak)}: ${most} there</div>` : ''}`;
+        }
+        return `<div class="going-row"><button class="going-btn${mine ? ' on' : ''}" type="button" data-going="${mine ? 0 : 1}"${opts.closed ? ' disabled' : ''} aria-pressed="${mine}">${mine ? '✓ Going' : "I'm going"}</button>${timeBtn}${pks.length ? `<span class="going-who">${pks.length} going: ${escapeHtml(names)}</span>` : ''}</div>${strip}`;
     };
     /** What a message says in one short line (a reply chip, a quote). */
     function gistOf(m) {
@@ -4232,7 +4265,7 @@ window.SkateApp = (() => {
         'projects/js/moderation.js?v=8',
         'projects/js/nostr-core.js?v=7',
         'projects/js/sealed.js?v=2',
-        'projects/js/chat-v2.js?v=27',
+        'projects/js/chat-v2.js?v=28',
         'projects/js/stickers.js?v=4',
         'projects/js/devchat.js?v=11',
         'projects/js/guides.js?v=6',
@@ -4957,6 +4990,60 @@ window.SkateApp = (() => {
             node.classList.add(i === sr.at ? 'search-hit' : 'search-match');
             if (i === sr.at && scroll) node.scrollIntoView({ block: 'center' });
         });
+    };
+    /**
+     * v3.50: when you'll be there, for someone already going, and only if they want to say. The choices are cut from the
+     * session itself (SkateChat.goingSlots): tap when you'll get there, then when you'll leave (one tap is that hour
+     * alone); or the whole session; or, unsure after all, clear it. Spans of any length add up in the strip under the card.
+     */
+    Actions.pickGoing = function (btn) {
+        const st = SkateChat.getState(), mid = btn.closest('.chat-msg')?.dataset.mid;
+        const kind = st.viewMode === 'dm' ? 'dm' : 'group', convId = kind === 'dm' ? st.activeDmRecipient : st.activeGroup?.id;
+        const m = findMessage(st, mid), slots = m && SkateChat.goingSlots(m.data);
+        if (!m || !slots) return;
+        const me = st.myPublicKey, mineAt = m.goingAt?.[me]?.at || null;
+        const pub = kind === 'group' && !!(st.activeGroup?.isPublic || st.activeGroup?.listed);
+        const set = (at) => { Popover.close(); SkateChat.setGoing(kind, convId, mid, true, at); };
+        let lo = -1, hi = -1;
+        if (mineAt) slots.slots.forEach(([f, t], i) => { if (f >= mineAt[0] && t <= mineAt[1]) { if (lo < 0) lo = i; hi = i; } });
+        const grid = el('div', { class: 'going-slots', role: 'group', 'aria-label': 'Times' });
+        const go = el('button', { class: 'going-go', type: 'button' });
+        const paint = () => {
+            [...grid.children].forEach((b, i) => { const on = lo >= 0 && i >= lo && i <= hi; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+            const r = lo >= 0 ? [slots.slots[lo][0], slots.slots[hi][1]] : null;
+            go.textContent = r ? `Save: ${minSpan(r)}` : 'Tap when you get there';
+            go.disabled = !r;
+        };
+        slots.slots.forEach((sl, i) => {
+            const b = el('button', { class: 'going-slot', type: 'button', title: minSpan(sl) }, [minClock(sl[0])]);
+            b.onclick = (e) => {
+                e.stopPropagation();
+                if (lo < 0) { lo = hi = i; }                       // the first tap: that time
+                else if (i === lo && i === hi) { lo = hi = -1; }   // the same again: none
+                else if (i < lo) lo = i;                           // earlier: you come sooner
+                else if (i > hi) hi = i;                           // later: you stay longer
+                else if (i === lo) lo++;                           // an end of it: a step shorter
+                else if (i === hi) hi--;
+                else { lo = hi = i; }                              // inside it: start over from there
+                paint();
+            };
+            grid.appendChild(b);
+        });
+        go.onclick = (e) => { e.stopPropagation(); if (lo >= 0) set([slots.slots[lo][0], slots.slots[hi][1]]); };
+        const all = el('button', { class: 'going-all', type: 'button' }, [`The whole time · ${minSpan([slots.start, slots.end])}`]);
+        all.onclick = (e) => { e.stopPropagation(); set([slots.start, slots.end]); };
+        const wrap = el('div', { class: 'going-pick' }, [
+            el('div', { class: 'going-hint' }, ['Optional. Tap when you get there, then when you leave.']),
+            grid, go, all
+        ]);
+        if (mineAt) {
+            const clear = el('button', { class: 'going-clear', type: 'button' }, ['Not sure when (clear my time)']);
+            clear.onclick = (e) => { e.stopPropagation(); set(null); };
+            wrap.appendChild(clear);
+        }
+        if (pub) wrap.appendChild(el('div', { class: 'going-note' }, ['A public room: everyone here sees when you will be there.']));
+        paint();
+        Popover.open(btn, [{ node: wrap }], 'When will you be there?');
     };
     /**
      * v3.48: the sticker picker, from assets/stickers/stickers.json. v3.49: a tab per pack along the top (its own sticker as
@@ -6061,12 +6148,13 @@ window.SkateApp = (() => {
                 const picks = m.data.multi ? (mine.has(i) ? [...mine].filter(x => x !== i) : [...mine, i]) : (mine.has(i) ? [] : [i]);
                 SkateChat.vote(kind, convId, mid, picks);
             }],
+            ['[data-going-time]', (b, e) => { e.stopPropagation(); Actions.pickGoing(b); }],   // v3.50: the optional time
             ['[data-going]', (b, e) => {
                 e.stopPropagation();
                 if (b.disabled) return;
                 const st = SkateChat.getState(), mid = b.closest('.chat-msg')?.dataset.mid;
                 const kind = st.viewMode === 'dm' ? 'dm' : 'group', convId = kind === 'dm' ? st.activeDmRecipient : st.activeGroup?.id;
-                SkateChat.setGoing(kind, convId, mid, b.dataset.going === '1');
+                SkateChat.setGoing(kind, convId, mid, b.dataset.going === '1');   // one tap, never a forced choice
             }],
             ['[data-load-earlier]', async (b, e) => {
                 e.stopPropagation();

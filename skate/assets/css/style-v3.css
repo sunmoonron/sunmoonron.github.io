@@ -2651,6 +2651,25 @@ body.dark-mode .chat-input-bar #btn-chat-sticker { background: transparent; colo
 .going-btn { padding: 5px 12px; border: 1.5px solid var(--primary); border-radius: 999px; background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .going-btn.on { background: var(--primary); color: #0d141b; }
 .going-who { font-size: 12px; color: var(--text-muted); }
+/* v3.50: the optional time: a quiet button once you are going, a picker cut from the session, a strip of who is there when */
+.going-time { padding: 4px 10px; border: 1px dashed var(--border); border-radius: 999px; background: none; color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.going-time.set { border-style: solid; border-color: var(--primary); color: var(--text); font-weight: 600; }
+.going-strip { display: flex; align-items: flex-end; gap: 2px; height: 22px; margin-top: 8px; max-width: 260px; }
+.going-strip i { flex: 1; min-width: 4px; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--primary) 22%, transparent); }
+.going-strip i.n { background: color-mix(in srgb, var(--primary) 60%, transparent); }
+.going-strip i.top { background: var(--primary); }
+.going-best { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
+.going-pick { display: grid; gap: 8px; padding: 4px 6px 8px; }
+.going-hint, .going-note { font-size: 12px; color: var(--text-muted); line-height: 1.35; }
+.going-note { border-top: 1px solid var(--border); padding-top: 6px; }
+.going-slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.going-slot { padding: 7px 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.going-slot.on { background: var(--primary); border-color: var(--primary); color: #0d141b; font-weight: 700; }
+.going-go, .going-all, .going-clear { padding: 8px 10px; border-radius: 10px; font: inherit; font-size: 13px; cursor: pointer; text-align: center; }
+.going-go { border: 0; background: var(--primary); color: #0d141b; font-weight: 700; }
+.going-go:disabled { opacity: .5; cursor: default; }
+.going-all { border: 1px solid var(--primary); background: none; color: var(--text); }
+.going-clear { border: 1px solid var(--border); background: none; color: var(--text-muted); }
 /* v3.48: the pinned message and the search, under the chat's header */
 .chat-pin-bar, .chat-search-bar { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--acc-chats) 8%, var(--bg-white)); font-size: 13px; }
 .chat-pin-bar.hidden, .chat-search-bar.hidden { display: none; }
