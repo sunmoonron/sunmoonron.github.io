@@ -220,6 +220,32 @@ test.describe('chat v3.48', () => {
         await a.app.noErrors();
     });
 
+    test('The chat list holds still (v3.50.2): updates that change nothing leave every row alone, the row under a resting pointer keeps its hover, a new message changes only its own row; the room cards in Discover too', async ({ browser }) => {
+        const w = world();
+        const A = person('Ann'), B = person('Ben');
+        const a = await device(browser, w, A);
+        const gen = await a.page.evaluate(() => Object.values(SkateChat.getState().publicRooms).find(r => r.roomKey === 'general').id);
+        await a.app.view('chats');
+        const row = a.page.locator(`#conversation-list li[data-id="${gen}"]`);
+        await expect(row).toBeVisible();
+        await a.page.evaluate(() => {
+            window.__churn = [0, 0];
+            const watch = (id, k) => { document.querySelectorAll(`#${id} > *`).forEach(n => { n.__probe = 1; }); new MutationObserver((l) => { window.__churn[k] += l.length; }).observe(document.getElementById(id), { childList: true, subtree: true, characterData: true, attributes: true }); };
+            watch('conversation-list', 0); watch('discover-rooms', 1);
+        });
+        for (let i = 0; i < 5; i++) await a.page.evaluate(() => SkateApp.Render.chatUI(SkateChat.getState()));
+        expect(await a.page.evaluate(() => window.__churn)).toEqual([0, 0]);
+        // the pointer rests on General while the app updates: the same row, still hovered
+        await row.hover();
+        for (let i = 0; i < 3; i++) await a.page.evaluate(() => SkateApp.Render.chatUI(SkateChat.getState()));
+        expect(await row.evaluate(n => n.__probe === 1 && n.matches(':hover'))).toBe(true);
+        // a new message in General: General's row changes, every other row is the very same element
+        inject(w, S.group(B.sk, B.pk, gen, groupKey(GENERAL), { type: 'chat', text: 'hello list', from: 'Ben' }, {}));
+        await expect(row).toContainText('hello list', { timeout: 15000 });
+        expect(await a.page.evaluate((g) => [...document.querySelectorAll('#conversation-list > li')].filter(n => n.dataset.id !== g).every(n => n.__probe === 1), gen)).toBe(true);
+        await a.app.noErrors();
+    });
+
     test('The thread stays where you put it: scrolled up a little, updates and new messages leave you there (a pill says what came); at the bottom it follows; what you send always shows; a click beside a bubble opens nothing, a click on it opens its menu', async ({ browser }) => {
         const w = world();
         const { A, B, a, b } = await pair(browser, w);

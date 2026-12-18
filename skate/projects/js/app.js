@@ -1997,6 +1997,21 @@ window.SkateApp = (() => {
         });
     }
 
+    /**
+     * v3.50.2: put these rows in a list, keeping each old row whose key and markup are unchanged. The lists were emptied and
+     * rebuilt on every chat update (a busy room updates all the time): the row under a resting pointer was a new element
+     * each time and lost its hover for a moment, so General flashed under the mouse. Clicks are delegated (by data-*),
+     * so a kept row behaves exactly like a new one.
+     */
+    function keepRows(box, fresh, keyOf) {
+        fresh.forEach((n, i) => { n.__key = keyOf(n, i); n.__html = n.outerHTML; });
+        const old = new Map();
+        for (const n of box.children) if (n.__key != null) old.set(n.__key, n);
+        const nodes = fresh.map(n => { const was = old.get(n.__key); return was && was.__html === n.__html ? was : n; });
+        nodes.forEach((node, i) => { const cur = box.children[i]; if (cur !== node) box.insertBefore(node, cur || null); });
+        while (box.children.length > nodes.length) box.lastElementChild.remove();
+    }
+
     Render.conversations = function (chatState) {
         const all = SkateChat.getConversations();
         // v3.46: the last thing in Pending was handled: back to everything (an empty Pending tab says nothing)
@@ -2013,9 +2028,9 @@ window.SkateApp = (() => {
         });
 
         const list = $('conversation-list');
-        list.innerHTML = '';
         const pendingN = chatState.requestCount || 0;
-        if (f === 'pending') renderPending(list);
+        const frag = document.createDocumentFragment();   // v3.50.2: built aside, then only what changed goes in
+        if (f === 'pending') renderPending(frag);
         else if (!shown.length) {
             const li = el('li', { class: 'conv-empty' });
             if (f === 'muted') li.textContent = 'Nothing muted.';
@@ -2026,10 +2041,11 @@ window.SkateApp = (() => {
                     el('button', { class: 'btn-primary btn-small', onclick: () => Modal.open('discover-modal') }, ['Browse rooms'])
                 );
             }
-            list.appendChild(li);
+            frag.appendChild(li);
         } else {
-            shown.forEach(c => list.appendChild(Render.convRow(c)));
+            shown.forEach(c => frag.appendChild(Render.convRow(c)));
         }
+        keepRows(list, [...frag.children], (n, i) => (n.dataset.kind ? `${f}|${n.dataset.kind}:${n.dataset.id}` : n.dataset.invite ? `${f}|i:${n.dataset.invite}` : `${f}|${i}`));
 
         const sum = kind => all.filter(c => c.kind === kind).reduce((s, c) => s + c.unread, 0);
         const gUnread = sum('group'), dUnread = sum('dm');
@@ -2551,7 +2567,7 @@ window.SkateApp = (() => {
         const rooms = SkateChat.getPublicRooms();
         const joinedIds = Object.keys(chatState.publicRooms || {});
         const wrap = $('discover-rooms');
-        wrap.innerHTML = '';
+        const cards = [];                                  // v3.50.2: kept when unchanged (see keepRows)
         Object.entries(rooms).forEach(([key, room]) => {
             const secret = chatState.publicRoomSecrets?.[key];
             const roomId = secret ? SkateChat.Crypto.deriveGroupId(secret) : null;
@@ -2572,8 +2588,9 @@ window.SkateApp = (() => {
                     dataset: { leave: roomId, roomName: room.name }
                 }, ['✕']));
             }
-            wrap.appendChild(card);
+            cards.push(card);
         });
+        keepRows(wrap, cards, (n) => n.dataset.room);
     };
 
     Render.sharePicker = function (ctx) {
