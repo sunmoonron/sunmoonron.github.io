@@ -126,43 +126,27 @@ const SkateMod = (() => {
     }
 
     let worker = null;
+    const waiting = new Map();                                // job → { event, bits, resolve, reject }, while the worker has it
+    /** The same work on the main thread (a small stall, still correct). */
+    const here = (j) => { try { j.resolve(minePreserve(j.event, j.bits)); } catch (err) { j.reject(err); } };
     function getWorker() {
         if (worker !== null) return worker;
         try {
-            const bundleUrl = new URL('../../../assets/js/nostr.bundle.js', document.currentScript?.src || location.href).href;
-            // Custom miner instead of NostrTools.nip13.minePow: minePow REWRITES
-            // created_at to "now" every second while mining, which destroys the
-            // strictly-increasing timestamps that vote retraction ordering
-            // depends on (a + and a - mined in the same wall-clock second came
-            // out with EQUAL created_at, so other clients rejected the -).
-            // This miner never touches created_at.
-            const src = `importScripts(${JSON.stringify(bundleUrl)});
-                const pow = (id) => {
-                    let bits = 0;
-                    for (let i = 0; i < id.length; i++) {
-                        const nibble = parseInt(id[i], 16);
-                        if (nibble === 0) { bits += 4; continue; }
-                        bits += Math.clz32(nibble) - 28;
-                        break;
-                    }
-                    return bits;
-                };
-                const mine = (evt, bits) => {
-                    const e = { ...evt, tags: evt.tags.map(t => t.slice()) };
-                    const tag = ['nonce', '0', String(bits)];
-                    e.tags.push(tag);
-                    let count = 0;
-                    while (true) {
-                        tag[1] = String(++count);
-                        e.id = NostrTools.getEventHash(e);
-                        if (pow(e.id) >= bits) return e;
-                    }
-                };
-                onmessage = (e) => {
-                    try { postMessage({ job: e.data.job, ok: true, event: mine(e.data.event, e.data.bits) }); }
-                    catch (err) { postMessage({ job: e.data.job, ok: false, error: String(err) }); }
-                };`;
-            worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'application/javascript' })));
+            worker = new Worker('projects/js/pow-worker.js?v=1');   // v3.52: a file of the site (it was built from a string)
+            worker.addEventListener('message', (e) => {
+                const j = e.data && waiting.get(e.data.job);
+                if (!j) return;
+                waiting.delete(e.data.job);
+                e.data.ok ? j.resolve(e.data.event) : j.reject(new Error(e.data.error));
+            });
+            // v3.52: a worker that cannot start (or breaks) answers nothing, and everything being sent waited for it for
+            // good: what it was given is done here instead, and so is all that follows
+            worker.addEventListener('error', () => {
+                worker = false;
+                const jobs = [...waiting.values()];
+                waiting.clear();
+                jobs.forEach(here);
+            });
         } catch { worker = false; }
         return worker;
     }
@@ -191,21 +175,11 @@ const SkateMod = (() => {
     let jobSeq = 0;
     function mine(unsignedEvent, bits) {
         return new Promise((resolve, reject) => {
-            const w = getWorker();
-            if (w) {
-                const job = ++jobSeq;
-                const onMsg = (e) => {
-                    if (!e.data || e.data.job !== job) return;
-                    w.removeEventListener('message', onMsg);
-                    e.data.ok ? resolve(e.data.event) : reject(new Error(e.data.error));
-                };
-                w.addEventListener('message', onMsg);
-                w.postMessage({ job, event: unsignedEvent, bits });
-            } else {
-                // Main-thread fallback (small jank, still correct)
-                try { resolve(minePreserve(unsignedEvent, bits)); }
-                catch (err) { reject(err); }
-            }
+            const w = getWorker(), j = { event: unsignedEvent, bits, resolve, reject };
+            if (!w) { here(j); return; }
+            const job = ++jobSeq;
+            waiting.set(job, j);
+            w.postMessage({ job, event: unsignedEvent, bits });
         });
     }
 

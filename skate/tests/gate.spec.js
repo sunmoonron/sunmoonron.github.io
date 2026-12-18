@@ -11,7 +11,7 @@ const { test, expect } = require('./fixtures');
 async function openMore(page) { if (await page.locator('#more-menu').isHidden()) await page.click('#btn-more'); }
 
 const N = new Function(fs.readFileSync(path.join(__dirname, '..', '..', 'assets', 'js', 'nostr.bundle.js'), 'utf8') + '\n; return NostrTools;')();
-const GATE_URL = 'ws://gate.test/hq';
+const GATE_URL = 'wss://skate-data.ronishbhatt.com/hq';   // the real address (answered here, never reached): the page's policy must allow it
 const release = N.generateSecretKey(), releasePk = N.getPublicKey(release);
 const memberSk = N.generateSecretKey(), memberPk = N.getPublicKey(memberSk);
 const hex = (b) => Buffer.from(b).toString('hex');

@@ -1502,7 +1502,7 @@ const SkateChat = (() => {
         if (!conv || conv.closed || !poll) return false;
         const verdict = await SkateMod.check([poll.q, ...poll.opts].join(' \n '), kind === 'dm' ? { remote: false } : moderationOpts(conv));
         if (!verdict.ok) { Notify.toast('That poll will not fly here. Keep it friendly.', 'error', 3000); return false; }
-        const text = `📊 ${poll.q}`;                          // what an app from before v3.48 shows
+        const text = `Poll: ${poll.q}`;                       // what an app from before v3.48 shows
         const payload = kind === 'dm' ? { type: 'poll', text, poll, fromName: state.myName, toName: conv.name } : { type: 'poll', text, poll, from: state.myName };
         applyReply(payload, reIds, conv);
         const exp = ttlExp(kind === 'dm' ? conv : state.groups[convId]);
@@ -2854,6 +2854,7 @@ const SkateChat = (() => {
             if (m.type === 'image') return `${who}📷 photo`;
             if (m.type === 'share') return `${who}📤 shared a program`;
             if (m.type === 'guide') return `${who}📖 shared a guide`;
+            if (m.type === 'poll' && m.data?.q) return `${who}Poll: ${m.data.q}`.slice(0, 60);
             return who + (m.text || '').slice(0, 48);
         }
         return null;

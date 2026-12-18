@@ -162,8 +162,29 @@ const SkateGate = (() => {
         if (dot && typeof n === 'number') dot.classList.toggle('hidden', !(n > 0));
     }
 
-    function run(ev, id, build) {
-        const mod = new Function(ev.content)();
+    /**
+     * The module a build holds. v3.52: the page's policy (index.html) turns no text into code, so `new Function` is out.
+     * A build whose signature was just checked becomes a script file of its own, made here, run once and dropped. Only
+     * code already running in this page can make such a file.
+     */
+    function load(ev) {
+        return new Promise((resolve, reject) => {
+            const slot = '__build' + Math.random().toString(36).slice(2);
+            const url = URL.createObjectURL(new Blob([`window[${JSON.stringify(slot)}] = (function () {${ev.content}\n}).call(window);`], { type: 'text/javascript' }));
+            const tag = document.createElement('script');
+            const done = () => {
+                const mod = window[slot];
+                delete window[slot]; tag.remove(); URL.revokeObjectURL(url);
+                if (mod) resolve(mod); else reject(new Error('the build did not run'));
+            };
+            tag.onload = tag.onerror = done;
+            tag.dataset.lazy = '1';
+            tag.src = url;
+            document.head.appendChild(tag);
+        });
+    }
+    async function run(ev, id, build) {
+        const mod = await load(ev);
         const s = state();
         s.members[id.pk] = 1;
         if (build > s.min) s.min = build;
@@ -205,7 +226,7 @@ const SkateGate = (() => {
         const was = app;
         app = null;
         if (was) { try { await was.destroy(false); } catch {} await settle(); }
-        run(ev, id, build);
+        await run(ev, id, build);
         reveal();
     }
 
@@ -231,7 +252,7 @@ const SkateGate = (() => {
                 ev = got.ev;
                 await keep(ev);
             }
-            run(ev, id, build);
+            await run(ev, id, build);
             hide();
             if (wantShow) reveal();
         } catch (e) {

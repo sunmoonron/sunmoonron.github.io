@@ -2,6 +2,13 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <!-- v3.52: the lock (a Content Security Policy; it has to come before everything it governs). Only script files of this
+         site run: nothing written into the page can, whatever slips into it. And the page reaches only the addresses named
+         here: our own server and the relays, the weather, a few arenas' open spots, postal codes, the map, the word filters.
+         A new outside address goes in here too, or the browser refuses it (skate/tests/unit/wiring.spec.js compares).
+         blob: is for what the app makes itself on this device (a photo's preview, a signed part fetched later); inline
+         styles are used, inline scripts never. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; worker-src 'self'; child-src 'self'; frame-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; media-src blob:; manifest-src 'self'; connect-src 'self' https://skate-data.ronishbhatt.com wss://skate-data.ronishbhatt.com wss://skate-relay.ronishbhatt.com wss://nostr.mom wss://nos.lol wss://relay.primal.net wss://relay.damus.io wss://relay.nostr.band https://api.open-meteo.com https://api.daysmartrecreation.com https://nominatim.openstreetmap.org https://photon.komoot.io https://vector.profanity.dev https://www.purgomalum.com; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Toronto Skating</title>
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -616,7 +623,7 @@
          app.js loads it on demand (COMMUNITY_SCRIPTS) the first time a
          community section, invite link or the feedback sheet needs it, and
          the service worker keeps it cache-first from then on. -->
-    <script src="projects/js/config.js?v=116"></script>
+    <script src="projects/js/config.js?v=117"></script>
     <script src="projects/js/settings.js?v=11"></script>
     <script src="projects/js/favorites.js?v=1"></script>
     <script src="projects/js/api.js?v=23"></script>
@@ -630,14 +637,8 @@
     <script src="projects/js/calendar2.js?v=9"></script>
     <script src="projects/js/map.js?v=14"></script>
     <script src="projects/js/tour.js?v=6"></script>
-    <script src="projects/js/app.js?v=121"></script>
+    <script src="projects/js/app.js?v=122"></script>
     <script src="projects/js/bird.js?v=11"></script>
     <script src="projects/js/refresh.js?v=5"></script>
-    <script>
-        // PWA install + offline (no-op where unsupported / file://)
-        if ('serviceWorker' in navigator) {
-            addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
-        }
-    </script>
 </body>
 </html>

@@ -250,7 +250,7 @@ test.describe('chat v3.46', () => {
         await a.page.click('#btn-chat-menu');
         await a.page.locator('#popover .popover-item', { hasText: 'Disappearing messages' }).click();
         await a.page.locator('#popover .popover-item', { hasText: 'After 1 hour' }).click();
-        await expect(a.page.locator('#chat-status-text')).toContainText('⏱ 1 hour', { timeout: 15000 });
+        await expect(a.page.locator('#chat-status-text')).toContainText('disappears after 1 hour', { timeout: 15000 });
         await expect.poll(() => b.page.evaluate((pk) => SkateChat.ttlOf('dm', pk), A.pk), { timeout: 15000 }).toBe(3600);
         expect(await b.page.evaluate((pk) => SkateChat.getState().dmThreads[pk].messages.some(m => m.system && /disappear after 1 hour/.test(m.text)), A.pk)).toBe(true);
         const before = w.events(OWN).length;

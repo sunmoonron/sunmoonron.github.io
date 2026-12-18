@@ -329,7 +329,7 @@ test.describe('chat v3.48', () => {
         const pid = await pollId(b);
         await openConv(b, 'group', groupId);
         const opt = (d, i) => d.page.locator(`.chat-msg[data-mid="${pid}"] .poll-opt[data-vote="${i}"]`);
-        await expect(b.page.locator(`.chat-msg[data-mid="${pid}"] .poll-q`)).toHaveText('📊 Which rink Saturday?');
+        await expect(b.page.locator(`.chat-msg[data-mid="${pid}"] .poll-q`)).toHaveText('Which rink Saturday?');
         await opt(b, 1).click();
         await expect(opt(a, 1).locator('.poll-n')).toHaveText('1', { timeout: 15000 });
         await expect(opt(b, 1)).toHaveClass(/mine/);
@@ -405,7 +405,7 @@ test.describe('chat v3.48', () => {
         await expect(b.page.locator('#popover .going-pick')).toHaveCount(0);
         await expect(row(a).locator('.going-who')).toHaveText('1 going: Ben', { timeout: 15000 });
         // the time, only if Ben wants: 6 PM, then 9 PM → 6–10 PM
-        await expect(row(b).locator('.going-time')).toHaveText('🕒 Add your time');
+        await expect(row(b).locator('.going-time')).toHaveText('Add your time');
         await row(b).locator('.going-time').click();
         await expect(b.page.locator('#popover .going-slot')).toHaveCount(12);
         await expect(b.page.locator('#popover .going-go')).toBeDisabled();
@@ -413,7 +413,7 @@ test.describe('chat v3.48', () => {
         await b.page.locator('#popover .going-slot', { hasText: /^9 PM$/ }).click();
         await expect(b.page.locator('#popover .going-go')).toHaveText('Save: 6–10 PM');
         await b.page.locator('#popover .going-go').click();
-        await expect(row(b).locator('.going-time')).toHaveText('🕒 6–10 PM');
+        await expect(row(b).locator('.going-time')).toHaveText('6–10 PM');
         await expect(row(a).locator('.going-who')).toHaveText('1 going: Ben 6–10 PM', { timeout: 15000 });
         // Ann comes 5–6: different lengths add up hour by hour
         await row(a).locator('.going-btn').click();
@@ -434,7 +434,7 @@ test.describe('chat v3.48', () => {
         await row(a).locator('.going-time').click();
         await a.page.locator('#popover .going-clear').click();
         await expect(row(b).locator('.going-who')).toHaveText('2 going: You 6–10 PM, Ann', { timeout: 15000 });
-        await expect(row(a).locator('.going-time')).toHaveText('🕒 Add your time');
+        await expect(row(a).locator('.going-time')).toHaveText('Add your time');
         // in General: a time outside the session is ignored, one inside it counts; the picker says everyone sees it
         const gen = await a.page.evaluate(() => Object.values(SkateChat.getState().publicRooms).find(r => r.roomKey === 'general').id);
         await a.page.evaluate(([g, prog]) => SkateChat.shareProgram(prog, { kind: 'group', id: g, name: 'General' }), [gen, program]);

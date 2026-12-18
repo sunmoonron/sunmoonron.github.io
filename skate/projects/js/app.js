@@ -2079,7 +2079,7 @@ window.SkateApp = (() => {
             const pct = voters ? Math.round(counts[i] / voters * 100) : 0;
             return `<button class="poll-opt${mine.has(i) ? ' mine' : ''}" type="button" data-vote="${i}"${off ? ' disabled' : ''} aria-pressed="${mine.has(i)}" title="${escapeHtml(who[i].map(nameOf).join(', ') || 'No votes yet')}"><span class="poll-bar" style="width:${pct}%"></span><span class="poll-label">${mine.has(i) ? '✓ ' : ''}${escapeHtml(o)}</span><span class="poll-n">${counts[i]}</span></button>`;
         }).join('');
-        return `<div class="poll"><div class="poll-q">📊 ${escapeHtml(p.q)}</div>${rows}<div class="poll-foot">${voters} ${voters === 1 ? 'vote' : 'votes'}${p.multi ? ' · pick any' : ' · pick one'}</div></div>`;
+        return `<div class="poll"><div class="poll-q">${escapeHtml(p.q)}</div>${rows}<div class="poll-foot">${voters} ${voters === 1 ? 'vote' : 'votes'}${p.multi ? ' · pick any' : ' · pick one'}</div></div>`;
     };
     /** v3.50: minutes after midnight on the reader's clock: 6 PM, 6:30 PM (or 6 with suffix off), 18:00. */
     const minClock = (v, suffix = true) => {
@@ -2109,7 +2109,7 @@ window.SkateApp = (() => {
         const myAt = mine ? at(me) : null;
         const slots = SkateChat.goingSlots ? SkateChat.goingSlots(m.data) : null;
         // the time is never asked for: going is one tap, and a time can be added after (or never)
-        const timeBtn = mine && slots && !opts.closed ? `<button class="going-time${myAt ? ' set' : ''}" type="button" data-going-time="1" aria-label="${myAt ? escapeHtml(`Your time: ${minSpan(myAt)}. Change it`) : 'Add the time you will be there (optional)'}">🕒 ${escapeHtml(myAt ? minSpan(myAt) : 'Add your time')}</button>` : '';
+        const timeBtn = mine && slots && !opts.closed ? `<button class="going-time${myAt ? ' set' : ''}" type="button" data-going-time="1" aria-label="${myAt ? escapeHtml(`Your time: ${minSpan(myAt)}. Change it`) : 'Add the time you will be there (optional)'}">${escapeHtml(myAt ? minSpan(myAt) : 'Add your time')}</button>` : '';
         let strip = '';
         if (slots && pks.some(at)) {
             const counts = slots.slots.map(([f, t]) => pks.filter(pk => { const a = at(pk); return !!a && a[0] < t && a[1] > f; }).length);
@@ -2125,7 +2125,7 @@ window.SkateApp = (() => {
     /** What a message says in one short line (a reply chip, a quote). */
     function gistOf(m) {
         if (m.sticker && window.SkateStickers && SkateStickers.has(m.sticker)) return `${SkateStickers.words(m.sticker)} sticker`;
-        if (m.type === 'poll' && m.data?.q) return `📊 ${m.data.q}`;
+        if (m.type === 'poll' && m.data?.q) return `Poll: ${m.data.q}`.slice(0, 120);
         const t = m.type === 'image' ? '📷 Photo' : m.type === 'share' ? `📍 ${m.data?.activity || 'A session'}` : m.type === 'guide' ? `📘 ${m.data?.title || 'A guide'}` : String(m.text || '');
         return t.replace(/\s+/g, ' ').slice(0, 120);
     }
@@ -2442,7 +2442,7 @@ window.SkateApp = (() => {
             convKey = 'dm:' + activeDmRecipient;
             setHtml($('chat-title'), `${hueDot(activeDmRecipient)}${escapeHtml(activeDmThread.name)} <span class="pk-tag" title="Identity tag: the same tag is the same person, whatever they rename themselves">${shortPk(activeDmRecipient)}</span>`);
             const dttl = SkateChat.ttlOf('dm', activeDmRecipient);
-            setText($('chat-status-text'), (chatState.activeIsRequest ? 'Waiting in Pending' : SkateChat.Mutes.has(activeDmRecipient) ? 'Muted. You will not be pinged.' : 'Private message') + (dttl ? ` · ⏱ ${ttlLabel(dttl)}` : ''));
+            setText($('chat-status-text'), (chatState.activeIsRequest ? 'Waiting in Pending' : SkateChat.Mutes.has(activeDmRecipient) ? 'Muted. You will not be pinged.' : 'Private message') + (dttl ? ` · disappears after ${ttlLabel(dttl)}` : ''));
             $('members-bar').classList.add('hidden');
             visible = activeDmThread.messages || [];
             paintThread(msgs, visible.length
@@ -2456,7 +2456,7 @@ window.SkateApp = (() => {
             const status = SkateChat.getConnectionStatus();
             const shut = !activeGroup.isPublic && !!activeGroup.closed;   // v3.47: removed, or moved on without this device
             const gttl = activeGroup.isPublic || shut ? 0 : SkateChat.ttlOf('group', activeGroup.id);
-            setText($('chat-status-text'), `#${activeGroup.id.slice(0, 6).toUpperCase()} • ${shut ? 'closed' : status}${gttl ? ` · ⏱ ${ttlLabel(gttl)}` : ''}`);
+            setText($('chat-status-text'), `#${activeGroup.id.slice(0, 6).toUpperCase()} • ${shut ? 'closed' : status}${gttl ? ` · disappears after ${ttlLabel(gttl)}` : ''}`);
 
             visible = (activeGroup.messages || []).filter(m => m.mine || !SkateChat.Mutes.has(m.fromPubkey));
             paintThread(msgs, visible.length
@@ -4283,10 +4283,10 @@ window.SkateApp = (() => {
      * always the version index.html names. */
     const COMMUNITY_SCRIPTS = [
         '../assets/js/nostr.bundle.js?v=1',
-        'projects/js/moderation.js?v=8',
+        'projects/js/moderation.js?v=9',
         'projects/js/nostr-core.js?v=7',
         'projects/js/sealed.js?v=2',
-        'projects/js/chat-v2.js?v=29',
+        'projects/js/chat-v2.js?v=30',
         'projects/js/stickers.js?v=4',
         'projects/js/devchat.js?v=11',
         'projects/js/guides.js?v=6',
@@ -4420,7 +4420,7 @@ window.SkateApp = (() => {
      * projects/js/gate.js is fetched only for the #hq link, or on a device that
      * has been let in before. An ordinary visit never downloads it and never
      * contacts the members' server. */
-    const GATE_SCRIPT = 'projects/js/gate.js?v=4';
+    const GATE_SCRIPT = 'projects/js/gate.js?v=5';
     /** Let in before, with the key now on this device? Reads two localStorage entries, nothing else. */
     function gateKnown() {
         try {
@@ -6567,3 +6567,6 @@ window.SkateApp = (() => {
 })();
 
 SkateApp.init();
+
+// PWA install + offline (no-op where unsupported / file://). v3.52: here, not inline in the page: the page's policy runs no inline script
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

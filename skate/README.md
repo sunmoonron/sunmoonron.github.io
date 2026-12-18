@@ -406,7 +406,7 @@ DMs, presence, votes, invites, mutes, favorites.
   send in General, and it now never learns who sends stickers); other words
   under a sticker name are checked like any message.
   **Polls**: `{type: 'poll', poll: {q, opts (2-6),
-  multi}}` with `📊 <question>` as the words older apps show; votes,
+  multi}}` with `Poll: <question>` as the words older apps show; votes,
   **I'm going** on a shared session and **pins** travel as off-palette
   reactions (`vote: 1, picks`, `going: 1, on`, `pin: 1, to, until, on`)
   that older apps drop. The newest vote of each person counts (several
@@ -431,7 +431,7 @@ DMs, presence, votes, invites, mutes, favorites.
   `nameAt`), not the last to arrive: history comes newest first and from
   several relays, so a renamed person's old name used to come back.
 - *Going at a time (v3.50).* "I'm going" stays one tap and asks nothing.
-  Once you are going, a longer session offers 🕒 Add your time: choices cut
+  Once you are going, a longer session offers Add your time: choices cut
   from the session itself (`SkateChat.goingSlots`: half hours up to two hours,
   hours up to twelve, longer steps past that, never more than twelve; none
   under 45 minutes or without an end time). Tap when you get there, then when
@@ -481,6 +481,24 @@ DMs, presence, votes, invites, mutes, favorites.
   (they told the sender you had read it, and accepted them) and in a closed
   group. A listed group's maker is only what its own record says: anyone can
   join one and post "created the group".
+- *The page's policy (v3.52).* A Content Security Policy in `index.html`
+  (GitHub Pages sends no headers of ours, so it is a `<meta>`, first in the
+  head) is the second line behind the escaping: script files of this site run
+  and nothing else does (no inline script, no handler attribute, no
+  `javascript:`, no code made from text), frames, forms and `<base>` are off,
+  and the page reaches only the addresses it names. So: **a new outside
+  address goes into that line too**, `unit/wiring.spec.js` fails until it does
+  (an address that is only ever a link goes on that test's list instead), and
+  no inline `<script>` or `on…=` in markup. `lock.spec.js` writes real attack
+  strings into the running page, with the policy and (to prove they are real)
+  without it; also run by hand on WebKit and Firefox on 2026-12-18. The miner
+  became a file (`pow-worker.js`; it was a blob: built from a string), and one
+  that cannot start no longer leaves every send waiting: the work is done on
+  the main thread. `gate.js` runs a build it has verified as a blob: script for
+  the same reason. One address is one safe to a browser: every page under
+  sunmoonron.github.io can read what this app keeps, so a page added there
+  needs a policy as well (the root page has one; saved test pages must carry no
+  code, a test checks).
 - *Gone stays gone (v3.51).* Clearing a chat, deleting a conversation and
   declining a request or an invite note a time (`state.gone`; per chat key for
   DMs and invites). The relays still hold those boxes and every start reads the

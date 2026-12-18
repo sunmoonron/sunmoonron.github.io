@@ -99,7 +99,7 @@ function buildData() {
 }
 
 const DEFAULT_SETTINGS = {
-    setupDone: true, tourDone: true, heartHintDone: true, installSeen: true, mapAsked: true, mapTipDone: true, lastSeenVersion: '3.51',
+    setupDone: true, tourDone: true, heartHintDone: true, installSeen: true, mapAsked: true, mapTipDone: true, lastSeenVersion: '3.52',
     showGuides: false, showChats: false, timeFormat: '12h', freeOnly: false, rinkScope: 'all', myRinks: [], sort: 'time',
     cities: ['Toronto'], typeSel: { leisure: 'all', figure: 'all', other: 'all', adapted: 'all', ringette: 'all', speed: 'all' },
     invisible: false, dmsAllowed: true, notifyDesktop: false
@@ -129,6 +129,7 @@ async function prepare(page, context, { theme = 'light', settings = {} } = {}) {
     page.on('console', (m) => {
         if (m.type() !== 'error') return;
         const t = m.text();
+        if (/Content Security Policy/i.test(t)) { errors.push(`blocked by the page's policy: ${t}`); return; }   // v3.52: never an expected miss, whatever address it names
         if (/net::ERR_|Failed to load resource|open-meteo|tile\.openstreetmap/.test(t)) return;   // aborted on purpose
         errors.push(`console: ${t}`);
     });

@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.51',
+    version: '3.52',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,13 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.52', date: '2026-12-18', items: [
+                'A second lock for your chats: the page now runs only the app\'s own files and talks only to the addresses it needs. If something harmful ever slipped into a message, it could not run or send anything away.',
+                'Tidier: no more chart and clock icons on polls, the time you will be there, and disappearing messages.',
+                'A message can no longer hang on "sending" when the browser fails to start one of the app\'s helper files.'
+            ]
+        },
         {
             v: '3.51', date: '2026-12-18', items: [
                 'Security: a shared session could carry hidden code that ran for everyone who opened the chat. What a message carries is now only ever shown as words. Nobody can rename General or the other main rooms, or post there as if they were the app.',

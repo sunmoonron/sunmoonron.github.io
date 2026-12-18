@@ -14,7 +14,8 @@ async function run(device, settings, label) {
     const p = await ctx.newPage();
     const errs = [];
     p.on('pageerror', e => errs.push('pageerror ' + e.message));
-    p.on('console', m => { if (m.type() === 'error' && !/net::|Failed to load resource|WebSocket|open-meteo|tile\.openstreetmap/.test(m.text())) errs.push('console ' + m.text().slice(0, 160)); });
+    p.on('console', m => { if (m.type() === 'error' && /Content Security Policy/i.test(m.text())) errs.push('blocked by the policy ' + m.text().slice(0, 220)); });
+    p.on('console', m => { if (m.type() === 'error' && !/Content Security Policy|net::|Failed to load resource|WebSocket|open-meteo|tile\.openstreetmap/.test(m.text())) errs.push('console ' + m.text().slice(0, 160)); });
     await p.goto(URL + '?smoke=' + Date.now());
     await p.waitForFunction(() => window.SkateApp && SkateApp.S.programs.length > 1000, null, { timeout: 60000 });
     await p.waitForTimeout(1500);
