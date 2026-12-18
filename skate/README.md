@@ -494,6 +494,24 @@ DMs, presence, votes, invites, mutes, favorites.
   "Group: <name>" (`plainWords`), and the word filters, which are a third
   party's in public rooms and guides, get the name only (`wordsToCheck`): the
   link holds the group's key, and went along until then.
+- *The edges of changing things (v3.56).* What is done here shows at once and
+  is taken back if no relay takes it; each taking back undoes only itself
+  (`after`: a time of its own for every change), so a first tap that fails late
+  cannot undo the second. An unsend, a rename or an edit that did not go out is
+  put back and said so: this phone never shows something the others do not see.
+  A vote taken back is kept as "no picks", with its time, like a reaction (an
+  older vote read later must not count again). A message that failed can be
+  deleted (`discard`): gone at once, and unsent for everyone should it have
+  landed, or be on its way, after all. Refused words (the send answers `null`)
+  go back to the box with their reply, an edit stays an edit. The box belongs to
+  its conversation (`boxFor`, `S.drafts`, memory only).
+- *Leaving and coming back (v3.56).* Joining a group or main room left since the
+  app was opened looks at every box again (`rekey(true)`): they were opened the
+  first time, so it came back empty until a restart. Nothing said before you
+  came back rings. A run of "joined" and "left" lines says where each person
+  stands at the end ("Cal left and came back", `Render.joinRun`); your own lines
+  say You, and show on your own phone at once (`sayLine`). The old link of a
+  group that has moved leads whoever moved with it to where it is now.
 - *A private group's link asks first (v3.54).* Whoever sees a group's link can
   join the group and read it. So posting one where everyone can read it (a main
   room, a public group, a guide or comment; a new message, an edit or a poll)

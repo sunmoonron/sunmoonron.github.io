@@ -170,6 +170,7 @@ test.describe('chat v3.53: group cards', () => {
         await expect.poll(idOf, { timeout: 15000 }).toMatch(/^[0-9a-f]{64}$/);   // (sent: it has its own id by then)
         const mid = await idOf();
         await a.page.evaluate(([i, m]) => SkateApp.Actions.startEdit(SkateChat.getState().groups[i].messages.find(x => x.id === m), 'group', i), [a.gen, mid]);
+        await a.page.waitForTimeout(150);                           // (the app puts the caret at the end a moment after: typing over it starts then)
         await type(`all welcome ${night.url}`);
         await expect(a.page.locator('#linkwarn-text')).toContainText('could join Night Crew');
         await a.page.click('#btn-linkwarn-no');

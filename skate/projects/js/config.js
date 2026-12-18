@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.55',
+    version: '3.56',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,15 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.56', date: '2026-12-18', items: [
+                'Leave a group or a main room and come back: your chat is there again at once (it was empty until the app was restarted), and the others read that you are back, not "joined · left".',
+                'Half-written words stay in their own chat. They used to stay in the box when you went to another one, so private words could end up in General.',
+                'A message or an edit the word filter refuses comes back to the box instead of disappearing.',
+                'A message that did not go out can be deleted. If unsending fails, the app says so instead of showing it as unsent.',
+                'Quick double taps on a reaction, a vote, "I\'m going" or a pin end up the way you left them, and a vote you took back stays taken back.'
+            ]
+        },
         {
             v: '3.55', date: '2026-12-18', items: [
                 'Easier to read: every button and link in the app now has words that stand out, in the light and the dark theme. Before, many buttons in the light theme were white on pale teal.',
@@ -1101,6 +1110,7 @@ window.SkateConfig = {
         openProgram:  { label: 'Open in the schedule' },
         openGuide:    { label: 'Open guide' },
         retry:        { label: 'Retry send' },
+        discard:      { label: 'Delete', danger: true },
         message:      { label: 'Message {name}' },
         mute:         { label: 'Mute {name}', danger: true },
         unmute:       { label: 'Unmute {name}' },

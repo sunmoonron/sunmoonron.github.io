@@ -18,7 +18,7 @@
  *
  * Bump CACHE on releases that must evict old assets immediately.
  */
-const CACHE = 'skate-v3.55';
+const CACHE = 'skate-v3.56';
 
 self.addEventListener('install', (e) => {
     e.waitUntil(

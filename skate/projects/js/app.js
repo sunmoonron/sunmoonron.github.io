@@ -58,7 +58,7 @@ window.SkateApp = (() => {
     }
 
     const S = {
-        stickerPack: null,   // v3.49: the sticker pack last opened in the picker (this page load only)
+        drafts: new Map(), boxFor: null, stickerPack: null,   // v3.49: the sticker pack last opened in the picker (this page load only)
         chatAtBottom: null,  // v3.49.1: is the reader at the bottom of the thread (null: not scrolled yet)
         followNext: false,   // v3.49.1: the next paint goes to the bottom (you just sent something)
         programs: [], filtered: [], limit: 30, paidMatching: 0,
@@ -2072,7 +2072,7 @@ window.SkateApp = (() => {
         const p = m.data, votes = m.votes || {}, me = opts.me;
         const counts = p.opts.map(() => 0), who = p.opts.map(() => []);
         Object.entries(votes).forEach(([pk, v]) => (v.picks || []).forEach(i => { if (i < counts.length) { counts[i]++; who[i].push(pk); } }));
-        const voters = Object.keys(votes).length, mine = new Set(votes[me]?.picks || []);
+        const voters = Object.values(votes).filter(v => v.picks?.length).length, mine = new Set(votes[me]?.picks || []);
         const nameOf = (pk) => (pk === me ? 'You' : (opts.nameOf ? opts.nameOf(pk) : 'Skater'));
         const off = !!(opts.request || m.localId || opts.closed);
         const rows = p.opts.map((o, i) => {
@@ -2258,7 +2258,7 @@ window.SkateApp = (() => {
         // v3.53: a link to a group of this app shows as a card of that group (two at most), and its long address goes
         const links = m.type === 'chat' && !m.system && !stkUrl && !opts.request ? SkateChat.groupLinks(m.text).slice(0, 2) : [];
         const cards = links.map((l, i) => ({ url: l.url, html: Render.groupCard(l.inv, i) })).filter(c => c.html);
-        let content = opts.request ? highlightMentions(escapeHtml(m.text || ''), opts.myName) : richText(m.text || '', opts.myName, cards.length ? new Set(cards.map(c => c.url)) : null);
+        let content = opts.request ? highlightMentions(escapeHtml(m.text || ''), opts.myName) : richText(m.system ? sysWords(m) : m.text || '', opts.myName, cards.length ? new Set(cards.map(c => c.url)) : null);
         if (cards.length) { cls += ' has-gcard'; content = `${content.trim() ? `<div class="gcard-words">${content.trim()}</div>` : ''}${cards.map(c => c.html).join('')}`; }
         if (m.type === 'share' && m.data) {
             const loc = m.data.location;
@@ -2405,6 +2405,8 @@ window.SkateApp = (() => {
     }
     const JOIN_LINE = / (joined|left) the group$/;
     const isJoinLine = (m) => !!(m && m.system && !m.deleted && JOIN_LINE.test(m.text || ''));
+    /** The app's own lines as this reader would say them: mine are "You joined the group" (v3.56). */
+    const sysWords = (m) => (m.mine ? String(m.text || '').replace(/^.* (joined|left|created) the group$/, 'You $1 the group') : String(m.text || ''));
     /** Who, in a few words: "Ann", "Ann and Ben", "Ann, Ben and Cal", "Ann, Ben and 3 others". */
     function fewNames(list) {
         const u = [...new Set(list)];
@@ -2414,11 +2416,20 @@ window.SkateApp = (() => {
     }
     /** v3.48: a run of "joined" / "left" lines as one ("Ann, Ben and 3 others joined · Cal left"); every line is in its title. */
     Render.joinRun = function (run) {
-        const joined = [], left = [];
-        run.forEach(m => { const x = JOIN_LINE.exec(m.text); (x[1] === 'joined' ? joined : left).push(m.text.slice(0, x.index)); });
+        // v3.56: person by person, in the order it happened, and what is said is where they stand at the end. It was everyone
+        // who joined, then everyone who left: someone who left and came back read "Cal joined · Cal left", as if gone
+        const who = new Map();
+        run.forEach(m => {
+            const x = JOIN_LINE.exec(m.text), name = m.text.slice(0, x.index), pk = m.fromPubkey || name;
+            const p = who.get(pk) || { first: x[1] };
+            p.name = m.mine ? 'You' : name; p.last = x[1];
+            who.set(pk, p);
+        });
         const bits = [];
-        if (joined.length) bits.push(`${fewNames(joined)} joined`);
-        if (left.length) bits.push(`${fewNames(left)} left`);
+        for (const [first, last, words] of [['joined', 'joined', 'joined'], ['left', 'joined', 'left and came back'], ['joined', 'left', 'joined and left'], ['left', 'left', 'left']]) {
+            const names = [...who.values()].filter(p => p.first === first && p.last === last).map(p => p.name);
+            if (names.length) bits.push(`${fewNames(names)} ${words}`);
+        }
         return `<div class="chat-msg system join-run" data-mid="${escapeHtml(run[0].id)}" title="${escapeHtml(run.map(m => m.text).join('\n'))}"><div class="bubble">${escapeHtml(bits.join(' · '))}</div></div>`;
     };
 
@@ -2515,6 +2526,7 @@ window.SkateApp = (() => {
         // scroll position + jump-to-latest pill
         S.lastVisibleCount = visible.length;
         if (convKey !== S.lastRenderedConv) {
+            boxFor(convKey);           // v3.56 (however this conversation came to be open)
             S.lastRenderedConv = convKey;
             S.chatAtBottom = null;     // v3.49.1: where the reader is in this one is not known until they scroll
             membersExpanded = false;   // fresh conversation → collapsed member bar
@@ -3103,7 +3115,8 @@ window.SkateApp = (() => {
             if (m.mine && m.status === 'failed' && m.localId && m.payload) {
                 items.push({ ...A('retry'), onClick: () => SkateChat.retryMessage(isDm ? 'dm' : 'group', convId, m.localId) });
             }
-            if (m.mine && !m.localId && !m.system && m.type === 'chat' && open) items.push({ ...A('edit'), onClick: () => Actions.startEdit(m, kind, convId) });
+            if (m.mine && m.status === 'failed' && m.localId) items.push({ ...A('discard'), onClick: () => SkateChat.discard(kind, convId, m.localId) });   // v3.56
+            if (m.mine && !m.localId && !m.system && m.type === 'chat' && !m.sticker && open) items.push({ ...A('edit'), onClick: () => Actions.startEdit(m, kind, convId) });
             if (m.mine && !m.localId && !m.system) {
                 items.push({ ...A('unsend'), onClick: () => { if (confirm('Unsend this message for everyone?')) SkateChat.unsend(kind, convId, m.id); } });
             }
@@ -4300,9 +4313,9 @@ window.SkateApp = (() => {
     const COMMUNITY_SCRIPTS = [
         '../assets/js/nostr.bundle.js?v=1',
         'projects/js/moderation.js?v=10',
-        'projects/js/nostr-core.js?v=7',
+        'projects/js/nostr-core.js?v=8',
         'projects/js/sealed.js?v=2',
-        'projects/js/chat-v2.js?v=32',
+        'projects/js/chat-v2.js?v=33',
         'projects/js/stickers.js?v=4',
         'projects/js/devchat.js?v=11',
         'projects/js/guides.js?v=7',
@@ -4883,11 +4896,36 @@ window.SkateApp = (() => {
         const conv = kind === 'dm' ? st.dmThreads[id] : st.groups[id];
         S.unreadMark = { key: (kind === 'dm' ? 'dm:' : 'g:') + id, ts: conv ? (conv.lastReadTs || 0) : 0 };
     }
+    /**
+     * v3.56: the box belongs to the conversation it was typed in: going to another one keeps the words for when you come
+     * back, and brings back what was begun there. They used to stay in the box, so half a private message could end up
+     * in General. Kept in memory only.
+     */
+    function boxFor(key) {
+        if (!key || S.boxFor === key) return;
+        if (S.editing) Actions.clearReply();
+        const input = $('chat-input');
+        if (S.boxFor) { if (input.value.trim()) S.drafts.set(S.boxFor, input.value); else S.drafts.delete(S.boxFor); }
+        S.boxFor = key;
+        input.value = S.drafts.get(key) || '';
+        S.drafts.delete(key);
+        input.dispatchEvent(new Event('input'));              // (its height follows its words)
+    }
+    /** Words that did not go out, back where they were written: in the box if it is still open and empty, else kept for it. */
+    function giveBack(key, text, replies = []) {
+        const input = $('chat-input');
+        if (S.boxFor !== key) { if (!S.drafts.get(key)) S.drafts.set(key, text); return; }
+        if (input.value.trim() || S.editing) return;
+        input.value = text;
+        input.dispatchEvent(new Event('input'));
+        if (replies.length && !S.replyTos.length) { S.replyTos = replies; Render.replyBar(); }
+    }
     Actions.openConversation = function (kind, id) {
         S.chatOpen = true;
         Actions.clearReply();
         markUnread(kind, id);
         SkateChat.openConversation(kind, id);
+        boxFor(`${kind === 'dm' ? 'dm' : 'g'}:${id}`);
         SkateChat.setViewOpen(chatsViewOnScreen());
         Actions.focusChatInput();
     };
@@ -4897,6 +4935,7 @@ window.SkateApp = (() => {
         Actions.clearReply();                    // a reply or an edit in progress belongs to the conversation being left
         markUnread('dm', pubkey);
         if (SkateChat.startDm(pubkey, name)) {
+            boxFor('dm:' + pubkey);
             Actions.ensureSectionVisible('showChats');
             S.chatOpen = true;
             Actions.switchView('chats');
@@ -5293,23 +5332,31 @@ window.SkateApp = (() => {
         const at = SkateChat.getState(), ok = at.viewMode === 'dm' || okInChat(text, at.activeGroup);   // v3.54
         if (ok !== true && !await ok) { input.focus(); return; }   // (kept private: the words stay in the box, ready to change)
         if (S.editing) {
-            const ed = S.editing;
+            const ed = S.editing, draft = S.draftBeforeEdit || '', was = findMessage(at, ed.id)?.text;
             S.editing = null;
-            input.value = S.draftBeforeEdit || '';
+            input.value = draft;
             S.draftBeforeEdit = '';
             input.style.height = '';
             $('chat-reply-bar').classList.add('hidden');
-            await SkateChat.editMessage(ed.kind, ed.convId, ed.id, text);
+            if (text.trim() === String(was || '').trim()) return;
+            if (await SkateChat.editMessage(ed.kind, ed.convId, ed.id, text)) return;
+            // v3.56: refused, or it did not go out: the new words are still there to change (not if something else was begun meanwhile)
+            const key = `${ed.kind === 'dm' ? 'dm' : 'g'}:${ed.convId}`, m = S.boxFor === key ? findMessage(SkateChat.getState(), ed.id) : null;
+            if (!m || S.editing || S.replyTos.length || input.value !== draft) return;
+            if (m.deleted) return giveBack(key, text);
+            Actions.startEdit(m, ed.kind, ed.convId);
+            input.value = text;
+            input.dispatchEvent(new Event('input'));
             return;
         }
         input.value = '';
         input.style.height = '';
-        const reply = S.replyTos.map(r => r.id);
+        const replies = S.replyTos.slice(), reply = replies.map(r => r.id);
         Actions.clearReply();
-        const s = SkateChat.getState();
+        const s = SkateChat.getState(), key = s.viewMode === 'dm' ? 'dm:' + s.activeDmRecipient : 'g:' + s.activeGroup?.id;
         S.followNext = true;                 // v3.49.1: what you send shows, wherever you had scrolled to
-        if (s.viewMode === 'dm') await SkateChat.sendDm(text, reply.length ? reply : null);
-        else await SkateChat.sendMessage(text, reply.length ? reply : null);
+        const r = s.viewMode === 'dm' ? await SkateChat.sendDm(text, reply.length ? reply : null) : await SkateChat.sendMessage(text, reply.length ? reply : null);
+        if (r === null) giveBack(key, text, replies);         // v3.56: refused: your words come back (they were gone)
     };
 
     function findMessage(chatState, mid) {
@@ -5375,6 +5422,13 @@ window.SkateApp = (() => {
     };
 
     Actions.showInvite = function (invite) {
+        const g = window.SkateChat && SkateChat.booted ? SkateChat.groupOf(invite) : null;
+        if (g && g.joined) {                                  // v3.56: the link of a group you are in: straight to it (it asked you to join again)
+            Actions.clearHash();
+            Actions.ensureSectionVisible('showChats');
+            Actions.switchView('chats');
+            return Actions.openConversation('group', g.joined);
+        }
         S.pendingInvite = invite;
         $('invite-name').textContent = invite.name || 'Skating Group';
         $('invite-error').textContent = '';

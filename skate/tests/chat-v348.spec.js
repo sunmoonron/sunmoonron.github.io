@@ -114,9 +114,9 @@ test.describe('chat v3.48', () => {
         const gen = await a.page.evaluate(() => Object.values(SkateChat.getState().publicRooms).find(r => r.roomKey === 'general').id);
         await openConv(a, 'group', gen);
         await a.page.waitForFunction(() => SkateStickers.state === 'ready');
-        expect(await a.page.evaluate(() => SkateChat.sendMessage('hello all'))).toBe(false);
+        expect(await a.page.evaluate(() => SkateChat.sendMessage('hello all'))).toBe(null);
         expect(shown).toBe(1);
-        expect(await a.page.evaluate(() => SkateChat.sendMessage('anything at all', null, { sticker: 'lol' }))).toBe(false);
+        expect(await a.page.evaluate(() => SkateChat.sendMessage('anything at all', null, { sticker: 'lol' }))).toBe(null);
         expect(shown).toBe(2);
         const ids = await a.page.evaluate(() => SkateStickers.list.map(s => s.id));
         for (const id of ids) await a.page.evaluate((i) => SkateApp.Actions.sendSticker(i), id);
@@ -552,13 +552,14 @@ test.describe('chat v3.48', () => {
         expect(await a.page.locator('.chat-msg .bubble').first().evaluate(e => getComputedStyle(e).fontSize)).toBe('19px');
         // three people join a group in a row: one line
         const { groupId } = await a.page.evaluate(() => SkateChat.createGroup({ name: 'Joiners' }));
+        await expect.poll(() => a.page.evaluate((g) => SkateChat.getState().groups[g].messages.length, groupId), { timeout: 15000 }).toBe(1);   // (v3.56: its maker's own line)
         await a.page.evaluate((g) => {
             const grp = SkateChat.getState().groups[g], t = Date.now();
-            ['Cal', 'Dee', 'Eve', 'Fay'].forEach((n, i) => grp.messages.push({ id: 'j' + i + 'x'.repeat(10), type: 'chat', system: true, text: `${n} joined the group`, from: n, fromPubkey: String(i).repeat(64), ts: t + i, status: 'sent' }));
+            ['Cal', 'Dee', 'Eve', 'Fay'].forEach((n, i) => grp.messages.push({ id: 'j' + i + 'x'.repeat(10), type: 'chat', system: true, text: `${n} joined the group`, from: n, fromPubkey: String(i).repeat(64), ts: t + 1 + i, status: 'sent' }));
             grp.messages.push({ id: 'jl' + 'x'.repeat(10), type: 'chat', system: true, text: 'Dee left the group', from: 'Dee', fromPubkey: '1'.repeat(64), ts: t + 9, status: 'sent' });
         }, groupId);
         await openConv(a, 'group', groupId);
-        await expect(a.page.locator('.chat-msg.join-run')).toHaveText('Cal, Dee and 2 others joined · Dee left');
+        await expect(a.page.locator('.chat-msg.join-run')).toHaveText('Cal, Eve and Fay joined · Dee joined and left');   // (v3.56: each person by where they stand at the end)
         await a.app.noErrors(); await b.app.noErrors();
     });
 });

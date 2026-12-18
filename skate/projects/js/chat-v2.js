@@ -525,8 +525,12 @@ const SkateChat = (() => {
     }
 
     /** A new key to try (a group joined, the chat key changed): boxes seen before and not opened get another look. */
-    function rekey() {
-        try { SkateNostr.forget([...state.unopened]); } catch {}
+    function rekey(again = false) {
+        // v3.56: `again`: a group or room left since the app was opened and joined again. Its boxes were opened the first
+        // time (or sent from here), so they were passed over and it came back empty until the next start: everything is
+        // looked at once more (what is still here is told apart by its id)
+        if (again) state.opened.clear();
+        try { SkateNostr.forget(again ? true : [...state.unopened]); } catch {}
         state.unopened.clear();
         resubscribe({ full: true });
     }
@@ -704,7 +708,7 @@ const SkateChat = (() => {
         if (wasNew && !mine && !c.system && ts > (group.lastReadTs || 0) && state.activeGroupId === group.id && !state.activeDmRecipient && state.viewOpen && document.visibilityState === 'visible') {
             group.lastReadTs = ts; // viewing it live: auto-read
         }
-        if (wasNew && !mine && !c.system && ts > bootTs && !Mutes.has(meta.pubkey)) {   // v3.48: as this conversation's notification setting says (v3.51: never for someone muted)
+        if (wasNew && !mine && !c.system && ts > Math.max(bootTs, group.createdAt || 0) && !Mutes.has(meta.pubkey)) {   // v3.48: as this conversation's notification setting says (v3.51: never for someone muted)
             const nm = notifOf('group', group.id).mode;
             const toMe = msg.mention || (Array.isArray(msg.re) && msg.re.some(id => msgById(group.messages, id)?.mine));
             if (nm === 'all' || (nm === 'mentions' && toMe)) maybeNotify('group', group.id, msg.mention ? `${msg.from || 'Someone'} mentioned you in ${group.name}` : toMe ? `${msg.from || 'Someone'} replied to you in ${group.name}` : `${msg.from || 'Someone'} in ${group.name}`, msg.sticker ? 'sent a sticker' : msg.type === 'poll' ? 'made a poll' : plainWords(msg.text));
@@ -1404,7 +1408,7 @@ const SkateChat = (() => {
         if (!poll.data.multi) ok = ok.slice(0, 1);
         const v = (poll.votes ||= {});
         if (v[pk] && v[pk].ts > ts) return false;
-        if (ok.length) v[pk] = { picks: ok, ts }; else delete v[pk];
+        v[pk] = { picks: ok, ts };                            // (no picks: taken back, and kept as that: an older vote read later must not count again, v3.56)
         return true;
     }
     // ---------- v3.50: "I'm going" at a time that fits the session ----------
@@ -1481,16 +1485,22 @@ const SkateChat = (() => {
         const r = kind === 'dm' ? await publishDm(convId, p) : await publishToGroup(convId, p);
         return !!r.ok;
     }
+    /**
+     * The time of a change made here: now, and always later than the one before it. v3.56: what is done here shows at once
+     * and is taken back if no relay takes it. Two quick taps can be answered in any order, so each takes back only itself:
+     * the first one failing late used to undo the second one that worked.
+     */
+    const after = (last) => Math.max(Date.now(), (last || 0) + 1);
     /** "I'm going" on a shared session (v3.50: and when, [from, to] in minutes inside the session), or not any more. */
     async function setGoing(kind, convId, msgId, on, at = null) {
         const { msg } = findMsg(kind, convId, msgId);
         if (!msg || msg.type !== 'share' || msg.localId || msg.deleted || convOf(kind, convId)?.closed) return false;
         const me = state.myPublicKey, when = on ? okAt(msg, at) : null;
-        const was = msg.goingAt?.[me] ? { ...msg.goingAt[me] } : null, wasOn = !!msg.reacts?.[GOING]?.includes(me);
-        setGoingAt(msg, me, !!on, when, Date.now());
+        const was = msg.goingAt?.[me] ? { ...msg.goingAt[me] } : null, wasOn = !!msg.reacts?.[GOING]?.includes(me), mark = after(was?.ts);
+        setGoingAt(msg, me, !!on, when, mark);
         setReaction(msg, me, GOING, !!on); saveState(); notifyUpdate();
         const ok = await publishControl(kind, convId, { e: 'going', going: 1, to: msgId, on: on ? 1 : 0, ...(when ? { at: when } : {}) });
-        if (!ok) {
+        if (!ok && msg.goingAt?.[me]?.ts === mark) {
             if (was) msg.goingAt[me] = was; else if (msg.goingAt) delete msg.goingAt[me];
             setReaction(msg, me, GOING, wasOn); saveState(); notifyUpdate();
         }
@@ -1521,9 +1531,10 @@ const SkateChat = (() => {
         if (!msg || msg.type !== 'poll' || msg.localId || msg.deleted || convOf(kind, convId)?.closed) return false;
         const me = state.myPublicKey, was = msg.votes?.[me] ? { ...msg.votes[me] } : null;
         const clean = [...new Set((picks || []).filter(i => Number.isInteger(i) && i >= 0 && i < msg.data.opts.length))];
-        castVote(msg, me, clean, Date.now()); saveState(); notifyUpdate();
+        const mark = after(was?.ts);
+        castVote(msg, me, clean, mark); saveState(); notifyUpdate();
         const ok = await publishControl(kind, convId, { e: 'vote', vote: 1, to: pollId, picks: clean });
-        if (!ok) { if (was) (msg.votes ||= {})[me] = was; else if (msg.votes) delete msg.votes[me]; saveState(); notifyUpdate(); }
+        if (!ok && msg.votes?.[me]?.ts === mark) { if (was) msg.votes[me] = was; else delete msg.votes[me]; saveState(); notifyUpdate(); }
         return ok;
     }
     /** Pin a message at the top of a DM or a custom group (never the default rooms): for a while (until, unix s) or until unpinned (0). */
@@ -1534,20 +1545,22 @@ const SkateChat = (() => {
         if (!msg || msg.localId || msg.deleted || msg.system) return false;
         const was = { pin: conv.pin || null, pinAt: conv.pinAt || 0 };
         const until = untilS > nowS() ? Math.floor(untilS) : 0;
-        conv.pin = { to: msgId, until, by: state.myPublicKey }; conv.pinAt = Date.now();
+        const mark = after(was.pinAt);
+        conv.pin = { to: msgId, until, by: state.myPublicKey }; conv.pinAt = mark;
         saveState(); notifyUpdate();
         const ok = await publishControl(kind, convId, { e: 'pin', pin: 1, to: msgId, until, on: 1 });
-        if (!ok) { conv.pin = was.pin; conv.pinAt = was.pinAt; saveState(); notifyUpdate(); }
+        if (!ok && conv.pinAt === mark) { conv.pin = was.pin; conv.pinAt = was.pinAt; saveState(); notifyUpdate(); }
         return ok;
     }
     async function unpin(kind, convId) {
         const conv = convOf(kind, convId);
         if (!conv?.pin || conv.closed) return false;
         const was = { pin: conv.pin, pinAt: conv.pinAt || 0 };
-        conv.pin = null; conv.pinAt = Date.now();
+        const mark = after(was.pinAt);
+        conv.pin = null; conv.pinAt = mark;
         saveState(); notifyUpdate();
         const ok = await publishControl(kind, convId, { e: 'pin', pin: 1, to: was.pin.to, on: 0 });
-        if (!ok) { conv.pin = was.pin; conv.pinAt = was.pinAt; saveState(); notifyUpdate(); }
+        if (!ok && conv.pinAt === mark) { conv.pin = was.pin; conv.pinAt = was.pinAt; saveState(); notifyUpdate(); }
         return ok;
     }
     /** The pin on show, if any (one that ran out is gone). */
@@ -1587,14 +1600,14 @@ const SkateChat = (() => {
         if (!msg || msg.localId || msg.deleted || msg.system || conv?.closed || (kind === 'dm' && isRequest(conv))) return false;
         const me = state.myPublicKey, k = `${emoji}|${me}`;
         const on = !(msg.reacts?.[emoji] || []).includes(me);
-        const wasAt = msg.reactAt?.[k];
-        setReaction(msg, me, emoji, on, Date.now());
+        const wasAt = msg.reactAt?.[k], mark = after(wasAt);
+        setReaction(msg, me, emoji, on, mark);
         saveState(); notifyUpdate();
         const payload = { type: 'react', to: msgId, e: emoji, on: on ? 1 : 0, text: on ? emoji : '', from: state.myName, fromName: state.myName };
         const rexp = ttlExp(kind === 'dm' ? state.dmThreads[convId] : state.groups[convId]);
         if (rexp) payload.exp = rexp;
         const { ok } = kind === 'dm' ? await publishDm(convId, payload) : await publishToGroup(convId, payload);
-        if (!ok) {                                            // no relay took it: as it was, and its time with it
+        if (!ok && msg.reactAt?.[k] === mark) {               // no relay took it: as it was, and its time with it
             if (msg.reactAt) { if (wasAt == null) delete msg.reactAt[k]; else msg.reactAt[k] = wasAt; }
             setReaction(msg, me, emoji, !on); saveState(); notifyUpdate();
         }
@@ -1609,13 +1622,21 @@ const SkateChat = (() => {
     async function unsend(kind, convId, msgId) {
         const { msg } = findMsg(kind, convId, msgId);
         if (!msg || !msg.mine || msg.localId || msg.deleted) return false;
-        const sealed = !!msg.sealed, w = msg.w;
+        const sealed = !!msg.sealed, w = msg.w, before = { ...msg };
         markDeleted(msg);
         saveState(); notifyUpdate();
         const payload = { type: 'delete', to: msgId, text: '', from: state.myName, fromName: state.myName };
         const uexp = ttlExp(kind === 'dm' ? state.dmThreads[convId] : state.groups[convId]);
         if (uexp) payload.exp = uexp;
         const r = kind === 'dm' ? await publishDm(convId, payload) : await publishToGroup(convId, payload);
+        if (!r.ok) {
+            // v3.56: nobody was told, so everyone else still has it: it must not look unsent here
+            for (const k of Object.keys(msg)) delete msg[k];
+            Object.assign(msg, before);
+            saveState(); notifyUpdate();
+            Notify.toast('Could not unsend it, the others still see it. Try again when you are online.', 'error', 4500);
+            return false;
+        }
         try {
             if (sealed) await dropWraps(w);
             else if (/^[0-9a-f]{64}$/.test(msgId)) {
@@ -1640,19 +1661,22 @@ const SkateChat = (() => {
         const verdict = await SkateMod.check(wordsToCheck(text), kind === 'dm' ? { remote: false } : moderationOpts(getGroupOrRoom(convId)));
         if (!verdict.ok) { Notify.toast('That edit will not fly here. Keep it friendly.', 'error', 3000); return false; }
         const before = { text: msg.text, edited: msg.edited, editedAt: msg.editedAt };
-        msg.text = text; msg.edited = true; msg.editedAt = Date.now();
+        const mark = after(msg.editedAt);
+        msg.text = text; msg.edited = true; msg.editedAt = mark;
         saveState(); notifyUpdate();
         const payload = { type: 'react', e: 'edit', edit: 1, on: 0, to: msgId, text, from: state.myName, fromName: state.myName };
         const eexp = ttlExp(kind === 'dm' ? state.dmThreads[convId] : state.groups[convId]);
         if (eexp) payload.exp = eexp;
         const r = kind === 'dm' ? await publishDm(convId, payload) : await publishToGroup(convId, payload);
         if (!r.ok) {
-            Object.assign(msg, before);
-            if (!before.edited) { delete msg.edited; delete msg.editedAt; }
+            if (msg.editedAt === mark) {
+                Object.assign(msg, before);
+                if (!before.edited) { delete msg.edited; delete msg.editedAt; }
+            }
             saveState(); notifyUpdate();
-            Notify.toast('The edit did not reach the relays. Your message is as it was.', 'error', 3500);
+            Notify.toast('The edit did not go out. Your message is as it was.', 'error', 3500);
         } else {
-            msg.editedAt = clampTs(Math.floor(Date.now() / 1000));
+            if (msg.editedAt === mark && payload.stamp) msg.editedAt = payload.stamp.at * 1000 + payload.stamp.ms;   // (v3.56: to the ms, as the others read it)
             saveState();
         }
         return r.ok;
@@ -1868,7 +1892,7 @@ const SkateChat = (() => {
         const verdict = ownSticker(trimmed, extra) ? { ok: true } : await SkateMod.check(wordsToCheck(trimmed), moderationOpts(group));
         if (!verdict.ok) {
             Notify.toast('That message will not fly here. Keep it friendly.', 'error', 3000);
-            return false;
+            return null;                                      // (null: refused, nothing was sent; the app puts the words back in the box)
         }
 
         const payload = { type: 'chat', text: trimmed, from: state.myName };
@@ -1898,7 +1922,7 @@ const SkateChat = (() => {
         const verdict = ownSticker(trimmed, extra) ? { ok: true } : await SkateMod.check(wordsToCheck(trimmed), { remote: false }); // DMs never leave the device for moderation
         if (!verdict.ok) {
             Notify.toast('That message won\'t fly here 🙈', 'error', 3000);
-            return false;
+            return null;
         }
 
         const payload = { type: 'chat', text: trimmed, fromName: state.myName, toName: thread.name };
@@ -2060,6 +2084,29 @@ const SkateChat = (() => {
             await SkateNostr.subOnce([{ kinds: [SkateSeal.KIND.WRAP], authors: [pk], limit: 1 }], (ev) => { hit = ev; }, 5000, { all: true, fresh: true });   // (fresh: boxes this app sent itself count too)
         } catch { return null; }
         return hit ? { event: { id: pack.id }, w: { l: pack.label, ids: [[pack.wraps[0].to, hit.id]] } } : null;
+    }
+    /**
+     * v3.56: delete a message that did not go out (it could only be tried again, or sit there with its ⚠). It goes at once.
+     * Should it have reached a relay after all, or be on its way again just then (the app tries by itself), it is unsent
+     * for everyone: gone is what was asked for.
+     */
+    async function discard(kind, convId, localId) {
+        const listOf = () => (kind === 'dm' ? state.dmThreads[convId]?.messages : getGroupOrRoom(convId)?.messages);
+        const list = listOf(), m = msgById(list, localId);
+        if (!m || m.localId !== localId || !m.mine) return false;
+        removeMsg(list, m);
+        saveState(true); notifyUpdate();
+        for (let i = 0; i < 80 && m.status === 'pending'; i++) await new Promise(r => setTimeout(r, 200));   // (an attempt under way: its answer first)
+        if (m.status !== 'sent') {
+            const there = m.payload?.stamp ? await landed(kind, convId, m.payload) : null;
+            if (!there) return true;
+            settle(m, true, there.event, there.w);
+        }
+        const now = listOf();
+        if (!now) return true;
+        if (!msgById(now, m.id)) insertByTs(now, m);
+        await unsend(kind, convId, m.id);
+        return true;
     }
     /** Retry a failed optimistic message (group or DM). */
     async function retryMessage(kind, convId, localId) {
@@ -2568,6 +2615,20 @@ const SkateChat = (() => {
     }
 
     // ========== GROUP MANAGEMENT ==========
+    const leftNow = new Set();                                // groups and rooms left since the app was opened (see rekey)
+    /**
+     * One of the app's own lines in a custom group ("Ann joined the group"): said to the others, and shown here too once it
+     * went out (v3.56: this device does not hear itself, so your own joining showed only after the next start).
+     */
+    function sayLine(groupId, what) {
+        const text = `${state.myName} ${what} the group`, p = { type: 'chat', text, from: state.myName, system: true };
+        publishToGroup(groupId, p).then((r) => {
+            const g = state.groups[groupId];
+            if (!r.ok || !g || !p.stamp) return;
+            addMessage(g, { id: r.event.id, type: 'chat', system: true, mine: true, sealed: true, text, from: state.myName, fromPubkey: state.myPublicKey, ts: p.stamp.at * 1000 + p.stamp.ms, data: null, replyTo: null, status: 'sent' });
+            saveState(); notifyUpdate();
+        }).catch(() => {});
+    }
     function makeGroup(id, name, secret, extra = {}) {
         return {
             id, name, secret,
@@ -2618,7 +2679,7 @@ const SkateChat = (() => {
 
         if (!state.publicRooms[groupId]) {
             state.publicRooms[groupId] = makeGroup(groupId, room.name, secret, { isPublic: true, roomKey, emoji: room.emoji });
-            if (subscribed) rekey();             // its history is in the mailbox already: look again with its key
+            if (subscribed) rekey(leftNow.delete(groupId));             // its history is in the mailbox already: look again with its key
             if (!quiet) Notify.toast(`Joined ${room.name}! ⛸️`, 'success');
         }
         state.activeGroupId = groupId;
@@ -2637,7 +2698,7 @@ const SkateChat = (() => {
      */
     async function createGroup(options = {}) {
         if (Object.keys(state.groups).length >= CONFIG.MAX_GROUPS) throw new Error(`Max ${CONFIG.MAX_GROUPS} private groups`);
-        const name = (options.name || 'Skating Group').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
+        const name = String(options.name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40) || 'Skating Group';   // (v3.56: spaces are no name)
         if (SkateMod.checkLocal(name)) throw new Error('Group name contains inappropriate content');
 
         const secret = Crypto.randomHex(32);
@@ -2653,7 +2714,7 @@ const SkateChat = (() => {
         }
 
         state.groups[groupId] = makeGroup(groupId, name, secret, extra);
-        publishToGroup(groupId, { type: 'chat', text: `${state.myName} created the group`, from: state.myName, system: true });
+        sayLine(groupId, 'created');
         state.activeGroupId = groupId;
         state.activeIsPublic = false;
         saveState(true);
@@ -2666,13 +2727,16 @@ const SkateChat = (() => {
     function joinBySecret(secret, name = null, extra = {}) {
         if (!/^[0-9a-f]{32,64}$/i.test(String(secret || ''))) throw new Error('Invalid invite');
         if (Object.keys(state.groups).length >= CONFIG.MAX_GROUPS) throw new Error(`Max ${CONFIG.MAX_GROUPS} private groups`);
-        const groupId = Crypto.deriveGroupId(secret);
+        let groupId = Crypto.deriveGroupId(secret);
+        // v3.56: the link of a group that has moved on since, opened by someone who moved with it: to where it is now (not a second, dead copy)
+        const moved = (state.movedGroups || {})[groupId];
+        if (!state.groups[groupId] && moved && state.groups[moved]) groupId = moved;
         if (!state.groups[groupId]) {
             const ex = { ...extra };
             if (!okPk(ex.owner)) delete ex.owner;                // v3.47: only a well-formed key
             state.groups[groupId] = makeGroup(groupId, name || 'Skating Group', secret, ex);
-            if (subscribed) rekey();
-            publishToGroup(groupId, { type: 'chat', text: `${state.myName} joined the group`, from: state.myName, system: true });
+            if (subscribed) rekey(leftNow.delete(groupId));
+            sayLine(groupId, 'joined');
             Notify.toast('Joined the group! 🎉', 'success');
         }
         state.activeGroupId = groupId;
@@ -2811,12 +2875,18 @@ const SkateChat = (() => {
         const name = (newName || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
         if (!name) throw new Error('Give the group a name');
         if (SkateMod.checkLocal(name)) throw new Error('That name won\'t fly here');
+        if (name === group.name) return true;
+        const was = { name: group.name, renamedAt: group.renamedAt }, mark = after(group.renamedAt);
         group.name = name;
-        group.renamedAt = Date.now();
+        group.renamedAt = mark;
         saveState(true);
         notifyUpdate();
         const { ok } = await publishToGroup(groupId, { type: 'rename', name, from: state.myName });
-        if (!ok) Notify.toast('Renamed on this device. The relays did not confirm, so others may not see it yet.', 'info', 3500);
+        if (!ok) {                                            // v3.56: the name is everyone's: not one thing here and another for the others
+            if (group.renamedAt === mark) { group.name = was.name; group.renamedAt = was.renamedAt; saveState(true); notifyUpdate(); }
+            Notify.toast('Could not rename it. Try again when you are online.', 'error', 3500);
+            return false;
+        }
         if (group.listed && group.listedBy) publishListing(groupId).catch(() => {});   // v3.46: the directory shows the new name
         return ok;
     }
@@ -2828,6 +2898,7 @@ const SkateChat = (() => {
         if (!isPublic && !group.closed) publishToGroup(groupId, { type: 'chat', text: `${state.myName} left the group`, from: state.myName, system: true });
         if (isPublic) delete state.publicRooms[groupId];
         else delete state.groups[groupId];
+        leftNow.add(groupId);
         if (state.activeGroupId === groupId) {
             state.activeGroupId = null;
             state.activeIsPublic = false;
@@ -3459,7 +3530,7 @@ const SkateChat = (() => {
         createGroup, joinPublicRoom, leaveGroup, renameGroup,
         parseInviteHash, acceptInvite, getInviteInfo,
         groupLinks, groupOf, plainWords, wordsToCheck, privateLinks,   // v3.53, v3.54: a group's link: its card, and where it is said
-        sendMessage, shareProgram, shareGuide, retryMessage,
+        sendMessage, shareProgram, shareGuide, retryMessage, discard,
         startDm, sendDm, sendDmTo, sendDmImage, importIdentity, resetIdentity, closeDm, openConversation, deleteDmThread, clearHistory,
         getConversations, getRoster,
         setDisplayName, getIdentity,

@@ -142,7 +142,7 @@ const SkateNostr = (() => {
         });
     }
     /** Let these event ids through again (a new group key or chat key may open boxes seen before). */
-    function forget(ids) { (ids || []).forEach(id => seen.delete(id)); }
+    function forget(ids) { if (ids === true) seen.clear(); else (ids || []).forEach(id => seen.delete(id)); }   // true: all of them (v3.56)
 
 
     /**
