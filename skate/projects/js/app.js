@@ -5497,9 +5497,12 @@ window.SkateApp = (() => {
     // loads it quietly a moment after start, so every check said "a newer version is ready".
     // Anything the app adds later is also marked data-lazy and skipped, whatever its name.
     const LAZY_BASENAMES = new Set([...COMMUNITY_SCRIPTS, GATE_SCRIPT].map(s => s.split('/').pop().split('?')[0]));
+    // v3.50.1: and only scripts and stylesheets are the app. A sticker's picture carries ?v= too (the jay on the sticker
+    // button, every sticker in a chat): once a chat had been opened, every check on returning to the tab said "a newer
+    // version is ready" with the version already running.
     const signatureOf = (html) => {
         const found = new Set();
-        for (const t of html.matchAll(/<[a-z][^>]*?\b(?:src|href)="[^"]*\?v=\d+"[^>]*>/gi)) {
+        for (const t of html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="[^"]*\?v=\d+"[^>]*>/gi)) {
             if (/\sdata-lazy\b/i.test(t[0])) continue;
             const base = /\b(?:src|href)="([^"]*\?v=\d+)"/i.exec(t[0])[1].split('/').pop();
             if (!LAZY_BASENAMES.has(base.split('?')[0])) found.add(base);

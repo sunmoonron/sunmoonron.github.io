@@ -32,6 +32,17 @@ test.describe('prompts that got in the way', () => {
         await app.noErrors();
     });
 
+    test('a sticker picture on the page is not a newer version (v3.50.1: once a chat was open, every return to the tab said so)', async ({ page, app }) => {
+        await app.open();
+        // what a chat adds: the jay on the sticker button, a sticker in the thread, both with ?v=
+        await page.evaluate(() => {
+            for (const src of ['assets/stickers/love.webp?v=1', 'assets/stickers/raccoon-mine.webp?v=2']) { const im = document.createElement('img'); im.src = src; im.alt = ''; document.body.appendChild(im); }
+        });
+        expect(await page.evaluate(() => SkateApp.Actions.checkForUpdate({ force: true }))).toBeNull();
+        await expect(page.locator('#update-bar')).toBeHidden();
+        await app.noErrors();
+    });
+
     test('a filter that needs a spot asks on the map, with no toast over the search box', async ({ page, app, isMobile }) => {
         await app.open();
         await page.evaluate(() => SkateApp.Actions.setRadius(5));

@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.50',
+    version: '3.50.1',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,11 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.50.1', date: '2026-12-18', items: [
+                'Fixed: the app kept saying a newer version was ready, every time you came back to it, when you already had it. A sticker picture was being counted as part of the app.'
+            ]
+        },
         {
             v: '3.50', date: '2026-12-17', items: [
                 'I\'m going, at a time if you like: going is still one tap. Then, on a longer session, 🕒 Add your time lets you say when you\'ll be there, from times that fit that session (6 to 10, or just 5 to 6). Not sure? Leave it, or clear it later.',
