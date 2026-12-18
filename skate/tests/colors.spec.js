@@ -25,6 +25,72 @@ test('the main button of every window is readable in both themes', async ({ page
     expect(all.filter(x => x[1] < 4.5)).toEqual([]);
 });
 
+// v3.55: not one button or link with words that are hard to read, in either theme (each project runs one): the schedule, the
+// four calendars, the map, the filters, the chats, a conversation with a card, a poll, and every window, open or not.
+// White on the light theme's teal was 2.8:1, the accents as words 2.6 to 3.1, and the dark theme's Update button black on black.
+test('every button and link reads at 4.5:1 or better', async ({ page, app }) => {
+    test.setTimeout(90000);
+    await page.addInitScript(() => { const s = JSON.parse(localStorage.getItem('skate_settings_v1') || '{}'); localStorage.setItem('skate_settings_v1', JSON.stringify({ ...s, showChats: true })); });
+    await app.open();
+    await page.waitForFunction(() => window.SkateChat && SkateChat.booted, null, { timeout: 25000 });
+    const weak = await page.evaluate(async () => {
+        const still = document.createElement('style');
+        still.textContent = '*,*::before,*::after{transition:none!important;animation:none!important}';
+        document.head.appendChild(still);
+        const nums = (c) => { const m = (c.match(/[\d.]+/g) || [0, 0, 0, 0]).map(Number), v = m.length > 3 ? m : [...m, 1]; return c.startsWith('color(') ? [v[0] * 255, v[1] * 255, v[2] * 255, v[3]] : v; };
+        const over = (a, b) => [0, 1, 2].map(i => a[i] * a[3] + b[i] * (1 - a[3])).concat(1);
+        const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+        const ratio = (el) => {
+            const stack = [];
+            for (let e = el; e; e = e.parentElement) {
+                const s = getComputedStyle(e), c = nums(s.backgroundColor);
+                if (c[3] > 0) stack.push(c);
+                if (c[3] >= 1) break;
+                const g = s.backgroundImage.includes('gradient') && s.backgroundImage.match(/(rgba?|color)\([^)]*\)/);
+                if (g) { stack.push(nums(g[0])); break; }
+            }
+            let bg = [255, 255, 255, 1];
+            for (const c of stack.reverse()) bg = over(c, bg);
+            const a = lum(over(nums(getComputedStyle(el).color), bg)), b = lum(bg);
+            return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        };
+        const tap = 'button, a, [role="button"], [role="tab"], .pill, .fchip', bad = new Map(), told = new Set();
+        let seen = 0;
+        const look = (where) => {
+            for (const el of document.querySelectorAll('button, button *, a, a *, [role="button"], [role="tab"], .pill, .pill *, .fchip')) {
+                const words = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join(' ').trim();
+                const host = el.closest(tap);
+                if (words.length < 2 || !/[\p{L}\p{N}]/u.test(words) || !host || host.disabled) continue;
+                if (el.matches('.fswitch-opt, .leaflet-container *')) continue;   // (the switch's knob lies behind its words, the map's own links are the library's)
+                seen++;
+                const r = ratio(el);
+                if (r < 4.45 && !told.has(el) && told.add(el)) bad.set(`${where}: ${el.id ? '#' + el.id : el.tagName.toLowerCase() + '.' + String(el.className).trim().split(/\s+/).join('.')} "${words.slice(0, 24)}"`, Math.round(r * 10) / 10);
+            }
+        };
+        const wait = (ms) => new Promise(r => setTimeout(r, ms)), A = SkateApp.Actions, $ = (id) => document.getElementById(id);
+        A.switchView('programs'); await wait(300); look('schedule');
+        $('btn-cal').click(); await wait(400); look('calendar');
+        for (const t of document.querySelectorAll('.cal-tab')) { t.click(); await wait(300); look('calendar ' + t.textContent.trim()); }
+        $('btn-rinks').click(); await wait(700); look('map');
+        $('btn-rinks').click(); await wait(300);
+        $('btn-filters').click(); await wait(300); look('filters'); $('btn-filters-close').click();
+        for (const b of ['btn-update-now', 'btn-dms', 'jump-pill']) { let e = $(b); for (; e && e !== document.body; e = e.parentElement) e.classList.remove('hidden'); }
+        look('banners');
+        A.switchView('chats'); await wait(400); look('chats');
+        const g = Object.values(SkateChat.getState().publicRooms).find(r => r.roomKey === 'general'), me = SkateChat.getState().myPublicKey, other = 'ab'.repeat(32), now = Date.now();
+        const say = (id, x, mine) => g.messages.push({ id, type: 'chat', text: '', from: mine ? 'Me' : 'Ben', fromPubkey: mine ? me : other, mine, ts: now, status: 'sent', ...x });
+        for (const mine of [true, false]) {
+            say('link' + mine, { text: `come by ${location.href.split('#')[0]}#i=${'a1'.repeat(32)}.${btoa('Night Crew')} or see https://example.com` }, mine);
+            say('poll' + mine, { type: 'poll', data: { q: 'Which rink?', opts: ['One', 'Two'], multi: false }, votes: { [me]: { picks: [0], ts: now } } }, mine);
+            say('share' + mine, { type: 'share', data: { activity: 'Leisure Skate', location: 'Rink One', date: 'Sat', time: '18:00', endTime: '22:00', official: 'https://www.toronto.ca/x', programId: 'x' }, reacts: { '❤️': [me, other], [SkateChat.GOING]: [me] } }, mine);
+        }
+        A.openConversation('group', g.id); await wait(500); look('conversation');
+        return { seen, bad: [...bad].sort((a, b) => a[1] - b[1]).map(([k, r]) => `${r} ${k}`) };
+    });
+    expect(weak.bad).toEqual([]);
+    expect(weak.seen).toBeGreaterThan(300);
+});
+
 test.describe('colours', () => {
     test.use({ settings: { typeSel: { leisure: 'all', figure: 'all', hockey: 'all', other: 'all', adapted: 'all', ringette: 'all', speed: 'all' } } });
     test('every label on a card is readable, age chips are neutral, titles are the blue anchor, no emoji pin', async ({ page, app }) => {

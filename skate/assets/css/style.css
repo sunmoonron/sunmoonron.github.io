@@ -116,7 +116,7 @@ input:focus, select:focus {
 
 .btn-primary {
     background: var(--primary);
-    color: #fff;
+    color: var(--ink-on);
 }
 
 .btn-primary:hover { background: var(--primary-dark); }
@@ -153,13 +153,13 @@ input:focus, select:focus {
 }
 
 .view-tab.active {
-    color: var(--primary);
+    color: var(--tap-primary);
     border-bottom-color: var(--primary);
 }
 
 .view-tab .badge {
     background: var(--primary);
-    color: #fff;
+    color: var(--ink-on);
     font-size: 11px;
     padding: 2px 6px;
     border-radius: 10px;
@@ -421,7 +421,7 @@ input:focus, select:focus {
     height: 44px;
     border-radius: 22px;
     background: var(--primary);
-    color: #fff;
+    color: var(--ink-on);
     font-size: 18px;
     padding: 0;
 }
@@ -537,7 +537,7 @@ input:focus, select:focus {
 
 .member-chip:hover {
     background: var(--primary);
-    color: #fff;
+    color: var(--ink-on);
 }
 
 .chat-header-info {
@@ -568,7 +568,7 @@ input:focus, select:focus {
 
 .dm-unread-badge {
     background: var(--primary);
-    color: #fff;
+    color: var(--ink-on);
     font-size: 11px;
     font-weight: 600;
     padding: 2px 6px;
@@ -735,7 +735,7 @@ input:focus, select:focus {
 
 .room-members {
     font-size: 11px;
-    color: var(--primary);
+    color: var(--tap-primary);
 }
 
 /* ========== COPY BUTTON ========== */

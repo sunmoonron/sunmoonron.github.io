@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.54',
+    version: '3.55',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,12 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.55', date: '2026-12-18', items: [
+                'Easier to read: every button and link in the app now has words that stand out, in the light and the dark theme. Before, many buttons in the light theme were white on pale teal.',
+                'Fixed: in the dark theme, the Update button on "A newer version of the app is ready" was black on black.'
+            ]
+        },
         {
             v: '3.54', date: '2026-12-18', items: [
                 'Group cards are just the group\'s name and a button now. No people count, no message count, no "last active": a quiet group is fine, and there is nothing to keep up with.',
