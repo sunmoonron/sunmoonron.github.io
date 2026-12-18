@@ -227,13 +227,15 @@ const SkateGuides = (() => {
     const remoteModerationOn = () => window.SkateSettings?.get('remoteModeration') !== false;
 
     // ---------- Write paths ----------
+    /** v3.54: the word filter is a third party's: a group's link is shown to it as the group's name (the link holds its key). */
+    const forFilter = (text) => (window.SkateChat?.wordsToCheck ? SkateChat.wordsToCheck(text) : text);
     async function postGuide({ title, category, body }, identity) {
         title = (title || '').trim().slice(0, 80);
         body = (body || '').trim().slice(0, 6000);
         if (!title || body.length < 40) throw new Error('Give it a title and at least a few sentences');
         if (!CATEGORIES[category]) category = 'start';
 
-        const verdict = await SkateMod.check(title + '\n' + body, { remote: remoteModerationOn() });
+        const verdict = await SkateMod.check(forFilter(title + '\n' + body), { remote: remoteModerationOn() });
         if (!verdict.ok) throw new Error('That content won\'t fly here — keep it friendly');
 
         const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 48) || 'guide';
@@ -299,7 +301,7 @@ const SkateGuides = (() => {
         const guide = state.guides[guideId];
         text = (text || '').trim().slice(0, 500);
         if (!guide || !text) return false;
-        const verdict = await SkateMod.check(text, { remote: remoteModerationOn() });
+        const verdict = await SkateMod.check(forFilter(text), { remote: remoteModerationOn() });
         if (!verdict.ok) throw new Error('That comment won\'t fly here');
 
         const tags = [['e', guideId], ['a', guide.address], ['p', guide.author], ['k', '30023'], ['client', identity.name || 'Skater']];

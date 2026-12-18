@@ -5,6 +5,8 @@
 // against the City's real alert history) and opens no browser.
 const { defineConfig, devices } = require('@playwright/test');
 
+// SKATE_TEST_PORT: another port for a second run beside this one (remote-test.sh)
+const PORT = Number(process.env.SKATE_TEST_PORT) || 8618;
 const phone = { ...devices['Pixel 7'], hasTouch: true, isMobile: true };
 
 module.exports = defineConfig({
@@ -16,7 +18,7 @@ module.exports = defineConfig({
     reporter: [['list'], ['html', { open: 'never' }]],
     snapshotPathTemplate: '{testDir}/__screenshots__/{projectName}/{testFilePath}/{arg}{ext}',
     use: {
-        baseURL: 'http://127.0.0.1:8618',
+        baseURL: `http://127.0.0.1:${PORT}`,
         locale: 'en-CA',
         timezoneId: 'America/Toronto',
         permissions: ['clipboard-read', 'clipboard-write'],
@@ -26,8 +28,8 @@ module.exports = defineConfig({
         screenshot: 'only-on-failure'
     },
     webServer: {
-        command: 'python3 -m http.server 8618 --bind 127.0.0.1',
-        url: 'http://127.0.0.1:8618/skate/',
+        command: `python3 -m http.server ${PORT} --bind 127.0.0.1`,
+        url: `http://127.0.0.1:${PORT}/skate/`,
         reuseExistingServer: true,
         timeout: 20000
     },

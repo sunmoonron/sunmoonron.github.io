@@ -481,26 +481,26 @@ DMs, presence, votes, invites, mutes, favorites.
   (they told the sender you had read it, and accepted them) and in a closed
   group. A listed group's maker is only what its own record says: anyone can
   join one and post "created the group".
-- *Group cards (v3.53).* A link to a group of this app in a message
+- *Group cards (v3.53, v3.54).* A link to a group of this app in a message
   (`#i=`, `#j=`, on this site's address only: `groupLinks`) is drawn as a card of
   that group (`Render.groupCard`), two a message at most, and its address is
-  taken out of the words. The card has the name it goes by now, people and
-  messages in 30 days, the last day anything was said (a day is as close as it
-  gets: nobody's hours), a bar a day for two weeks, and Join or Open. Where the
-  numbers come from (`lookAt`): whoever has the link can open and read the group,
-  so the device counts them itself. It reads the whole shared mailbox once from
-  our relay, the question every start asks (it names no group: the relay cannot
-  tell which one is looked at), opens what the link's key opens, and keeps
-  counts only, in memory: no words, no names from inside, and nobody in it is
-  told. Boxes that arrive later are counted too. Not counted: reactions, unsent
-  and expired messages, photos (their parts sit in the other mailbox), the
-  "joined" lines (those tell who is there). A link with a password has nothing to
-  count; one whose maker moved the group says it is out of date (only the
-  maker's move counts, as in `onMove`). In Pending a link stays text. At most 20
-  groups are looked into per session. Elsewhere (chat list, quotes,
-  notifications) a link reads "Group: <name>" (`plainWords`), and the word
-  filters, which are a third party's in public rooms, get the name only
-  (`wordsToCheck`): the link holds the group's key, and went along until then.
+  taken out of the words: the name, and Join or Open (`groupOf`). **No numbers
+  and no "last active".** v3.53 counted people, messages and days for an
+  afternoon; the user took them out the same day for the reason typing, seen and
+  online went in v3.48: they make a quiet group look dead and give people
+  something to keep up. So nothing is read for a card either: it is made of the
+  link alone. Join on a card joins (only a password is asked for). In Pending a
+  link stays text. Elsewhere (chat list, quotes, notifications) a link reads
+  "Group: <name>" (`plainWords`), and the word filters, which are a third
+  party's in public rooms and guides, get the name only (`wordsToCheck`): the
+  link holds the group's key, and went along until then.
+- *A private group's link asks first (v3.54).* Whoever sees a group's link can
+  join the group and read it. So posting one where everyone can read it (a main
+  room, a public group, a guide or comment; a new message, an edit or a poll)
+  asks once (`Actions.okToPost`): Keep it private is the default and leaves the
+  words in the box. Not asked (`privateLinks`): a public group's link, one with a
+  password (it opens nothing by itself), one that already stands in an open
+  place, and anything said in a DM or a private group.
 - *The page's policy (v3.52).* A Content Security Policy in `index.html`
   (GitHub Pages sends no headers of ours, so it is a `<meta>`, first in the
   head) is the second line behind the escaping: script files of this site run
@@ -514,7 +514,9 @@ DMs, presence, votes, invites, mutes, favorites.
   without it; also run by hand on WebKit and Firefox on 2026-12-18. The miner
   became a file (`pow-worker.js`; it was a blob: built from a string), and one
   that cannot start no longer leaves every send waiting: the work is done on
-  the main thread. `gate.js` runs a build it has verified as a blob: script for
+  the main thread. So is a message's own (a few hundred tries) when the miner
+  is on a long job, listing a public group or publishing a guide (v3.54: all
+  that was said meanwhile waited behind it). `gate.js` runs a build it has verified as a blob: script for
   the same reason. One address is one safe to a browser: every page under
   sunmoonron.github.io can read what this app keeps, so a page added there
   needs a policy as well (the root page has one; saved test pages must carry no

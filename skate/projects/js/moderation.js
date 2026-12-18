@@ -176,7 +176,11 @@ const SkateMod = (() => {
     function mine(unsignedEvent, bits) {
         return new Promise((resolve, reject) => {
             const w = getWorker(), j = { event: unsignedEvent, bits, resolve, reject };
-            if (!w) { here(j); return; }
+            // v3.54: the worker does one job at a time, and the work of a guide or of listing a public group takes it many
+            // seconds: everything said meanwhile waited behind it on "sending". A message's own work is a few hundred
+            // tries (a blink), so with a long job ahead of it, it is done here.
+            const behind = bits <= POW.chat && [...waiting.values()].some(x => x.bits > POW.chat);
+            if (!w || behind) { here(j); return; }
             const job = ++jobSeq;
             waiting.set(job, j);
             w.postMessage({ job, event: unsignedEvent, bits });

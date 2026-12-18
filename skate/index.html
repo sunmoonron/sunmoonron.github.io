@@ -24,7 +24,7 @@
     <meta name="apple-mobile-web-app-title" content="TO Skating">
     <link rel="stylesheet" href="assets/css/style.css?v=11">
     <link rel="stylesheet" href="assets/css/style-additions.css?v=4">
-    <link rel="stylesheet" href="assets/css/style-v3.css?v=98">
+    <link rel="stylesheet" href="assets/css/style-v3.css?v=99">
 </head>
 <body>
     <div class="app" id="app">
@@ -598,6 +598,18 @@
         </div>
     </div>
 
+    <!-- v3.54: a private group's link, about to be posted where everyone can read it (app.js: Actions.okToPost) -->
+    <div class="modal-overlay hidden" id="linkwarn-modal">
+        <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="linkwarn-title" aria-describedby="linkwarn-text">
+            <div class="modal-header"><h3 id="linkwarn-title">Post this link here?</h3></div>
+            <p id="linkwarn-text"></p>
+            <div class="settings-inline">
+                <button class="btn-primary" id="btn-linkwarn-no" type="button">Keep it private</button>
+                <button id="btn-linkwarn-post" type="button">Post it</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Share destination picker -->
     <div class="modal-overlay hidden" id="share-modal">
         <div class="modal">
@@ -623,7 +635,7 @@
          app.js loads it on demand (COMMUNITY_SCRIPTS) the first time a
          community section, invite link or the feedback sheet needs it, and
          the service worker keeps it cache-first from then on. -->
-    <script src="projects/js/config.js?v=118"></script>
+    <script src="projects/js/config.js?v=119"></script>
     <script src="projects/js/settings.js?v=11"></script>
     <script src="projects/js/favorites.js?v=1"></script>
     <script src="projects/js/api.js?v=23"></script>
@@ -637,7 +649,7 @@
     <script src="projects/js/calendar2.js?v=9"></script>
     <script src="projects/js/map.js?v=14"></script>
     <script src="projects/js/tour.js?v=6"></script>
-    <script src="projects/js/app.js?v=123"></script>
+    <script src="projects/js/app.js?v=124"></script>
     <script src="projects/js/bird.js?v=11"></script>
     <script src="projects/js/refresh.js?v=5"></script>
 </body>

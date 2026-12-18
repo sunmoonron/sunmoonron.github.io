@@ -22,11 +22,14 @@
 #   SKATE_TEST_HOST     ssh name of the server            (default: dell7920)
 #   SKATE_TEST_DIR      folder in its home                (default: skate-tests)
 #   SKATE_TEST_WORKERS  browsers at once                  (default: 16: the server has other work to do)
+#   SKATE_TEST_PORT     port of the test web server       (default: 8618). Two runs side by side need a folder and a
+#                       port each: SKATE_TEST_DIR=skate-tests-2 SKATE_TEST_PORT=8619 … --shard=2/2
 set -euo pipefail
 
 HOST="${SKATE_TEST_HOST:-dell7920}"
 DIR="${SKATE_TEST_DIR:-skate-tests}"
 WORKERS="${SKATE_TEST_WORKERS:-16}"
+PORT="${SKATE_TEST_PORT:-8618}"
 
 cd "$(git rev-parse --show-toplevel)"
 
@@ -62,7 +65,7 @@ status=0
 ssh "$HOST" "cd '$DIR' && nix-shell skate/tests/tools/shell.nix --run \"
     set -o pipefail
     $deps
-    nice -n 10 npx playwright test --workers=$WORKERS --reporter=dot$args 2>&1 | sed -u -e '/Skipping host requirements validation/d' -e '/\[WebServer\] 127\.0\.0\.1 /{s/\[WebServer\] 127\.0\.0\.1 .*//;/^\$/d;}'
+    SKATE_TEST_PORT=$PORT nice -n 10 npx playwright test --workers=$WORKERS --reporter=dot$args 2>&1 | sed -u -e '/Skipping host requirements validation/d' -e '/\[WebServer\] 127\.0\.0\.1 /{s/\[WebServer\] 127\.0\.0\.1 .*//;/^\$/d;}'
 \"" || status=$?
 
 # New baselines are made on the server: bring them home, where they are committed.

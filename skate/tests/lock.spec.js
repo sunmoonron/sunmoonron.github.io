@@ -129,4 +129,16 @@ test.describe('the lock', () => {
         });
         expect(mined).toEqual([[1, true], [2, true], [3, true]]);
     });
+
+    test('a message does not wait behind a long piece of work (listing a public group, publishing a guide)', async ({ page, context }) => {
+        const app = await prepare(page, context, { settings: { showChats: true } });
+        await app.open();
+        await page.waitForFunction(() => window.SkateMod && window.NostrTools, null, { timeout: 25000 });
+        const first = await page.evaluate(async () => {
+            const t = (n) => ({ kind: 1, created_at: 1700000000 + n, tags: [], content: 'x' + n, pubkey: '0'.repeat(64) });
+            const long = SkateMod.mine(t(1), 40).then(() => 'the long one');   // (40 bits: it never ends)
+            return Promise.race([SkateMod.mine(t(2), SkateMod.POW.chat).then((e) => (SkateMod.eventPow(e) >= SkateMod.POW.chat ? 'the message' : 'too little work')), long, new Promise(r => setTimeout(() => r('nothing'), 6000))]);
+        });
+        expect(first).toBe('the message');
+    });
 });

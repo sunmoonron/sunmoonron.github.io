@@ -13,6 +13,18 @@ const RATIO = (el) => {
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 };
 
+// v3.54: "Join group", "Join" (by link) and "Export with password" were white words on near-white in the light theme: the
+// rule for buttons in such a row took the main button's background and left its colour
+test('the main button of every window is readable in both themes', async ({ page, app }) => {
+    await app.open();
+    const all = await page.evaluate((fn) => {
+        const ratio = new Function(`return (${fn})`)();
+        return [...document.querySelectorAll('.settings-inline .btn-primary')].map(b => [b.id, Math.round(ratio(b) * 10) / 10]);
+    }, RATIO.toString());
+    expect(all.map(x => x[0])).toEqual(expect.arrayContaining(['btn-join-link', 'btn-backup-pw-ok', 'btn-invite-join', 'btn-linkwarn-no']));
+    expect(all.filter(x => x[1] < 4.5)).toEqual([]);
+});
+
 test.describe('colours', () => {
     test.use({ settings: { typeSel: { leisure: 'all', figure: 'all', hockey: 'all', other: 'all', adapted: 'all', ringette: 'all', speed: 'all' } } });
     test('every label on a card is readable, age chips are neutral, titles are the blue anchor, no emoji pin', async ({ page, app }) => {

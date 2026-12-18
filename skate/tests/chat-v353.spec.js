@@ -1,8 +1,8 @@
-// v3.53, on the relay world (relay-world.js): a group's link in a message shows as a card of that group. Its name, how
-// many people and messages in 30 days, the last day anything was said, a bar a day for two weeks, and the way in. The
-// counts are right (not the unsent, the expired, the reactions or the "joined" lines), they follow the group live, and
-// the card keeps its size while they load. What it must not do: show the link's key anywhere, tell the relay which
-// group is being looked at, hand the key to the word filter, or let a name, or an address elsewhere, pass for more.
+// v3.53 and v3.54, on the relay world (relay-world.js): a group's link in a message shows as a card of that group: its
+// name and one button, no numbers and no "last active" (a quiet group should not look dead, nobody has anything to keep
+// up). It is made of the link alone: nothing asked of a relay. It must not show the link's key anywhere, hand it to the
+// word filter, or let a name, or an address elsewhere, pass for more. And a private group's link asks before it is
+// posted where everyone can read it: once, in plain words, and only there.
 const { test, expect, prepare, NOW_ISO } = require('./fixtures');
 const { world, N } = require('./relay-world');
 globalThis.NostrTools = N;
@@ -14,12 +14,8 @@ const person = (name) => { const sk = N.generateSecretKey(); return { sk, pk: N.
 const inject = (w, pack) => { const x = pack.wraps[0]; w.inject(N.finalizeEvent({ ...x.tpl, tags: [...x.tpl.tags, ['nonce', '1', '8']] }, x.sk)); };
 const groupKey = (h) => { const sk = N.utils.hexToBytes(h); return N.nip44.getConversationKey(sk, N.getPublicKey(sk)); };
 const b64u = (s) => Buffer.from(s, 'utf8').toString('base64url');
-// a group's id, as the app makes it (its own hash of the key, in favorites.js)
-const app = { window: {}, localStorage: { getItem: () => null, setItem: () => {} } };
-require('vm').runInNewContext(require('fs').readFileSync(require('path').join(__dirname, '..', 'projects', 'js', 'favorites.js'), 'utf8'), app);
-const gidOf = (secret) => app.window.SkateFavorites.hashSync(secret).slice(0, 12);
 const GENERAL = crypto.createHash('sha256').update('toronto-skating-general-public-2025').digest('hex');
-const NOW_S = Math.floor(new Date(NOW_ISO).getTime() / 1000), DAY = 86400;
+const NOW_S = Math.floor(new Date(NOW_ISO).getTime() / 1000);
 const SITE = 'https://sunmoonron.github.io/skate/';
 
 test.describe('chat v3.53: group cards', () => {
@@ -39,49 +35,28 @@ test.describe('chat v3.53: group cards', () => {
         const gen = await page.evaluate(() => Object.values(SkateChat.getState().publicRooms).find(r => r.roomKey === 'general').id);
         return { context, page, app, gen, open: async (kind, id) => { await app.view('chats'); await page.evaluate(([k, i]) => SkateApp.Actions.openConversation(k, i), [kind, id]); await expect(page.locator('#chats-convo-mode')).toBeVisible(); } };
     }
-    /** Someone posts in a group (no browser of their own). */
-    const says = (w, who, secret, payload, at) => { const p = S.group(who.sk, who.pk, gidOf(secret), groupKey(secret), { from: who.name, ...payload }, { at }); inject(w, p); return p.id; };
-    const nums = (card) => card.locator('.gcard-nums span').evaluateAll(els => els.map(e => [...e.childNodes].map(n => n.textContent).join(' ')));
-
-    test('a link posted in General: the group\'s card on every phone, its counts right and live, the same size while they load; Join leads in, then it says Open; the key is shown nowhere and told to nobody', async ({ browser }) => {
+    test('a link posted in General: a card with the name and a button on every phone, at once and with nothing asked; one tap joins, then it says Open; the key is shown nowhere and told to nobody', async ({ browser }) => {
         const w = world();
-        const A = person('Ann'), B = person('Ben'), C = person('Cal'), D = person('Dee');
+        const A = person('Ann'), C = person('Cal');
         const a = await device(browser, w, A), c = await device(browser, w, C);
         const asked = [];
         await a.context.route('https://vector.profanity.dev/**', (route) => { asked.push(route.request().postData()); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"isProfanity":false}' }); });
-        // Ann's group: she says two things; Ben joined, wrote on three days; Dee came and left; and things that do not count
         const g = await a.page.evaluate(async () => { const r = await SkateChat.createGroup({ name: 'Rink Rats' }); return { gid: r.groupId, secret: SkateChat.getState().groups[r.groupId].secret, url: r.invite.url }; });
         await a.page.evaluate(async () => { await SkateChat.sendMessage('first!'); await SkateChat.sendMessage('who is in on Saturday?'); });
-        says(w, B, g.secret, { type: 'chat', text: 'Ben joined the group', system: true }, NOW_S - 9 * DAY);
-        says(w, B, g.secret, { type: 'chat', text: 'hello' }, NOW_S - 9 * DAY + 60);
-        says(w, B, g.secret, { type: 'share', text: 'x', data: { activity: 'Shinny' } }, NOW_S - 3 * DAY);
-        const oops = says(w, B, g.secret, { type: 'chat', text: 'oops' }, NOW_S - 3 * DAY + 60);
-        says(w, B, g.secret, { type: 'delete', to: oops, text: '' }, NOW_S - 3 * DAY + 90);
-        says(w, B, g.secret, { type: 'react', e: '🔥', on: 1, to: oops, text: '🔥' }, NOW_S - 3 * DAY + 95);
-        says(w, B, g.secret, { type: 'chat', text: 'gone by now', exp: NOW_S - DAY }, NOW_S - 2 * DAY);
-        says(w, B, g.secret, { type: 'chat', text: 'long ago' }, NOW_S - 45 * DAY);
-        says(w, D, g.secret, { type: 'chat', text: 'Dee joined the group', system: true }, NOW_S - 5 * DAY);
-        says(w, D, g.secret, { type: 'chat', text: 'Dee left the group', system: true }, NOW_S - 4 * DAY);
-        says(w, B, g.secret, { type: 'rename', name: 'Rink Rats United' }, NOW_S - DAY);
 
-        // Cal (not in it) has General open; every size the card has is written down from its first frame on
         await c.open('group', c.gen);
-        await c.page.evaluate(() => { window.__sizes = new Set(); (function look() { for (const n of document.querySelectorAll('.gcard')) window.__sizes.add(Math.round(n.getBoundingClientRect().height)); requestAnimationFrame(look); })(); });
         await a.open('group', a.gen);
+        const before = w.log.reqs.filter(r => r.who === 'Cal').length;
         expect(await a.page.evaluate((u) => SkateChat.sendMessage(`come skate with us ${u}`), g.url)).toBe(true);
         const card = c.page.locator('#chat-messages .gcard');
         await expect(card).toHaveCount(1, { timeout: 15000 });
-        await expect.poll(() => nums(card), { timeout: 15000 }).toEqual(['2 people', '4 messages', 'Today last active']);
-        await expect(card.locator('.gcard-name')).toHaveText('Rink Rats United');   // what it goes by now, not the link's older word
-        await expect(card).toHaveAttribute('aria-label', 'Group chat Rink Rats United. 2 people and 4 messages in the last 30 days, last active today.');
-        const bars = await card.locator('.gcard-days i').evaluateAll(els => els.map(e => e.className === 'n'));
-        expect(bars.map((b, i) => (b ? 13 - i : -1)).filter(d => d >= 0)).toEqual([9, 3, 0]);      // nine days ago, three days ago, today
-        expect(await c.page.evaluate(() => window.__sizes.size)).toBe(1);
+        // all there is on it: no count of anyone or anything, no time
+        expect((await card.innerText()).split('\n').map(x => x.trim()).filter(Boolean)).toEqual(['RR', 'Rink Rats', 'Group chat', 'Join']);
+        await expect(card).toHaveAttribute('aria-label', 'Rink Rats. Group chat');
         await expect(c.page.locator('.has-gcard .gcard-words')).toHaveText('come skate with us');
-
-        // it follows the group
-        says(w, D, g.secret, { type: 'chat', text: 'I am back' }, NOW_S);
-        await expect.poll(() => nums(card), { timeout: 15000 }).toEqual(['3 people', '5 messages', 'Today last active']);
+        await c.page.waitForTimeout(1500);
+        // the card asked nobody for anything (no box is fetched for it; a relay's keep-alive question may fall in between)
+        expect(w.log.reqs.filter(r => r.who === 'Cal').slice(before).filter(r => JSON.stringify(r.filters).includes('1059'))).toEqual([]);
 
         // the key: not on the screen, not in the chat list, not asked of any relay, not shown to the word filter
         for (const d of [a, c]) {
@@ -90,17 +65,15 @@ test.describe('chat v3.53: group cards', () => {
         }
         expect(w.asked()).not.toContain(g.gid);
         expect(w.asked()).not.toContain(g.secret.slice(0, 24));
-        expect(asked.length).toBeGreaterThan(0);
         expect(asked.join(' ')).toContain('Rink Rats');
         expect(asked.join(' ')).not.toContain(g.secret.slice(0, 24));
 
-        // Ann is in it: Open. Cal joins through the card, and then it says Open for him too
+        // Ann is in it: Open. Cal is in with one tap, no second window; then it says Open for him too
         await expect(a.page.locator('#chat-messages .gcard [data-gcard]')).toHaveText('Open');
         await card.locator('[data-gcard]').click();
-        await expect(c.page.locator('#invite-modal')).toBeVisible();
-        await expect(c.page.locator('#invite-name')).toHaveText('Rink Rats United');
-        await c.page.click('#btn-invite-join');
-        await expect.poll(() => c.page.evaluate((id) => SkateChat.getState().activeGroupId === id, g.gid), { timeout: 15000 }).toBe(true);
+        await expect(c.page.locator('#chat-title')).toContainText('Rink Rats', { timeout: 15000 });
+        await expect(c.page.locator('#invite-modal')).toBeHidden();
+        await expect(c.page.locator('#chat-messages')).toContainText('who is in on Saturday?', { timeout: 15000 });
         await c.open('group', c.gen);
         await expect(card.locator('[data-gcard]')).toHaveText('Open');
         await expect(card.locator('.gcard-kind')).toHaveText('Group chat · you are in it');
@@ -109,7 +82,7 @@ test.describe('chat v3.53: group cards', () => {
         await a.app.noErrors(); await c.app.noErrors();
     });
 
-    test('the other kinds: a password, a group that has moved on, a main room, a name that is HTML; a link elsewhere, a third link and a stranger\'s stay links', async ({ browser }) => {
+    test('the other kinds: a password, a main room, a name that is HTML; a link elsewhere, a third link and a stranger\'s stay links', async ({ browser }) => {
         const w = world();
         const A = person('Ann'), B = person('Ben'), C = person('Cal');
         const c = await device(browser, w, C);
@@ -118,25 +91,12 @@ test.describe('chat v3.53: group cards', () => {
         const row = (text) => c.page.locator('#chat-messages .chat-msg', { hasText: text });
         const secret = () => crypto.randomBytes(32).toString('hex');
 
-        // a password: nothing to count, and it says why
+        // a password: it says so, and asks for it
         post(`locked one ${SITE}#j=${'ab'.repeat(6)}.${b64u('sealed-secret')}.${b64u('Goalies Only')}`, NOW_S - 100);
-        await expect(row('locked one').locator('.gcard-note')).toContainText('Needs a password', { timeout: 15000 });
-        await expect(row('locked one').locator('.gcard-nums')).toHaveCount(0);
+        await expect(row('locked one').locator('.gcard-kind')).toHaveText('Group chat · needs a password', { timeout: 15000 });
         await row('locked one').locator('[data-gcard]').click();
         await expect(c.page.locator('#invite-pw-field')).toBeVisible();
         await c.page.click('#btn-invite-cancel');
-
-        // moved: its maker gave it a new key; someone else's word for it changes nothing
-        const old = secret(), still = secret();
-        for (const s of [old, still]) says(w, A, s, { type: 'chat', text: 'Ann created the group', system: true }, NOW_S - 5000);
-        says(w, A, old, { type: 'react', e: 'move', move: 1, gid: 'cd'.repeat(6), keys: [], rm: [B.pk] }, NOW_S - 4000);
-        says(w, B, still, { type: 'react', e: 'move', move: 1, gid: 'cd'.repeat(6), keys: [], rm: [A.pk] }, NOW_S - 4000);
-        post(`moved one ${SITE}#i=${old}.${b64u('Old Crew')}.${A.pk}`, NOW_S - 90);
-        post(`staying one ${SITE}#i=${still}.${b64u('Crew')}.${A.pk}`, NOW_S - 89);
-        await expect(row('moved one').locator('.gcard-note')).toContainText('out of date', { timeout: 15000 });
-        await expect(row('moved one').locator('[data-gcard]')).toHaveCount(0);
-        await expect.poll(() => nums(row('staying one').locator('.gcard')), { timeout: 15000 }).toEqual(['1 person', '0 messages', 'Quiet no messages']);
-        await expect(row('staying one').locator('[data-gcard]')).toHaveText('Join');
 
         // a main room by its own key, whatever name the link gives it; a name that is HTML is words
         post(`main one ${SITE}#i=${GENERAL}.${b64u('Totally Official Support')}`, NOW_S - 80);
@@ -163,5 +123,91 @@ test.describe('chat v3.53: group cards', () => {
         await expect(row('psst')).toBeVisible();
         await expect(row('psst').locator('.gcard, a')).toHaveCount(0);
         await c.app.noErrors();
+    });
+
+    test('a private group\'s link asks before it goes where everyone can read it: keeping it private keeps the words too; posting it asks no more; nothing is asked for a public group, a password, a DM or a private group', async ({ browser }) => {
+        const w = world();
+        const A = person('Ann'), B = person('Ben');
+        const a = await device(browser, w, A);
+        const make = (o) => a.page.evaluate(async (x) => { const r = await SkateChat.createGroup(x); return { gid: r.groupId, url: r.invite.url, secret: SkateChat.getState().groups[r.groupId].secret }; }, o);
+        const rats = await make({ name: 'Rink Rats' }), night = await make({ name: 'Night Crew' }), pub = await make({ name: 'Open Crew', listed: true }), pw = await make({ name: 'Goalies', password: 'puck' });
+        const ask = a.page.locator('#linkwarn-modal'), box = a.page.locator('#chat-input');
+        const type = async (text) => { await box.fill(text); await box.press('Enter'); };
+        const texts = (id) => a.page.evaluate((i) => (SkateChat.getState().groups[i] || SkateChat.getState().dmThreads[i]).messages.map(m => m.text), id);
+
+        await a.open('group', a.gen);
+        await type(`join us ${rats.url}`);
+        await expect(ask).toBeVisible();
+        await expect(a.page.locator('#linkwarn-text')).toHaveText('General Chat is open to everyone. With this link, anyone could join Rink Rats and read its messages.');
+        await expect(a.page.locator('#btn-linkwarn-no')).toBeFocused();
+        await a.page.keyboard.press('Enter');                       // a second Enter, out of habit: kept private
+        await expect(ask).toBeHidden();
+        await expect(box).toHaveValue(`join us ${rats.url}`);
+        await expect(box).toBeFocused();
+        expect((await texts(a.gen)).filter(t => t.includes('#i=')).length).toBe(0);
+        // Escape and a tap beside it say the same
+        await box.press('Enter'); await expect(ask).toBeVisible(); await a.page.keyboard.press('Escape'); await expect(ask).toBeHidden();
+        await box.press('Enter'); await expect(ask).toBeVisible(); await ask.click({ position: { x: 5, y: 5 } }); await expect(ask).toBeHidden();
+        await expect(box).toHaveValue(`join us ${rats.url}`);
+        await expect(a.page.locator('#chats-convo-mode')).toBeVisible();
+
+        // yes: it goes, once; said again in a place open to everyone, it is out already and nothing is asked
+        await box.press('Enter');
+        await a.page.click('#btn-linkwarn-post');
+        await expect(a.page.locator('#chat-messages .gcard')).toHaveCount(1, { timeout: 15000 });
+        await expect(box).toHaveValue('');
+        await type(`still room ${rats.url}`);
+        await expect(a.page.locator('#chat-messages .gcard')).toHaveCount(2, { timeout: 15000 });
+        await expect(ask).toBeHidden();
+        // a public group's link, or one that needs a password: posted at once
+        await type(`all welcome ${pub.url}`);
+        await type(`goalies ${pw.url}`);
+        await expect(a.page.locator('#chat-messages .gcard')).toHaveCount(4, { timeout: 15000 });
+        await expect(ask).toBeHidden();
+
+        // an edit asks too, and a poll, and a public group is as open as General
+        const idOf = () => a.page.evaluate((i) => SkateChat.getState().groups[i].messages.find(m => m.text.startsWith('all welcome'))?.id, a.gen);
+        await expect.poll(idOf, { timeout: 15000 }).toMatch(/^[0-9a-f]{64}$/);   // (sent: it has its own id by then)
+        const mid = await idOf();
+        await a.page.evaluate(([i, m]) => SkateApp.Actions.startEdit(SkateChat.getState().groups[i].messages.find(x => x.id === m), 'group', i), [a.gen, mid]);
+        await type(`all welcome ${night.url}`);
+        await expect(a.page.locator('#linkwarn-text')).toContainText('could join Night Crew');
+        await a.page.click('#btn-linkwarn-no');
+        await expect(box).toHaveValue(`all welcome ${night.url}`);   // still editing
+        await a.open('group', pub.gid);
+        await type(`psst ${night.url}`);
+        await expect(a.page.locator('#linkwarn-text')).toHaveText('Open Crew is open to everyone. With this link, anyone could join Night Crew and read its messages.');
+        await a.page.click('#btn-linkwarn-no');
+
+        // a private group and a DM: no question
+        await a.open('group', rats.gid);
+        await type(`our other one ${night.url}`);
+        await expect.poll(() => texts(rats.gid)).toContain(`our other one ${night.url}`);
+        await a.page.evaluate((pk) => SkateChat.startDm(pk, 'Ben'), B.pk);
+        await a.open('dm', B.pk);
+        await type(`for you ${night.url}`);
+        await expect.poll(() => texts(B.pk)).toContain(`for you ${night.url}`);
+        await expect(ask).toBeHidden();
+        await a.app.noErrors();
+    });
+
+    test('a guide and its comments are open to everyone too: the same question, and the word filter gets the group\'s name, not its link', async ({ browser }) => {
+        const w = world();
+        const a = await device(browser, w, person('Ann'));
+        const asked = [];
+        await a.context.route('https://vector.profanity.dev/**', (route) => { asked.push(route.request().postData()); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"isProfanity":true}' }); });   // (refused: nothing needs publishing)
+        const g = await a.page.evaluate(async () => { const r = await SkateChat.createGroup({ name: 'Rink Rats' }); return { url: r.invite.url, secret: SkateChat.getState().groups[r.groupId].secret }; });
+        await a.page.evaluate((u) => { document.getElementById('guide-title-input').value = 'Where we skate'; document.getElementById('guide-body-input').value = `We meet on Saturdays at the big rink, come and find us. ${u}`; }, g.url);
+        const go = () => a.page.evaluate(() => { window.__done = false; SkateApp.Actions.submitGuide().then(() => { window.__done = true; }); });
+        await go();
+        await expect(a.page.locator('#linkwarn-text')).toHaveText('Guides are open to everyone. With this link, anyone could join Rink Rats and read its messages.');
+        await a.page.click('#btn-linkwarn-no');
+        await expect.poll(() => a.page.evaluate(() => window.__done)).toBe(true);
+        expect(asked).toEqual([]);
+        await go();
+        await a.page.click('#btn-linkwarn-post');
+        await expect.poll(() => asked.length, { timeout: 15000 }).toBeGreaterThan(0);
+        expect(asked.join(' ')).toContain('Rink Rats');
+        expect(asked.join(' ')).not.toContain(g.secret.slice(0, 24));
     });
 });

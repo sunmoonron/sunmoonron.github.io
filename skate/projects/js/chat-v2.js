@@ -902,7 +902,6 @@ const SkateChat = (() => {
         if (!hit) {
             remember(state.unopened, ev.id);
             remember(state.dmTried, ev.id);
-            lookLive(ev);                                     // v3.53
             return;
         }
         state.unopened.delete(ev.id);
@@ -1501,7 +1500,7 @@ const SkateChat = (() => {
     async function sendPoll(kind, convId, q, opts, multi = false, reIds = null) {
         const conv = convOf(kind, convId), poll = sanitizePoll({ q, opts, multi });
         if (!conv || conv.closed || !poll) return false;
-        const verdict = await SkateMod.check([poll.q, ...poll.opts].join(' \n '), kind === 'dm' ? { remote: false } : moderationOpts(conv));
+        const verdict = await SkateMod.check(wordsToCheck([poll.q, ...poll.opts].join(' \n ')), kind === 'dm' ? { remote: false } : moderationOpts(conv));
         if (!verdict.ok) { Notify.toast('That poll will not fly here. Keep it friendly.', 'error', 3000); return false; }
         const text = `Poll: ${poll.q}`;                       // what an app from before v3.48 shows
         const payload = kind === 'dm' ? { type: 'poll', text, poll, fromName: state.myName, toName: conv.name } : { type: 'poll', text, poll, from: state.myName };
@@ -2739,12 +2738,10 @@ const SkateChat = (() => {
     }
 
     // ---------- v3.53: a group's link in a message shows as a card of that group ----------
-    // The card has the group's name and a few counts: people, messages and the last sign of life in 30 days, and a bar
-    // a day for two weeks. Whoever holds the link can open and read the group anyway, so they are counted from the group
-    // itself, on this device: our relay is asked once for the whole shared mailbox, the very question every start asks
-    // (it names no group, so the relay cannot tell which one is being looked at), and the boxes the link's key opens are
-    // counted. Counts are all that is kept, in memory only: no words and no names from inside; nobody in it is told.
-    const LOOK = { DAYS: 14, MAX: 20, PAGES: 3, BOXES: 1500 };
+    // Its name and the way in, and nothing else. It had people, messages and "last active" for an afternoon (v3.53.0); they
+    // went on purpose (v3.54, the user: frictionless and stress free, as when typing, seen and online went in v3.48): a
+    // number makes a quiet group look dead and gives its people something to keep up. So nothing inside the group is
+    // looked at either: the card is made of the link alone, at once, with nothing asked of a relay.
     const bareUrl = (u) => u.origin + u.pathname.replace(/index\.html$/, '');
     /** The links to groups of this app in some words: [{ url, inv }], each group once. */
     function groupLinks(text) {
@@ -2778,135 +2775,33 @@ const SkateChat = (() => {
      */
     const wordsToCheck = (text) => swapLinks(text, linkName).trim() || 'group';
 
-    const looks = new Map();          // gid → what the link's key opened so far
-    let lookBoxes = null, lookRead = null, lookTried = 0;     // the mailbox as read for looks (boxes by id); new boxes join it
-    /** One message of a looked-at group, counted. */
-    function countIn(p, id, pk, ts, c) {
-        if (!c || typeof c !== 'object' || ts < Date.now() - CONFIG.WINDOW_DAYS * 86400000) return;
-        const end = expiryOf(c);
-        if (end && end <= Date.now()) return;
-        if (c.type === 'rename') {
-            const name = SkateMod.clean(linkName({ name: c.name }));
-            if (asText(c.name, 40).trim() && ts >= (p.name?.ts || 0)) p.name = { ts, text: name };
-        } else if (c.type === 'delete') { if (typeof c.to === 'string') p.gone.add(`${c.to}|${pk}`); }
-        else if (c.type === 'react') { if (c.move === 1) p.moves.add(pk); }
-        else if (['chat', 'share', 'guide', 'poll'].includes(c.type)) {
-            if (c.system && isAppLine(c)) {
-                const was = p.lines.get(pk);
-                if (!was || ts >= was.ts) p.lines.set(pk, { ts, out: / left the group$/.test(c.text) });
-                if (/ created the group$/.test(c.text) && (!p.made || ts < p.made.ts)) p.made = { pk, ts };
-            } else p.msgs.set(id, { pk, ts });
-        }
-    }
-    /** Does this box open with a looked-at group's key? Then it is counted. */
-    function lookInto(p, ev) {
-        let hit = null;
-        try { hit = SkateSeal.trial(ev, [p], null); } catch {}
-        if (!hit) return false;
-        const r = SkateSeal.unseal(hit.json, () => p.sealKey);
-        const inIt = (tags) => Array.isArray(tags) && tags.some(t => t[0] === 'g' && t[1] === p.gid);
-        if (!r || r.kind !== SkateSeal.KIND.GROUP || !inIt(r.tags)) return true;
-        if (r.c.type === 'legacy') {                          // the sealed copy of an old message
-            const o = r.c.ev;
-            try {
-                if (o && o.kind === CONFIG.KINDS.GROUP && inIt(o.tags) && NostrTools.verifyEvent(o)) countIn(p, o.id, o.pubkey, clampTs(o.created_at), JSON.parse(Crypto.decryptForGroup(o.content, p.secret)));
-            } catch {}
-        } else countIn(p, r.id, r.pubkey, clampTs(r.created_at) + msOf(r.c), r.c);
-        return true;
-    }
-    /** A box that opened with none of my keys: it may be of a group whose card is on show. */
-    function lookLive(ev) {
-        if (!lookBoxes || lookBoxes.has(ev.id)) return;
-        lookBoxes.set(ev.id, ev);
-        if (lookBoxes.size > LOOK.BOXES * 2) lookBoxes.delete(lookBoxes.keys().next().value);
-        for (const p of looks.values()) if (lookInto(p, ev)) { p.rev++; notifyUpdate(); break; }
-    }
-    async function readMailbox() {
-        const got = new Map(), since = nowS() - (CONFIG.WINDOW_DAYS + 2) * 86400;   // (a box's own time is blurred by up to two days)
-        let until = 0;
-        for (let page = 0; page < LOOK.PAGES; page++) {
-            let low = Infinity;
-            const before = got.size;
-            const r = await SkateNostr.subOnce([{ kinds: [SkateSeal.KIND.WRAP], '#p': [SkateSeal.MAILBOX], since, ...(until ? { until } : {}), limit: 500 }],
-                (ev) => { got.set(ev.id, ev); if (ev.created_at < low) low = ev.created_at; }, 10000, { only: [SkateNostr.OWN], fresh: true, detail: true });
-            if (!r.eose && !got.size) throw new Error('no answer');
-            if (r.n < 450 || got.size === before) break;
-            until = low;
-        }
-        return got;
-    }
-    async function countAll(p) {
-        let t = performance.now();
-        for (const ev of lookBoxes.values()) {
-            lookInto(p, ev);
-            if (performance.now() - t > 10) { await new Promise(r => setTimeout(r)); t = performance.now(); }   // (never a long stall: the thread stays alive)
-        }
-        p.ready = true; p.busy = false; p.rev++;
-        notifyUpdate();
-    }
-    function wantLook(p) {
-        if (p.ready || p.busy) return;
-        if (lookBoxes) { p.busy = true; countAll(p).catch(() => { p.busy = false; }); return; }
-        if (lookRead || !subscribed || !SkateNostr.isOpen(SkateNostr.OWN) || Date.now() - lookTried < 30000) return;
-        lookTried = Date.now();
-        lookRead = readMailbox().then(b => { lookBoxes = b; }).catch(() => {}).finally(() => { lookRead = null; notifyUpdate(); });
-    }
-    /** People, messages, the last one's time and a count a day, from messages ({ pk, ts }) and who came and went. */
-    function tally(msgs, lines) {
-        const midnight = new Date(); midnight.setHours(24, 0, 0, 0);
-        const days = new Array(LOOK.DAYS).fill(0), people = new Map();
-        let last = 0;
-        for (const m of msgs) {
-            people.set(m.pk, Math.max(people.get(m.pk) || 0, m.ts));
-            if (m.ts > last) last = m.ts;
-            const ago = Math.floor((midnight - m.ts) / 86400000);
-            if (ago >= 0 && ago < LOOK.DAYS) days[LOOK.DAYS - 1 - ago]++;
-        }
-        for (const [pk, l] of lines) {
-            if (l.out && l.ts >= (people.get(pk) || 0)) people.delete(pk);
-            else if (!l.out && !people.has(pk)) people.set(pk, l.ts);
-        }
-        return { people: people.size, messages: msgs.length, last, days };
-    }
-    /** The same counts for a group or room I am in, from its thread here. */
-    function tallyHere(g) {
-        const from = Date.now() - CONFIG.WINDOW_DAYS * 86400000, msgs = [], lines = new Map();
-        for (let i = afterTs(g.messages, from); i < g.messages.length; i++) {
-            const m = g.messages[i], pk = m.mine ? state.myPublicKey : m.fromPubkey;
-            if (!okPk(pk) || m.deleted) continue;
-            if (!m.system) { if (m.type !== 'image') msgs.push({ pk, ts: m.ts }); }
-            else if (/ (created|joined|left) the group$/.test(m.text || '')) lines.set(pk, { ts: m.ts, out: / left the group$/.test(m.text) });
-        }
-        return tally(msgs, lines);
+    /**
+     * The group a link leads to: { gid, name, joined (its id here, if I am in it), room (one of the main rooms: its key),
+     * locked (its link needs a password) }, or null for a link that leads nowhere.
+     */
+    function groupOf(inv) {
+        const secret = inv?.mode === 'open' ? inv.secret : inv?.mode === 'legacy' ? inv.raw : null;
+        const gid = secret ? Crypto.deriveGroupId(secret) : inv?.mode === 'password' && /^[0-9a-f]{12}$/.test(inv.groupId) ? inv.groupId : null;
+        if (!gid) return null;
+        const key = secret && Object.keys(state.publicRoomSecrets || {}).find(k => state.publicRoomSecrets[k] === secret);
+        const room = key && PUBLIC_ROOMS[key] ? key : null;
+        const mine = getGroupOrRoom(gid) || state.groups[(state.movedGroups || {})[gid]];
+        return { gid, name: mine?.name || (room ? PUBLIC_ROOMS[room].name : SkateMod.clean(linkName(inv))), joined: mine?.id || null, room, locked: !mine && inv.mode === 'password' };
     }
     /**
-     * What a group's card shows: { gid, name, joined (its id here, if I am in it), room (one of the default rooms: its key),
-     * locked (its link needs a password), ready, moved (the link is out of date), people, messages, last, days }, or null
-     * for a link that leads nowhere. Counts of a group I am not in come a moment later (an update says so).
+     * v3.54: the links in some words that would let strangers into a private group, if said somewhere open to everyone.
+     * Not one with a password (by itself it opens nothing), a main room's or a public group's, or one that already
+     * stands in a place open to everyone here (it is out: asking again would only be in the way). → [{ gid, name }]
      */
-    function lookAt(inv) {
-        const secret = inv?.mode === 'open' ? inv.secret : inv?.mode === 'legacy' ? inv.raw : null;
-        const gid = secret && /^[0-9a-f]{64}$/.test(secret) ? Crypto.deriveGroupId(secret) : inv?.mode === 'password' && /^[0-9a-f]{12}$/.test(inv.groupId) ? inv.groupId : null;
-        if (!gid) return null;
-        const out = { gid, name: SkateMod.clean(linkName(inv)), joined: null, room: null, locked: inv.mode === 'password', ready: false, moved: false, people: 0, messages: 0, last: 0, days: [] };
-        const key = secret && Object.keys(state.publicRoomSecrets || {}).find(k => state.publicRoomSecrets[k] === secret);
-        if (key && PUBLIC_ROOMS[key]) { out.room = key; out.name = PUBLIC_ROOMS[key].name; }
-        const mine = getGroupOrRoom(gid) || state.groups[(state.movedGroups || {})[gid]];
-        if (mine) return Object.assign(out, tallyHere(mine), { name: mine.name || out.name, joined: mine.id, ready: true, locked: false });
-        if (out.locked) return out;                           // (its key is not in the link: nothing to count)
-        let p = looks.get(gid);
-        if (!p) {
-            if (looks.size >= LOOK.MAX) return out;           // (a wall of links costs nobody more than this)
-            const sealKey = Crypto.groupKey(secret);
-            p = { gid, secret, sealKey, wrapKey: SkateSeal.groupWrapKey(sealKey), msgs: new Map(), lines: new Map(), gone: new Set(), moves: new Set(), name: null, made: null, ready: false, busy: false, rev: 0 };
-            looks.set(gid, p);
+    function privateLinks(text) {
+        const open = [...Object.values(state.publicRooms), ...Object.values(state.groups).filter(g => g.listed)];
+        const isOut = (key) => open.some(c => (c.messages || []).some(m => !m.deleted && m.text && m.text.includes(key)));
+        const out = [];
+        for (const { inv } of groupLinks(text)) {
+            const g = inv.mode === 'password' ? null : groupOf(inv);
+            if (g && !g.room && !state.groups[g.joined]?.listed && !isOut(inv.secret || inv.raw)) out.push({ gid: g.gid, name: g.name });
         }
-        wantLook(p);
-        if (!p.ready) return out;
-        const today = new Date().toDateString();
-        if (!p.memo || p.memo.rev !== p.rev || p.memo.today !== today) p.memo = { rev: p.rev, today, sum: tally([...p.msgs].filter(([id, m]) => !p.gone.has(`${id}|${m.pk}`)).map(([, m]) => m), p.lines) };
-        const maker = okPk(inv.owner) || p.made?.pk;          // only the one who made it can move it (see onMove)
-        return Object.assign(out, p.memo.sum, { name: out.room ? out.name : p.name?.text || out.name, ready: true, moved: !!maker && p.moves.has(maker) });
+        return out;
     }
 
     async function renameGroup(groupId, newName) {
@@ -3496,7 +3391,6 @@ const SkateChat = (() => {
         try { SkateNostr.unsub('skate-main'); } catch {}
         try { SkateNostr.unsub('skate-legacy'); } catch {}
         subscribed = false;
-        lookBoxes = null; looks.clear();                      // v3.53: boxes stop coming: the cards count afresh next time
         if (!keepRelays) { try { SkateNostr.stop(); } catch {} }
         booted = false;
         Notify.updateTitle(0);
@@ -3564,7 +3458,7 @@ const SkateChat = (() => {
         exportBundle, importBundle,
         createGroup, joinPublicRoom, leaveGroup, renameGroup,
         parseInviteHash, acceptInvite, getInviteInfo,
-        groupLinks, lookAt, plainWords,                       // v3.53: a group's link as a card
+        groupLinks, groupOf, plainWords, wordsToCheck, privateLinks,   // v3.53, v3.54: a group's link: its card, and where it is said
         sendMessage, shareProgram, shareGuide, retryMessage,
         startDm, sendDm, sendDmTo, sendDmImage, importIdentity, resetIdentity, closeDm, openConversation, deleteDmThread, clearHistory,
         getConversations, getRoster,

@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.53',
+    version: '3.54',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,15 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.54', date: '2026-12-18', items: [
+                'Group cards are just the group\'s name and a button now. No people count, no message count, no "last active": a quiet group is fine, and there is nothing to keep up with.',
+                'Join on a card takes you straight in. Only a group with a password still asks for it.',
+                'Posting a private group\'s link where everyone can read it (a main room, a public group, a guide) asks first, because anyone with that link can join and read. Keep it private, and your words stay in the box.',
+                'Messages no longer wait on "sending" while a new public group or a guide is being published.',
+                'Fixed: in the light theme the words on "Join group" and a few other buttons were white on white.'
+            ]
+        },
         {
             v: '3.53', date: '2026-12-18', items: [
                 'A link to a group chat now shows as a card: the group\'s name, how many people and messages it has, when it was last active, and a button to join or open it. In General, in other groups and in private chats.',

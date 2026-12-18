@@ -2122,35 +2122,16 @@ window.SkateApp = (() => {
         }
         return `<div class="going-row"><button class="going-btn${mine ? ' on' : ''}" type="button" data-going="${mine ? 0 : 1}"${opts.closed ? ' disabled' : ''} aria-pressed="${mine}">${mine ? '✓ Going' : "I'm going"}</button>${timeBtn}${pks.length ? `<span class="going-who">${pks.length} going: ${escapeHtml(names)}</span>` : ''}</div>${strip}`;
     };
-    /** A day is as close as it gets: Today, Yesterday, 3 days ago, Dec 2. */
-    function dayAgo(ts) {
-        const at = new Date(ts), a = new Date(at.getFullYear(), at.getMonth(), at.getDate()), now = new Date();
-        const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - a) / 86400000);
-        return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 7 ? `${days} days ago` : at.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
-    }
     /**
-     * v3.53: a group's link in a message, as a card: what it is called, how alive it is, and the way in. The counts come a
-     * moment after the card does (SkateChat.lookAt); it keeps its size meanwhile, so nothing below it moves.
+     * v3.53: a group's link in a message, as a card: what it is called and the way in. No numbers and no "last active"
+     * (v3.54): see chat-v2.js groupLinks.
      */
     Render.groupCard = function (inv, i) {
-        const g = SkateChat.lookAt(inv);
+        const g = SkateChat.groupOf(inv);
         if (!g) return '';
         const mark = g.name.split(/\s+/).map(w => Array.from(w)[0] || '').filter(ch => /[\p{L}\p{N}]/u.test(ch)).slice(0, 2).join('').toUpperCase() || '#';
-        const kind = g.room ? 'Main room' : 'Group chat';
-        const many = (n, one, more) => `<span><b>${g.ready ? n : '–'}</b>${g.ready && n === 1 ? one : more}</span>`;
-        const last = !g.ready ? '–' : g.last ? dayAgo(g.last) : 'Quiet';
-        let body;
-        if (g.moved) body = '<p class="gcard-note">This link is out of date: the group has moved on. Ask for a new one.</p>';
-        else if (g.locked) body = '<p class="gcard-note">Needs a password. Its numbers show once you are in.</p>';
-        else {
-            const days = g.days.length ? g.days : new Array(14).fill(0), peak = Math.max(1, ...days);
-            const bars = days.map(n => `<i${n ? ' class="n"' : ''} style="height:${n ? Math.round(25 + 75 * n / peak) : 9}%"></i>`).join('');
-            body = `<div class="gcard-days${g.ready ? '' : ' wait'}" aria-hidden="true">${bars}</div><div class="gcard-cap" aria-hidden="true"><span>2 weeks ago</span><span>Today</span></div>
-                <div class="gcard-nums" title="In the last 30 days">${many(g.people, 'person', 'people')}${many(g.messages, 'message', 'messages')}<span><b>${last}</b>${g.ready && !g.last ? 'no messages' : 'last active'}</span></div>`;
-        }
-        const said = g.moved ? 'This link is out of date.' : g.locked ? 'Needs a password.' : g.ready ? `${g.people} ${g.people === 1 ? 'person' : 'people'} and ${g.messages} ${g.messages === 1 ? 'message' : 'messages'} in the last 30 days, ${g.last ? `last active ${last.toLowerCase()}` : 'no messages yet'}.` : '';
-        const go = g.moved && !g.joined ? '' : `<button class="gcard-go${g.joined ? ' in' : ''}" type="button" data-gcard="${i}">${g.joined ? 'Open' : g.locked ? 'Join with password' : 'Join'}</button>`;
-        return `<div class="gcard" role="group" aria-label="${escapeHtml(`${kind} ${g.name}. ${said}`)}"><div class="gcard-top"><span class="gcard-mark" style="--hue:${hueOf(g.gid)}" aria-hidden="true">${escapeHtml(mark)}</span><span class="gcard-who"><strong class="gcard-name" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</strong><span class="gcard-kind">${kind}${g.joined ? ' · you are in it' : ''}</span></span></div>${body}${go}</div>`;
+        const kind = (g.room ? 'Main room' : 'Group chat') + (g.joined ? ' · you are in it' : g.locked ? ' · needs a password' : '');
+        return `<div class="gcard" role="group" aria-label="${escapeHtml(`${g.name}. ${kind}`)}"><div class="gcard-top"><span class="gcard-mark" style="--hue:${hueOf(g.gid)}" aria-hidden="true">${escapeHtml(mark)}</span><span class="gcard-who"><strong class="gcard-name">${escapeHtml(g.name)}</strong><span class="gcard-kind">${kind}</span></span></div><button class="gcard-go${g.joined ? ' in' : ''}" type="button" data-gcard="${i}">${g.joined ? 'Open' : 'Join'}</button></div>`;
     };
     /** What a message says in one short line (a reply chip, a quote). */
     function gistOf(m) {
@@ -4318,13 +4299,13 @@ window.SkateApp = (() => {
      * always the version index.html names. */
     const COMMUNITY_SCRIPTS = [
         '../assets/js/nostr.bundle.js?v=1',
-        'projects/js/moderation.js?v=9',
+        'projects/js/moderation.js?v=10',
         'projects/js/nostr-core.js?v=7',
         'projects/js/sealed.js?v=2',
-        'projects/js/chat-v2.js?v=31',
+        'projects/js/chat-v2.js?v=32',
         'projects/js/stickers.js?v=4',
         'projects/js/devchat.js?v=11',
-        'projects/js/guides.js?v=6',
+        'projects/js/guides.js?v=7',
         'projects/js/profanity-list.js?v=1'
     ];
     const loadedScripts = new Map();   // src -> promise: two callers asking at once share one <script>, a failure can be retried
@@ -4845,6 +4826,8 @@ window.SkateApp = (() => {
     Actions.submitGuideComment = async function () {
         const text = $('guide-comment-input').value;
         if (!text.trim() || !S.activeGuideId) return;
+        const fine = Actions.okToPost(text, 'Guides are');    // v3.54
+        if (fine !== true && !await fine) return;
         const btn = $('btn-guide-comment');
         btn.disabled = true; btn.textContent = '…';
         try {
@@ -4856,6 +4839,8 @@ window.SkateApp = (() => {
     };
 
     Actions.submitGuide = async function () {
+        const fine = Actions.okToPost(`${$('guide-title-input').value} ${$('guide-body-input').value}`, 'Guides are');   // v3.54
+        if (fine !== true && !await fine) return;
         const btn = $('btn-guide-submit');
         btn.disabled = true; btn.textContent = 'Proving you are human…';
         try {
@@ -4999,6 +4984,8 @@ window.SkateApp = (() => {
     Actions.sendPoll = async function () {
         if (!pollFor) return;
         const q = $('poll-q').value.trim(), opts = [...$$('#poll-opts input')].map(i => i.value.trim()).filter(Boolean);
+        const ok = pollFor.kind === 'dm' || okInChat([q, ...opts].join(' '), SkateChat.getState().groups[pollFor.id]);   // v3.54
+        if (ok !== true && !await ok) return;
         const re = S.replyTos.map(r => r.id);
         Modal.close('poll-modal');
         if (re.length) Actions.clearReply();
@@ -5303,6 +5290,8 @@ window.SkateApp = (() => {
         const input = $('chat-input');
         const text = input.value;
         if (!text.trim()) return;
+        const at = SkateChat.getState(), ok = at.viewMode === 'dm' || okInChat(text, at.activeGroup);   // v3.54
+        if (ok !== true && !await ok) { input.focus(); return; }   // (kept private: the words stay in the box, ready to change)
         if (S.editing) {
             const ed = S.editing;
             S.editing = null;
@@ -5419,17 +5408,38 @@ window.SkateApp = (() => {
         btn.disabled = false;
     };
 
-    /** v3.53: a group's card: into the group if you are in it (or it is one of the main rooms), else the invite, as if its link was opened. */
+    /** v3.53: a group's card: one tap and you are in (v3.54: no second window asking the same; only a password has to be asked for). */
     Actions.openGroupCard = async function (inv) {
-        const g = SkateChat.lookAt(inv);
+        const g = SkateChat.groupOf(inv);
         if (!g) return;
-        if (g.joined) return Actions.openConversation('group', g.joined);
-        if (g.room) {
-            try { await SkateChat.joinPublicRoom(g.room); } catch (e) { return SkateUI.toast(e.message || 'Could not join', 'error'); }
-            return Actions.openConversation('group', g.gid);
+        if (g.locked) return Actions.showInvite({ ...inv, name: g.name });
+        if (!g.joined) {
+            try { await (g.room ? SkateChat.joinPublicRoom(g.room) : SkateChat.acceptInvite({ ...inv, name: g.name })); }
+            catch (e) { return SkateUI.toast(e.message || 'Could not join', 'error'); }
         }
-        Actions.showInvite({ ...inv, name: g.name });
+        Actions.openConversation('group', g.joined || g.gid);
     };
+
+    /* ---------- v3.54: a private group's link, about to be said where everyone can read it ---------- */
+    let posting = null;                                       // whoever waits for the answer
+    function answerPost(yes) { const then = posting; posting = null; Modal.close('linkwarn-modal'); if (then) then(yes); }
+    /**
+     * May these words be posted in a place open to everyone (`place`: "General Chat is", "Guides are")? true at once when
+     * there is nothing to ask; else a promise of the answer. Whoever sees a group's link can join it and read it, so a
+     * private group's is asked about, once, in plain words. Keeping it private leaves what was written where it was.
+     */
+    Actions.okToPost = function (text, place) {
+        const names = SkateChat.privateLinks(text).map(l => l.name);
+        if (!names.length) return true;
+        answerPost(false);
+        const all = names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+        $('linkwarn-text').textContent = `${place} open to everyone. With this link, anyone could join ${all} and read ${names.length < 2 ? 'its' : 'their'} messages.`;
+        Modal.open('linkwarn-modal');
+        setTimeout(() => $('btn-linkwarn-no').focus(), 60);   // (a second Enter keeps it private)
+        return new Promise((r) => { posting = r; });
+    };
+    /** The same for a conversation: only the main rooms and public groups are open to everyone. */
+    const okInChat = (text, conv) => (conv && (conv.isPublic || conv.listed) ? Actions.okToPost(text, `${conv.name} is`) : true);
     Actions.dismissInvite = function () {
         S.pendingInvite = null;
         Modal.close('invite-modal');
@@ -6334,6 +6344,8 @@ window.SkateApp = (() => {
         $('invite-pw-input').onkeypress = e => { if (e.key === 'Enter') Actions.confirmInvite(); };
         $('btn-invite-cancel').onclick = Actions.dismissInvite;
         $('btn-invite-close').onclick = Actions.dismissInvite;
+        $('btn-linkwarn-no').onclick = () => answerPost(false);
+        $('btn-linkwarn-post').onclick = () => answerPost(true);
 
         // ---- Share modal ----
         $('btn-share-close').onclick = () => { S.shareCtx = null; Modal.close('share-modal'); };
@@ -6369,12 +6381,14 @@ window.SkateApp = (() => {
 
         Modal.bindOverlays((id) => {
             if (id === 'invite-modal') { S.pendingInvite = null; Actions.clearHash(); }
+            if (id === 'linkwarn-modal') answerPost(false);
         });
 
         // Keyboard: 1-N switch views, Esc walks back (popover → modal → conversation)
         document.addEventListener('keydown', e => {
             if (e.key === 'Escape') {
                 if (Popover.isOpen()) return Popover.close();
+                if (posting) return answerPost(false);        // (it may stand over the poll maker)
                 const modal = Modal.any();
                 if (modal) {
                     modal.classList.add('hidden');
