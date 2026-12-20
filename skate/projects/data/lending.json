@@ -1,6 +1,6 @@
 {
- "generatedAt": "2026-12-18T16:09:23.032Z",
- "checkedAt": "2026-12-18T16:09:23.032Z",
+ "generatedAt": "2026-12-20T18:10:34.978Z",
+ "checkedAt": "2026-12-20T18:10:34.978Z",
  "van": {
   "name": "Skate Lending Library",
   "by": "City of Toronto, with Desjardins",
@@ -12,29 +12,6 @@
   "modified": null,
   "asOf": "2026-11-27",
   "stops": [
-   {
-    "date": "2026-12-18",
-    "from": "18:00",
-    "to": "20:30",
-    "id": null,
-    "place": "Coca-Cola Coliseum",
-    "address": "19 Nunavut Rd",
-    "lat": 43.657042458,
-    "lng": -79.433600905,
-    "note": "Free Holiday Leisure Skate at Coca-Cola Coliseum",
-    "rink": "87"
-   },
-   {
-    "date": "2026-12-19",
-    "from": "12:00",
-    "to": "18:00",
-    "id": null,
-    "place": "Sherbourne Common",
-    "address": "5 Lower Sherbourne St",
-    "lat": 43.645864157,
-    "lng": -79.365526601,
-    "rink": "1860"
-   },
    {
     "date": "2026-12-20",
     "from": "12:00",
