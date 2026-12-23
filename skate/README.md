@@ -988,7 +988,9 @@ pattern that falls on a holiday (`holidayOf`: the public holidays, Easter's
 days, Christmas Eve, Boxing Day, New Year's Eve) is kept with `Holiday: 'Christmas
 Day'`. A town that posts several sheets at once (fall, holiday, winter) has all
 of them read (`discover.all`), and on a day two of them cover the shorter one
-wins. Rows kept because a source could not be read carry `StaleSince` after 36
+wins. Some post the holidays on another page altogether: Aurora
+(`holidayUrl`, `parseAuroraHoliday`) and Brampton (`holiday`); a town with
+nothing listed for a holiday week is worth a look at its page. Rows kept because a source could not be read carry `StaleSince` after 36
 hours. The app shows both as "Call to confirm" (`venueDoubt` in alerts.js), never
 hidden, never plain. A rink with nothing listed carries its page's reason as
 `why` (`addWhy`). Not to be trusted: a table a page hides (Brampton's outdoor

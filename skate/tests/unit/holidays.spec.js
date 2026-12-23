@@ -205,3 +205,39 @@ test.describe('pages that changed shape', () => {
         expect(pipe.icsEsc('Pad 1; bring skates, helmet\nand a friend')).toBe('Pad 1\\; bring skates\\, helmet\\nand a friend');
     });
 });
+
+test.describe('Aurora: the weeks between two terms are on a page of their own', () => {
+    const { rules, days } = pipe.parseAuroraHoliday(file('towns/aurora-holiday-2026.html'), S.aurora);
+    const at = (date) => rules.filter(r => r.dates[0] === date).sort((a, b) => (a.start < b.start ? -1 : 1)).map(r => `${r.start}-${r.end} ${r.activity} @${r.venue.includes('Family') ? 'AFLC' : 'ARC'} ${r.price === 0 ? 'free' : r.price ?? '?'}`);
+    test('both arenas, a row a day; the pool\'s, the gym\'s and the desk\'s tables are not ice', () => {
+        expect(rules).toHaveLength(39);
+        expect(rules.some(r => /swim|lane|aqua/i.test(r.activity))).toBe(false);
+        expect(at('2026-12-29')).toEqual(['10:30-11:30 Senior Skate @ARC 3.37', '11:45-13:15 Adult Shinny @ARC 7.23', '15:45-16:45 Youth Shinny (14-15yrs) @ARC 7.23', '16:45-17:45 Parent & Child Stick & Puck @ARC ?']);
+        expect(at('2026-12-24')).toEqual(['07:30-09:00 Men’s Shinny @ARC 7.23', '10:00-12:00 Public Skate @ARC free']);        // "*Free skate sponsored by Desjardins Days."
+        // "11:30 a.m. 12:30 p.m." (their "to" is missing), and a note standing before the first starred line
+        expect(at('2026-12-31')).toEqual(['07:30-09:00 Men’s Shinny @AFLC 7.23', '10:00-11:00 Public Skate @AFLC free', '11:30-12:30 Public Skate @AFLC free']);
+        for (const shut of ['2026-12-25', '2027-01-01']) expect(at(shut)).toEqual([]);
+        expect(rules.find(r => /16-17yrs/.test(r.activity))).toMatchObject({ ageMin: 16, ageMax: 17 });
+        for (const v of Object.values(days)) expect([v.length, v[0], v[13]]).toEqual([14, '2026-12-19', '2027-01-01']);
+    });
+    test('on its days that page is the one that counts; before and after, the term\'s hours; when it cannot be read, they stand', async () => {
+        const term = file('towns/aurora.html'), hol = file('towns/aurora-holiday-2026.html');
+        const read = (today, holiday) => pipe.fetchAurora('aurora', { ...S.aurora, daysAhead: 21 }, { today, get: async (url) => { if (url !== S.aurora.holidayUrl) return term; if (!holiday) throw new Error('HTTP 503'); return holiday; } });
+        const rows = await read('2026-12-14', hol);
+        expect(on(rows, '2026-12-18').length).toBeGreaterThan(0);                       // the last week of fall, as before
+        const mondays = on(rows, '2026-12-28').map(r => `${r['Start Time']} ${r.Activity}`).sort();
+        expect(mondays).toEqual(['09:30 Parent & Child Stick & Puck', '11:45 Adult Shinny', '15:30 Youth Shinny (16-17yrs)', '16:30 Youth Shinny (11-13yrs)']);
+        expect(on(rows, '2026-12-20').map(r => `${r['Start Time']} ${r.LocationName.includes('Family') ? 'AFLC' : 'ARC'}`).sort()).toEqual(['09:00 ARC', '10:00 ARC', '13:00 AFLC', '14:00 AFLC']);      // both pages have that Sunday: once
+        expect(on(rows, '2026-12-31').map(r => r.Paid).sort()).toEqual([false, false, true]);
+        expect(rows.some(r => 'Holiday' in r && r['Start Date'] < '2027-01-02')).toBe(false);     // the page names these days: certain
+        expect(on(rows, '2027-01-02').length).toBeGreaterThan(0);                       // winter begins
+        const alone = await read('2026-12-14', null);
+        expect(on(alone, '2026-12-18').length).toBe(on(rows, '2026-12-18').length);
+        expect(on(alone, '2026-12-28')).toEqual([]);
+    });
+    test('another page, junk, nothing: no rules, quickly', () => {
+        const t0 = Date.now();
+        for (const html of [null, '', '<h4>A.F.L.C.</h4><p>See you soon</p>', '<h4>A.R.C. - Holiday</h4>' + '<table><tr><td>'.repeat(40000)]) expect(pipe.parseAuroraHoliday(html, S.aurora)).toEqual({ rules: [], days: {} });
+        expect(Date.now() - t0).toBeLessThan(3000);
+    });
+});

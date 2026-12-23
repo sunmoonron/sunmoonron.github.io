@@ -784,6 +784,9 @@ const EXTERNAL_SOURCES = {
         // day ("1 p.m. to 2 p.m. – Parent/Child Stick & Puck") with ">Cancelled: …" lines and
         // holiday rows dated in full ("Monday, February 15"). Read by parseAuroraPage.
         url: 'https://www.aurora.ca/recreation-arts-and-culture/recreation-programs-and-drop-in-activities/drop-in-activities/skating-activities/',
+        // The weeks between two terms are on a page of their own (parseAuroraHoliday). Until 2026-12-23 nobody read it, and
+        // Aurora had no skating at all from December 20 to January 1.
+        holidayUrl: 'https://www.aurora.ca/recreation-arts-and-culture/recreation-programs-and-drop-in-activities/holiday-schedules/',
         daysAhead: 28,
         paid: true,
         // Its own price list (same page): public skating $3.37 per person, shinny $7.23, goalies free.
@@ -4757,6 +4760,65 @@ function parseAuroraPage(html, cfg) {
     return rules.map(({ single, ...r }) => r);
 }
 
+/** Every <tag …>…</tag> block of a page, in order, by plain scanning: a page cut off in the middle costs no time (a pattern took 17 s). Pure. */
+function blocksOf(html, tag) {
+    const src = String(html || ''), low = src.toLowerCase(), open = `<${tag}`, close = `</${tag}>`, out = [];
+    for (let i = 0; ;) {
+        const a = low.indexOf(open, i);
+        if (a < 0) return out;
+        if (/[a-z0-9]/.test(low[a + open.length] || '')) { i = a + open.length; continue; }        // <track is not <tr
+        const b = low.indexOf(close, a);
+        if (b < 0) return out;
+        out.push(src.slice(a, b + close.length));
+        i = b + close.length;
+    }
+}
+/**
+ * Aurora's Holiday Schedules page: per arena, tables with a row a day ("Saturday / December 19, 2026", then "11 a.m. to
+ * 12 p.m. – Public Skate" lines or "Facility Closed"). The pool, the gym and the front desk have tables just like them:
+ * only those headed Skating or Shinny are read. A date has to fall on the weekday written beside it.
+ * → { rules, days: { venue: [every date the page speaks for] } }: on those days the term's weekly hours do not count. Pure.
+ */
+function parseAuroraHoliday(html, cfg) {
+    const src = String(html || '').slice(0, 3000000).replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ');
+    const venues = Object.entries(cfg.venues || {}), rules = [], days = {};
+    const dateRe = new RegExp(`(${WEEK_DAYS.join('|')})\\W+(${MONTH_NAMES.join('|')})\\s+(\\d{1,2}),?\\s*(\\d{4})`, 'i');
+    for (const part of src.split(/<h4\b[^>]*>/i).slice(1)) {
+        const end = part.indexOf('</h4>');
+        const venue = end < 0 ? null : (venues.find(([, v]) => v.match.test(strip(part.slice(0, end)))) || [])[0];
+        if (!venue) continue;
+        for (const table of blocksOf(part, 'table')) {
+            const rows = blocksOf(table, 'tr').map(tr => { const td = blocksOf(tr, 'td'); return td.length > 1 ? td : blocksOf(tr, 'th'); });
+            if (!rows.length || rows[0].length < 2 || !/skating|shinny/i.test(strip(rows[0][1])) || /pool|swim|gym/i.test(strip(rows[0][1]))) continue;
+            for (const cells of rows.slice(1)) {
+                const m = cells.length > 1 && dateRe.exec(strip(cells[0]));
+                if (!m) continue;
+                const date = ymdOf(+m[4], MONTH_NAMES.indexOf(m[2].toLowerCase()) + 1, +m[3]);
+                if (weekdayOf(date).toLowerCase() !== m[1].toLowerCase()) continue;
+                (days[venue] ||= []).push(date);
+                const lines = cells[1].split(/<\/p>|<br\s*\/?>/i).map(strip).filter(Boolean);
+                const free = lines.some(l => /^\*\s*free\b/i.test(l));
+                for (const raw of lines) {
+                    // "11:30 a.m. 12:30 p.m. – Public Skate*": the word between the two times was left out
+                    const line = raw.replace(/([ap]\.?\s*m\.?)\s+(\d{1,2}(?::\d{2})?\s*[ap]\.?\s*m\b)/i, '$1 to $2');
+                    const span = toRanges(line), time = new RegExp(TIME_TO_RE.source, 'i').exec(line);
+                    // the name is what follows the time (a note can stand before it); ages as the term's own tables write them, "(16-17yrs)"
+                    const name = !time ? '' : line.slice(time.index + time[0].length).replace(/^[^\p{L}\p{N}(]+/u, '').replace(/[^\p{L}\p{N})+]+$/u, '')
+                        .replace(/(\d+)\s*[–-]\s*(\d+)\s*yrs/i, '$1-$2yrs').replace(/\s+/g, ' ').trim();
+                    const cls = span.length && name ? applyProgramRules(cfg, name) : null;
+                    if (!cls) continue;
+                    const ages = agesFromLabel(name, +m[4]), ar = (cfg.ageRules || []).find(r => r.match.test(name)) || {};
+                    span.forEach(r => rules.push({ venue, activity: cls.activity, weekday: weekdayOf(date), dates: [date], start: r.start, end: r.end,
+                        ageMin: cls.ageMin ?? ages.ageMin ?? ar.ageMin ?? null, ageMax: cls.ageMax ?? ages.ageMax ?? ar.ageMax ?? null,
+                        price: free && /\*/.test(line) ? 0 : cls.price }));
+                }
+            }
+        }
+    }
+    Object.keys(days).forEach(v => { days[v] = [...new Set(days[v])].sort(); });
+    return { rules, days };
+}
+
 /* ================= Whitby's arena tables, U of T's term grids — v3.15 ================= */
 const DATE_SPAN_RE = new RegExp(`(${MONTH_NAMES.join('|')})\\s+(\\d{1,2}),\\s*(\\d{4})\\s*[-–]\\s*(${MONTH_NAMES.join('|')})\\s+(\\d{1,2}),\\s*(\\d{4})`, 'i');
 const SHORT_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -4918,11 +4980,20 @@ async function fetchTablePage(sourceKey, cfg, { get = httpGetText } = {}) {
 }
 
 /** kind 'aurora': the Town of Aurora's skating page → dated sessions. */
-async function fetchAurora(sourceKey, cfg, { get = httpGetText } = {}) {
+async function fetchAurora(sourceKey, cfg, { get = httpGetText, today = torontoDateStr() } = {}) {
     const rules = parseAuroraPage(await get(cfg.url), cfg);
     if (!rules.length) { const e = new Error('no drop-in tables found on the page'); e.code = 'EMPTY'; throw e; }
     console.log(`   📋 ${rules.length} rules: ${describeRules(rules)}`);
-    const records = expandWeekly(cfg, sourceKey, rules);
+    if (cfg.holidayUrl) {
+        // the days its holiday page speaks for are that page's; when it cannot be read the term's own hours stand
+        try {
+            const h = parseAuroraHoliday(await get(cfg.holidayUrl), cfg), days = Object.values(h.days).flat().sort();
+            rules.forEach(r => { r.except = [...(r.except || []), ...(h.days[r.venue] || [])]; });
+            rules.push(...h.rules);
+            console.log(`   🎄 holiday page: ${h.rules.length} sessions${days.length ? `, ${days[0]} to ${days[days.length - 1]}` : ''}`);
+        } catch (e) { console.warn(`   ⚠️ ${sourceKey}: its holiday page could not be read (${errorText(e)})`); }
+    }
+    const records = expandWeekly(cfg, sourceKey, rules, today);
     console.log(`   ✅ ${sourceKey}: ${records.length} sessions over next ${cfg.daysAhead} days`);
     return records;
 }
@@ -6212,7 +6283,7 @@ module.exports = { parseLendingPage, parseLendingFeed, lendingCalendarId, lendin
     fetchExternalSources, networkUp, waitForNetwork, settleNetwork, errorText, neverAnswered, sourceSite, keptResult, fetchManual, sitemapLastmod,
     calendarPictures, checkCalendarReading, fetchCalendarImage, CANLAN_PROGRAMS,
     addWhy, ajaxPrices, gradesIn, parseProgramTables, readSheet, whitbyOneOffs, fetchScraped, keptAfterFailure, icsEsc,
-    toRanges, dateRangeIn, datesIn, agesFromLabel, parseDayGridText, parseAuroraPage, fetchAurora, listedDates, parseWhitbyPage, parseUoftPage, expandWeekly,
+    toRanges, dateRangeIn, datesIn, agesFromLabel, parseDayGridText, parseAuroraPage, parseAuroraHoliday, fetchAurora, listedDates, parseWhitbyPage, parseUoftPage, expandWeekly,
     seasonPhase, readSource, sourceMeta, venueRecords, manualRecords, runReader, foldTwinRinks, markSuperseded, sentenceFrom, rinkSeasonal, RINK_AKA, RINK_TWINS,
     verifyReading, readAlerts, fetchAlerts, readerKey, readerWants, readerUserMessage, readerCreds, readerTiers, readerErrorKind, readerScrub, READER_SCHEMA, READER_VERSION, inferKinds, inOutdoorLull,
     cleanPhone, phonesByLocation, applyPhones, addPhones,
