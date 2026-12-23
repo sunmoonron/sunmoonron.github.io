@@ -134,7 +134,7 @@ window.SkateAlerts = (() => {
             }
             await liveJob;
             loaded = true; // don't block rendering — site just shows no alerts
-            listeners.forEach(cb => { try { cb(); } catch {} });
+            listeners.forEach(cb => { try { cb(); } catch (e) { console.error(e); } });
             inFlight = null;
         })();
         return inFlight;
@@ -538,7 +538,25 @@ window.SkateAlerts = (() => {
      *   { level: 'closed'|'warning'|'note', kind, lead, reason, text, padOnly, postedDate, alerts:[…] }
      * `lead` is the bold opening of the banner; `kind` names the rule that fired.
      */
+    /**
+     * v3.57: a session nobody can vouch for, from a rink's own page. `Holiday`: the page gives weekly hours and not a word
+     * about that holiday (the arenas that say "No public skate on December 25th" are simply not listed that day).
+     * `StaleSince`: the page has not been readable since then, and what is listed is from before. Neither is hidden, and
+     * neither is shown as certain: "Call to confirm", with the number, as for an old open-ended City notice.
+     */
+    function venueDoubt(p) {
+        if (!p.Holiday && !p.StaleSince) return null;
+        const text = p.StaleSince
+            ? `We have not been able to read this rink's page since ${fmtDay(p.StaleSince)}, so this time may have changed.${p.Holiday ? ` It is also ${p.Holiday}.` : ''} Call the rink or check its page before you go.`
+            : `It is ${p.Holiday}, and this rink's page gives only its usual weekly hours. This session may be cancelled or shortened. Call the rink or check its page before you go.`;
+        return { level: 'warning', kind: 'unconfirmed', lead: 'Call to confirm', padOnly: false, own: true, reason: '', text, postedDate: '', alerts: [] };
+    }
+    /** What a session's banner says: the City's word first, then a doubt of the rink's own page. A grey City note gives way to a doubt. */
     function forProgram(p) {
+        const city = cityVerdict(p);
+        return city && city.level !== 'note' ? city : venueDoubt(p) || city;
+    }
+    function cityVerdict(p) {
         const locId = p['Location ID'] != null ? String(p['Location ID']) : null;
         if (!locId) return null;
         const alerts = byLocation[locId] || [];

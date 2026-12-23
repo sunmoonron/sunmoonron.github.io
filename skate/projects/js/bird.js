@@ -589,6 +589,9 @@ window.SkateBird = (() => {
             if (window.SkateUI && SkateUI.Popover) SkateUI.Popover.open(btn, menu(), 'The blue jay');
         });
         window.addEventListener('scroll', hush, { capture: true, passive: true });
+        // v3.57: tapping anything else is moving on: an ordinary line leaves too, instead of lying over the search box and
+        // Filters for its twelve seconds. (Seen before the tap's own work: a line that tap brings up is not touched.)
+        document.addEventListener('click', (e) => { if (!pointing && !bubble.contains(e.target)) hush(); }, true);
         window.addEventListener('resize', () => { hush(); stopAct(); if (!atHome && flyer) home(); });
         document.addEventListener('visibilitychange', () => { mood(); if (document.visibilityState !== 'visible') stopAct(); });
         setInterval(mood, 60000);

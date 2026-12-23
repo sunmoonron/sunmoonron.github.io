@@ -119,13 +119,13 @@ window.SkateWeather = (() => {
                 lastOkAt = Date.now();
                 fails = 0; nextTryAt = 0;
                 keep();
-                listeners.forEach(cb => { try { cb(current); } catch {} });
+                listeners.forEach(cb => { try { cb(current); } catch (e) { console.error(e); } });
             } catch (e) {
                 fails++;
                 const wait = e.waitMs || WAITS_MS[Math.min(fails, WAITS_MS.length) - 1];
                 nextTryAt = Date.now() + wait;
                 console.warn(`[SkateWeather] skipped: ${e.message}. Next try in ${Math.round(wait / 60000)} min${current ? '; showing the last reading meanwhile' : ''}.`);
-                if (current && !fresh(current)) { current = null; listeners.forEach(cb => { try { cb(null); } catch {} }); }   // too old to show
+                if (current && !fresh(current)) { current = null; listeners.forEach(cb => { try { cb(null); } catch (e) { console.error(e); } }); }   // too old to show
             } finally {
                 inFlight = null;
             }

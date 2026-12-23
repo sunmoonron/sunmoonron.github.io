@@ -21,7 +21,7 @@ test.describe('free skates', () => {
         await expect(page.locator('.facts-badge.lend')).toHaveCount(0);
         await expect(page.locator('.day-lend')).toHaveCount(0);
         await page.click('#btn-rinks');
-        await page.click('#btn-lending');
+        await app.tap('#btn-lending');
         await expect(page.locator('#lending-modal')).toBeVisible();
         await expect(page.locator('#lending-body')).toContainText('could not be loaded');
         await app.noErrors();
@@ -32,7 +32,7 @@ test.describe('free skates', () => {
         await app.open();
         await expect(page.locator('.facts-badge.lend', { hasText: /\d/ })).toHaveCount(0);       // no van hours on any session
         await page.click('#btn-rinks');
-        await page.click('#btn-lending');
+        await app.tap('#btn-lending');
         const body = page.locator('#lending-body');
         await expect(body).toContainText('free skates, helmets and skating aids');
         await expect(body.locator('.lend-note')).toContainText('The van starts on');
@@ -108,7 +108,7 @@ test.describe('free skates', () => {
         await expect(page.locator('.facts-badge.lend')).toHaveCount(0);
         await expect(page.locator('.day-lend')).toHaveCount(0);
         await page.click('#btn-rinks');
-        await page.click('#btn-lending');
+        await app.tap('#btn-lending');
         await expect(page.locator('#lending-body')).toContainText('No upcoming stops');
         await app.noErrors();
     });

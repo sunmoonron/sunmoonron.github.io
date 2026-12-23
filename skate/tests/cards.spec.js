@@ -278,6 +278,7 @@ test.describe('room for the list and the map on a phone', () => {
             expect(await page.evaluate(() => document.getElementById('jay').parentElement.className)).toBe('top-brand');   // a wide screen keeps its header, and the bird its twig
         }
         // far out the pins are small dots; the canvas says how far out it is
+        await expect(page.locator('#map-canvas')).toHaveAttribute('data-zoom', /./);
         const zoom = await page.locator('#map-canvas').getAttribute('data-zoom');
         expect(['far', 'mid', 'near']).toContain(zoom);
         const dot = await page.locator('.rink-pin:not(.off)').first().evaluate(e => Math.round(e.getBoundingClientRect().width));

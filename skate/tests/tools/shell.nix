@@ -5,9 +5,10 @@
 # Playwright's own downloaded browsers do not start on NixOS. nixpkgs builds the same ones
 # (playwright-driver.browsers) for exactly one Playwright version, and that version has to be the one in
 # package-lock.json: the shell says so when the two drift apart.
-{ pkgs ? import <nixpkgs> { } }:
+# `--arg engines true` adds the other two: Safari's (WebKit) and Firefox's (tools/engines.config.js).
+{ pkgs ? import <nixpkgs> { }, engines ? false }:
 let
-  browsers = pkgs.playwright-driver.browsers.override { withFirefox = false; withWebkit = false; };
+  browsers = pkgs.playwright-driver.browsers.override { withFirefox = engines; withWebkit = engines; };
   # The tests measure text (does a word fit its button, is a row one line), and the server has a single font.
   # Inter stands in for the system font of a Mac or an iPhone (the nearest free face to it); an emoji font and
   # symbol fonts sit behind it for ☆ ↗ ⛸ and the like.

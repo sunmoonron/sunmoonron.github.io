@@ -76,14 +76,33 @@ window.SkateUI = (() => {
         document.body.appendChild(c);
         return c;
     }
+    /* Where notices go (v3.57). They used to come up at the top right, on top of the search box, Filters and List /
+       Calendar / Map, and held every tap there for as long as they stayed (2 to 7 seconds): "Filters sometimes does not
+       open". Now they stand at the bottom left, beside the blue jay's ride to the top; on the message box in a chat (on
+       whatever carries data-toast-floor); above a phone's keyboard; and at the top left over a dialog, whose buttons are
+       at the bottom. Looked at again while one is up, since a dialog can open under it. */
+    let toastWatch = 0;
+    function placeToasts() {
+        const c = document.getElementById('toast-container');
+        if (!c || !c.childElementCount) { clearInterval(toastWatch); toastWatch = 0; return; }
+        c.classList.toggle('over', !!Modal.any());
+        const vv = window.visualViewport;
+        const keyboard = vv && vv.scale < 1.02 ? innerHeight - vv.height - vv.offsetTop : 0;
+        const floors = [...$$('[data-toast-floor]')].map(n => n.getBoundingClientRect()).filter(r => r.height > 0).map(r => innerHeight - r.top);
+        c.style.setProperty('--floor', `${Math.max(0, Math.round(Math.max(keyboard, ...floors)))}px`);
+    }
+    for (const what of ['click', 'keydown']) document.addEventListener(what, () => { if (toastWatch) requestAnimationFrame(placeToasts); }, true);      // a tap or Escape opened or closed a dialog under it
     function toast(message, type = 'info', duration = 4000, onClick = null) {
         const node = document.createElement('div');
         node.className = `toast toast-${type}` + (onClick ? ' toast-click' : '');
         node.innerHTML = `<span></span><button aria-label="Dismiss">✕</button>`;
         node.querySelector('span').textContent = message;
-        node.querySelector('button').onclick = () => node.remove();
-        if (onClick) node.querySelector('span').onclick = () => { node.remove(); onClick(); };
-        toastContainer().appendChild(node);
+        node.onclick = (e) => { node.remove(); if (onClick && e.target.tagName === 'SPAN') onClick(); };      // a tap anywhere on it puts it away
+        const c = toastContainer();
+        if (c.childElementCount > 1) c.firstElementChild.remove();       // five rinks starred in a row are not five notices: the last two
+        c.appendChild(node);
+        placeToasts();
+        if (!toastWatch) toastWatch = setInterval(placeToasts, 200);
         setTimeout(() => node.classList.add('show'), 10);
         setTimeout(() => { node.classList.remove('show'); setTimeout(() => node.remove(), 300); }, duration);
     }

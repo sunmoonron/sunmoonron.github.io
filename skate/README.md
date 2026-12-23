@@ -139,6 +139,11 @@ emits the exact `filter-chip`/`data-*` contract), `fillSelect`, `Popover`
 `Modal` (open/close/any + overlay-click dismissal with an `onDismiss`
 hook), and **`delegate(container, table)`** — one click listener per
 container, a `[selector, handler]` table, first `closest()` match wins.
+`toast(message, type, ms, onClick)` is the one-line notice. v3.57: it stands
+at the bottom left, clear of every bar (it used to lie over the search box and
+Filters and swallow their taps for 2 to 7 seconds); on whatever carries
+`data-toast-floor` (a chat's message box); above a phone's keyboard; and at the
+top left while a dialog is open, whose buttons are at the bottom.
 
 **`projects/js/app.js`** — `window.SkateApp`, the application layer.
 Internal structure:
@@ -151,7 +156,12 @@ Internal structure:
   bookkeeping. Types, cities, paid, scope and order persist via
   `SkateSettings`; day, age, saved-only and ended-shown are per visit.
   Module-owned state (messages, rosters, votes) stays in the modules; `S`
-  is only what the *UI* needs to remember.
+  is only what the *UI* needs to remember. **One key, one owner**: from
+  v3.48 to v3.56 the search inside a chat kept its state in `S.search`, the
+  schedule's search box; the next redraw of a chat set it to null and every
+  filter threw from then on (it is `S.chatFind` now). The listeners of
+  settings, alerts, geo, live and weather log what they catch, so a test's
+  `noErrors()` sees it: that one had been caught in silence.
 - **`P`** — program field helpers (the city JSON has inconsistent column
   names like `Activity` vs `Activity Title`) plus the classifiers:
   `category` (keyword table → hockey/leisure/…/other), `subType` (title
@@ -185,6 +195,18 @@ Internal structure:
   cheap full re-renders of a region; the one guard worth knowing is the
   **votes snapshot** — programs only re-render on chat updates when a
   vote actually changed, so typing in chat doesn't repaint the schedule.
+  The schedule's list is the exception (v3.57, `drawRows`): each row's
+  markup is compared with what it was and only the changed ones are made
+  again, so an unfolded notice stays unfolded and a redraw is cheap. A card's
+  buttons find their session through the card (`sessionOf`), never by an
+  index. "Show all" (`S.flow`) makes 60 more as the end comes near.
+- **Search (v3.57, `searchCheck`)** — title, kind, rink and its other names,
+  street, area, city and postal code, folded to plain words (no accents,
+  capitals, apostrophes). The words as typed first; if nothing at all reads
+  like that, each on its own in any order. A search that finds nothing says
+  why (`emptySearch`): the sessions are behind other filters (how many, one
+  tap shows them for this visit), or the rink has none listed, with its
+  page's own reason (`why` in rinks.json). The map's rink search says the same.
 - **`Menus`** + **`A(id, vars)`** — context menus as ordered lists of
   action-ids; `A()` resolves the label template from `config.actions`,
   availability and handlers stay in code.
@@ -641,7 +663,9 @@ persistence in `chat-v2.js`.
 funnels through `formatClock/formatWhen`, so the toggle applies
 everywhere at once), `displayName`, the persisted filter state, theme,
 section visibility and privacy toggles (see the localStorage map). Fires
-`onChange` so the UI repaints. (`experience` lingers from the retired
+`onChange` so the UI repaints. `setAll({…}, { quiet })` (v3.57) changes several
+at once: saved once, announced once or, for a caller that draws by itself, not
+at all. One by one, a tap on Hockey drew the schedule eight times. (`experience` lingers from the retired
 new-skater question and only grandfathers old installs past setup.)
 
 **`projects/js/refresh.js`** — `SkateRefresh`, the cleverest small file:
@@ -922,9 +946,9 @@ Whitchurch-Stouffville and Ajax from the PDFs their towns publish (kind
 `pdf`: discovered from the listing page each run, `pdftotext -layout`,
 a weekday-grid parser for Stouffville's sheet and a weekday-lines parser
 for Ajax's flipbook, "Unavailable" dates honoured); Pickering from the
-plain tables on pickering.ca (kind `html-grid`, season dates and the
-cancellation list read from the surrounding text, free); Moss Park Arena
-scraped from their site. Every scraped or PDF source is marked
+plain tables on pickering.ca (kind `html-grid`, `parseProgramTables`: a table per program with
+its dates, cancellations at the foot, free until the fee list's own start
+date); Moss Park Arena scraped from their site. Every scraped or PDF source is marked
 `Unverified`. Researched and *not* wired: Richmond Hill's other arenas
 only exist as weekly activity patterns, and Oshawa's Harman Park Arena
 had no fall ice published (see `docs/data-sources/`)), `rinks.json` (every indoor/outdoor
@@ -944,7 +968,8 @@ content changes or the 2-hour heartbeat is due), **`live-check.json`**
 `fetch-skate-data.js` in CI; treated as read-only by the app.
 External program records reuse the exact city field names plus
 `Source / ExternalId / Paid / Price / RegistrationUrl / InfoUrl /
-Unverified / Lat / Lng` — adding a venue is a config entry in
+Unverified / Lat / Lng`, and since v3.57 `Holiday` and `StaleSince` when
+nobody can vouch for a session (below) — adding a venue is a config entry in
 `EXTERNAL_SOURCES` at the top of `fetch-skate-data.js` (an optional
 `ANTHROPIC_API_KEY` secret upgrades the Moss Park scrape to an LLM parse;
 the regex parser is the always-on fallback). `node fetch-skate-data.js
@@ -952,6 +977,22 @@ the regex parser is the always-on fallback). `node fetch-skate-data.js
 the way to develop a parser. The two PDF sources need `pdftotext`
 (poppler); the workflow apt-installs it, and without it they fail
 cleanly and keep their previous rows like any other failed source.
+
+**Holidays and pages that stop answering (v3.57) — the Christmas lesson.**
+Weekly hours used to be repeated straight through the holidays: on 2026-12-23
+the app listed shinny at Don Beer Arena and skating in Bolton on Christmas Day,
+with "No public skate on December 25th" on the page. Now: a date the page calls
+off is not listed (`offDates`: "No public skate on …", "No skate on stat
+holidays"); a date it gives hours for is certain; any other session of a weekly
+pattern that falls on a holiday (`holidayOf`: the public holidays, Easter's
+days, Christmas Eve, Boxing Day, New Year's Eve) is kept with `Holiday: 'Christmas
+Day'`. A town that posts several sheets at once (fall, holiday, winter) has all
+of them read (`discover.all`), and on a day two of them cover the shorter one
+wins. Rows kept because a source could not be read carry `StaleSince` after 36
+hours. The app shows both as "Call to confirm" (`venueDoubt` in alerts.js), never
+hidden, never plain. A rink with nothing listed carries its page's reason as
+`why` (`addWhy`). Not to be trusted: a table a page hides (Brampton's outdoor
+page has an old holiday table in an `ms-hide` block).
 
 **The live cross-check (`live-check.json`, v3.1) — the Malvern lesson.**
 The City's open-data drop-in export is refreshed *weekly* and lags the
@@ -1086,17 +1127,17 @@ tradeoff of accountless.
   lines, like Ajax's), `programs` rules for names, ages, prices and
   `skip`, `venues{}` and `unverified: true`. Test with `--only=`; the
   season range on the sheet bounds the expansion, `grid.stopAt` ends the
-  grid before the fee tables.
+  grid before the fee tables. `discover.all: true` when the town posts a
+  sheet per season and one for the holidays: every match is read.
 - **Add an Intelligenz booking site** — kind `intelligenz` with `base`,
   `venues{}` carrying each arena's `guid` (from its VenueClasses link),
   `activityMatch` to drop the yoga and pilates on the same page, and
   `programs` price rules; the fetcher keeps the Queue-it cookies across
   the redirect chain by itself.
-- **Add an HTML weekday grid** — kind `html-grid`: `url`, `venues{}`
-  (+ `venueAliases` for the short names the page uses), `programs`
-  renames, `seasons` (a label regex per program group → the date range
-  that follows it) and `cancelGroups` (label regex → program regex under
-  "Cancellation Dates"; venue-qualified lines apply to that venue only).
+- **Add a town with plain HTML tables** — kind `html-grid`, Pickering: `url`, `venues{}`
+  (+ `venueAliases` for the short names the page uses), `programs` for
+  names, ages and prices, and a small pure parser that turns the tables into
+  weekly rules or dated ones (`dates: […]`) for `expandWeekly`.
 - **Add a weather spot** — a row in `config.weatherSpots`.
 - **Change relays** — `RELAYS` in `nostr-core.js` (chat/guides) and in
   `refresh.js` (must overlap with what the GitHub Action polls). The

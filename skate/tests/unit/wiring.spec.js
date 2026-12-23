@@ -62,7 +62,7 @@ const policyOf = (html) => {
 };
 const SCRIPTS = fs.readdirSync(path.join(ROOT, 'projects', 'js')).filter(f => f.endsWith('.js'));
 // addresses that are only ever links (a tap leaves the app), never asked for anything by the page
-const LINKS_ONLY = ['calendar.google.com', 'github.com', 'open-meteo.com', 'open.toronto.ca', 'outlook.live.com', 'sunmoonron.github.io', 'www.google.com', 'www.openstreetmap.org', 'www.toronto.ca'];
+const LINKS_ONLY = ['calendar.google.com', 'github.com', 'leafletjs.com', 'open-meteo.com', 'open.toronto.ca', 'outlook.live.com', 'sunmoonron.github.io', 'www.google.com', 'www.openstreetmap.org', 'www.toronto.ca'];
 test('the page names every address the app talks to, and no other', () => {
     const p = policyOf(read('index.html'));
     const allowed = new Set([...p['connect-src'], ...p['img-src']].filter(x => /^\w+:\/\//.test(x)));

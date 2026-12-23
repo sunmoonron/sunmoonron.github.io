@@ -99,7 +99,7 @@ function buildData() {
 }
 
 const DEFAULT_SETTINGS = {
-    setupDone: true, tourDone: true, heartHintDone: true, installSeen: true, mapAsked: true, mapTipDone: true, lastSeenVersion: '3.56',
+    setupDone: true, tourDone: true, heartHintDone: true, installSeen: true, mapAsked: true, mapTipDone: true, lastSeenVersion: '3.57',
     showGuides: false, showChats: false, timeFormat: '12h', freeOnly: false, rinkScope: 'all', myRinks: [], sort: 'time',
     cities: ['Toronto'], typeSel: { leisure: 'all', figure: 'all', other: 'all', adapted: 'all', ringette: 'all', speed: 'all' },
     invisible: false, dmsAllowed: true, notifyDesktop: false
@@ -129,7 +129,7 @@ async function prepare(page, context, { theme = 'light', settings = {} } = {}) {
     page.on('console', (m) => {
         if (m.type() !== 'error') return;
         const t = m.text();
-        if (/Content Security Policy/i.test(t)) { errors.push(`blocked by the page's policy: ${t}`); return; }   // v3.52: never an expected miss, whatever address it names
+        if (/Content.Security.Policy/i.test(t)) { errors.push(`blocked by the page's policy: ${t}`); return; }   // v3.52: never an expected miss, whatever address it names
         if (/net::ERR_|Failed to load resource|open-meteo|tile\.openstreetmap/.test(t)) return;   // aborted on purpose
         errors.push(`console: ${t}`);
     });
@@ -165,6 +165,18 @@ async function prepare(page, context, { theme = 'light', settings = {} } = {}) {
             await page.goto(path);
             await page.waitForSelector('.program-item, #program-list .loading', { timeout: 20000 });
             await page.waitForFunction(() => /\d+ sessions?/.test(document.getElementById('status-data')?.textContent || ''), null, { timeout: 20000 });
+        },
+        /** Tap something further down a list the way a person does: bring it on screen, let everything come to rest, then tap.
+         *  (v3.57: Safari's engine scrolls on a thread of its own. A tap in the same instant as the scroll goes down on the
+         *  button, comes up on what slid under it, and opens nothing.) */
+        async tap(sel) {
+            await page.locator(sel).scrollIntoViewIfNeeded();
+            await page.waitForFunction((q) => {
+                const y = Math.round(document.querySelector(q).getBoundingClientRect().top), was = window.__rest;
+                if (!was || was.q !== q || was.y !== y) { window.__rest = { q, y, since: performance.now() }; return false; }
+                return performance.now() - was.since > 200;
+            }, sel, { timeout: 15000 });
+            await page.click(sel);
         },
         async noErrors() { base.expect(errors, 'console / page errors').toEqual([]); },
         /** Bring a section on screen: a tab on phones / narrow windows, already a column at ≥ 1100 px. */

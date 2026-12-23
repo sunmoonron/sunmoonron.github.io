@@ -62,9 +62,11 @@ window.SkateApp = (() => {
         chatAtBottom: null,  // v3.49.1: is the reader at the bottom of the thread (null: not scrolled yet)
         followNext: false,   // v3.49.1: the next paint goes to the bottom (you just sent something)
         programs: [], filtered: [], limit: 30, paidMatching: 0,
+        flow: false,                   // v3.57: "Show all" was tapped: more cards are made as the end of the list comes near (flowMore)
         facts: null,   // v3.7 venue-facts.json (rentals / admission / helmets per rink key)
         lending: null, // v3.11 lending.json (free skates: the City's lending van + other confirmed options)
         search: '', showPast: false, age: null, savedOnly: false,
+        chatFind: null,                // the search inside a conversation ({ conv, q, hits, at }): its own key, never S.search
         // v3.2 filters. Persisted: types {cat: 'all' | [subtype…]} ({} = every
         // type), cities ([] = everywhere), paidVisible, rinkScope, sort.
         // Session-only: day, age, savedOnly, showPast, nearRink.
@@ -1351,6 +1353,57 @@ window.SkateApp = (() => {
         // part of the status line turns to ⚠️ with a count, and its sheet names every source.
     };
 
+    /* v3.57: the list is drawn row by row. It used to be emptied and rebuilt whole each time (every tap, every star, once a
+     * minute): a notice someone had unfolded folded itself again, whatever the mouse rested on flashed, and with "Show all"
+     * a phone stood still for eight seconds each time. Now a row whose markup has not changed is left alone, and only the
+     * others are made. The same idea as keepRows in the chat, for a list too long to build twice.
+     */
+    /**
+     * v3.57: a search that found nothing: why. Sessions that match but sit behind the other filters are counted, one tap
+     * away; a rink with nothing listed says what its own page gives as the reason (rinks.json `why`: "Its December 2026
+     * calendar has no skates left: …"). "No sessions match" for the Ford Performance Centre looked like a page nobody read.
+     */
+    function emptySearch() {
+        if (!S.search && !S.nearRink) return '';
+        const finds = searchCheck(S.search), now = Date.now(), what = S.nearRink ? S.nearRink.name : `“${S.search}”`;
+        const n = S.programs.filter(p => (!finds || finds(p)) && (!S.nearRink || P.locKey(p) === S.nearRink.key) && !SkateAlerts.isDropped(p) && SkateTime.status(p, now).phase !== 'ended').length;
+        if (n) return `${n} session${n === 1 ? '' : 's'} for ${escapeHtml(what)}, but your other filters hide ${n === 1 ? 'it' : 'them'}. <button class="flink" data-search-only="1">Show ${n === 1 ? 'it' : 'them'}</button>`;
+        const q = foldText(S.search);
+        const rinks = S.nearRink ? [SkateGeo.rinkByLocation(S.nearRink.key)].filter(Boolean) : q ? SkateGeo.rinks.filter(r => rinkMatchesQuery(r, q)) : [];
+        if (!rinks.length || rinks.length > 4) return '';
+        const site = (r) => { const m = /^https?:\/\/(?:www\.)?([^/]+)/.exec(r.website || ''); return m ? ` <a class="verify-link" href="${escapeHtml(r.website)}" target="_blank" rel="noopener">${escapeHtml(m[1])} ↗</a>` : ''; };
+        return rinks.map(r => `<strong>${escapeHtml(r.name)}</strong> has no drop-in sessions listed right now.${typeof r.why === 'string' && r.why ? ` ${escapeHtml(r.why)}` : ''}${site(r)}`).join('<br><br>');
+    }
+    let drawn = [];                       // what the list holds: { key, html, node } per row, in order
+    const sessionOf = new WeakMap();      // a card on screen → its session (asked again at each drawing: a kept card may be from data since reloaded)
+    function drawRows(list, rows) {
+        const make = (html) => { const t = document.createElement('template'); t.innerHTML = html; return t.content; };
+        const whole = !drawn.length || drawn[0].node.parentNode !== list || list.childElementCount !== drawn.length;      // the first drawing, or something else was written here ("Loading…")
+        if (whole) {
+            list.replaceChildren(make(rows.map(r => r.html).join('')));
+            rows.forEach((r, i) => { r.node = list.children[i]; });
+        } else {
+            const old = new Map(drawn.map(r => [r.key, r]));
+            const fresh = rows.filter(r => { const was = old.get(r.key); if (was && was.html === r.html) { r.node = was.node; return false; } return true; });
+            if (fresh.length) { const made = [...make(fresh.map(r => r.html).join('')).children]; fresh.forEach((r, i) => { r.node = made[i]; }); }
+            const stay = new Set(rows.map(r => r.node));
+            drawn.forEach(r => { if (!stay.has(r.node)) r.node.remove(); });
+            let at = list.firstElementChild;
+            rows.forEach(r => { if (r.node === at) at = at.nextElementSibling; else list.insertBefore(r.node, at); });
+        }
+        rows.forEach(r => { if (r.p) sessionOf.set(r.node, r.p); });
+        drawn = rows;
+    }
+    /** "Show all": the rest comes in as it is scrolled to. Drawing 4,000 cards at once (11,000 with every city) froze a phone for ten seconds. */
+    const FLOW_STEP = 60, FLOW_AHEAD = 2000;       // cards at a time; how far above the end (px) the next ones are made
+    function flowMore() {
+        if (!S.flow || S.calMode || S.mapMode || S.limit >= S.filtered.length) return;
+        const end = $('show-more').getBoundingClientRect();
+        if (end.height && end.top > innerHeight + FLOW_AHEAD) return;
+        S.limit += FLOW_STEP;
+        Render.programs();
+    }
+
     Render.programs = function () {
         const { filtered } = S;
         const chatState = (window.SkateChat && SkateChat.booted) ? SkateChat.getState() : null;   // v3.8: the chat code may not be loaded
@@ -1373,7 +1426,8 @@ window.SkateApp = (() => {
         const list = $('program-list');
         if (!filtered.length) {
             const paidOnly = !S.paidVisible && S.paidMatching > 0;
-            const empty = S.savedOnly ? 'Nothing saved yet. Tap ♡ on any session to keep it here.'
+            const why = S.savedOnly ? '' : emptySearch();
+            const empty = why ? why : S.savedOnly ? 'Nothing saved yet. Tap ♡ on any session to keep it here.'
                 : (S.day === 'today' && !S.search && !S.nearRink) ? 'No more sessions today. <button class="flink" data-day-tomorrow="1">See tomorrow</button>'
                 : paidOnly ? `All ${S.paidMatching} matching session${S.paidMatching === 1 ? ' is' : 's are'} at paid venues. Switch Free only off in the top bar to show them.`
                 : S.rinkScope === 'mine' ? 'Nothing at your rinks with these filters. Tap the My rinks pill to see every rink.'
@@ -1398,7 +1452,9 @@ window.SkateApp = (() => {
         const grouped = iceGrouped();
         const inDay = new Map(), outDay = new Map();
         if (grouped) filtered.forEach(p => { const m = isOutdoor(p) ? outDay : inDay, d = P.dateStr(p).slice(0, 10); m.set(d, (m.get(d) || 0) + 1); });
-        let html = '', lastDay = null, outHead = false;
+        let lastDay = null, outHead = false;
+        const rows = [], times = new Map();
+        const add = (key, html, p) => { const n = times.get(key) || 0; times.set(key, n + 1); rows.push({ key: n ? `${key}~${n}` : key, html, p }); };
         items.forEach((p, i) => {
             const d = P.dateStr(p).slice(0, 10);
             const nOut = grouped && inDay.get(d) ? (outDay.get(d) || 0) : 0;   // a day with both kinds
@@ -1417,12 +1473,12 @@ window.SkateApp = (() => {
                 // v3.28: a blue chip, not a grey line: it is a button (it jumps down to that day's outdoor rinks)
                 const outLine = nOut ? `<button type="button" class="day-out" data-out-day="${escapeHtml(d)}" title="This day's outdoor rinks are listed after its indoor sessions. Tap to jump there.">Outdoor rinks: ${nOut}<span class="dj-long"> session${nOut === 1 ? '' : 's'}</span> ↓</button>` : '';
                 const jumps = freeLine || outLine ? `<span class="day-jumps${freeLine && outLine ? ' two' : ''}">${freeLine}${outLine}</span>` : '';
-                html += `<li class="day-head${d === todayKey ? ' today' : ''}${first ? ' first' : ''}${first && !jumps ? ' bare' : ''}" data-day="${escapeHtml(d)}"><span class="dh-text">${rel ? `<strong>${rel}</strong> · ` : ''}${escapeHtml(dt)}</span>${jumps}</li>`;
+                add(`day:${d}`, `<li class="day-head${d === todayKey ? ' today' : ''}${first ? ' first' : ''}${first && !jumps ? ' bare' : ''}" data-day="${escapeHtml(d)}"><span class="dh-text">${rel ? `<strong>${rel}</strong> · ` : ''}${escapeHtml(dt)}</span>${jumps}</li>`);
             }
-            if (nOut && !outHead && isOutdoor(p)) { outHead = true; html += `<li class="out-head" data-day="${escapeHtml(d)}">Outdoor rinks · ${nOut} session${nOut === 1 ? '' : 's'}</li>`; }
-            html += Render.programRow(p, i, chatState, now);
+            if (nOut && !outHead && isOutdoor(p)) { outHead = true; add(`out:${d}`, `<li class="out-head" data-day="${escapeHtml(d)}">Outdoor rinks · ${nOut} session${nOut === 1 ? '' : 's'}</li>`); }
+            add(P.id(p), Render.programRow(p, i, chatState, now), p);
         });
-        list.innerHTML = html;
+        drawRows(list, rows);
         list.dataset.firstDay = items.length ? P.dateStr(items[0]).slice(0, 10) : '';
         spyDay();
         topButton();                    // a new list starts wherever the panel stands
@@ -1668,6 +1724,7 @@ window.SkateApp = (() => {
 
     Render.showMore = function (left) {
         const wrap = $('show-more');
+        if (S.flow && left > 0) { wrap.innerHTML = `<span class="btn-more-left">${left} more as you scroll</span>`; return; }
         wrap.innerHTML = left > 0
             ? `<button class="btn-more" data-more="30">Show ${Math.min(30, left)} more <span class="btn-more-left">· ${left} left</span></button>` +
               (left > 30 ? `<button class="btn-more all" data-more="all">Show all ${left}</button>` : '')
@@ -1811,7 +1868,7 @@ window.SkateApp = (() => {
         // Schedules read from a PDF or website have no live feed: say so, calmly.
         // v3.12: an outdoor rink's own hours are as official as it gets; what they cannot know is tomorrow's weather.
         const outdoorSrc = !!CFG.sourceInfo[p.Source]?.outdoor;
-        const unverifiedHtml = p.Unverified ? `<div class="alert-banner unverified"><strong>${outdoorSrc ? 'Outdoor ice' : 'Unverified'}.</strong> ${outdoorSrc ? `Hours read from ${escapeHtml(site)}. It closes in warm, wet or very cold weather. Check before you go` : `Read from ${escapeHtml(site)}, no live feed. Check before you go`}${p.InfoUrl ? `: <a href="${escapeHtml(p.InfoUrl)}" target="_blank" rel="noopener">${escapeHtml(site)} ↗</a>` : '.'}</div>` : '';
+        const unverifiedHtml = p.Unverified && !(alert && alert.own) ? `<div class="alert-banner unverified"><strong>${outdoorSrc ? 'Outdoor ice' : 'Unverified'}.</strong> ${outdoorSrc ? `Hours read from ${escapeHtml(site)}. It closes in warm, wet or very cold weather. Check before you go` : `Read from ${escapeHtml(site)}, no live feed. Check before you go`}${p.InfoUrl ? `: <a href="${escapeHtml(p.InfoUrl)}" target="_blank" rel="noopener">${escapeHtml(site)} ↗</a>` : '.'}</div>` : '';
 
         // Price as a price tag; notes (residents-only, age tiers) as a wrapping line
         const srcInfo = CFG.sourceInfo[p.Source];
@@ -1881,7 +1938,7 @@ window.SkateApp = (() => {
                 text = isFavorite ? '♥' : '♡';
                 extraCls = isFavorite ? ' active' : (idx === 0 && S.heartHint ? ' nudge' : '');
             }
-            return `<button data-act="${a.act}" data-idx="${idx}" class="${a.cls}${extraCls}" title="${title}" aria-label="${title}">${text}</button>`;
+            return `<button data-act="${a.act}" class="${a.cls}${extraCls}" title="${title}" aria-label="${title}">${text}</button>`;
         }).join('');
 
         const city = P.city(p);
@@ -2521,7 +2578,7 @@ window.SkateApp = (() => {
             $('btn-chat-sticker').innerHTML = `<img src="${SkateStickers.url('love')}" alt="" width="28" height="28" draggable="false">`;
             $('btn-chat-sticker').dataset.drawn = '1';
         }
-        if (S.search && S.search.conv === convKey) Actions.searchMark(false); else if (S.search) Actions.closeSearch();
+        if (S.chatFind && S.chatFind.conv === convKey) Actions.searchMark(false); else if (S.chatFind) Actions.closeSearch();
         if (isReq) $('chat-request-text').textContent = `${activeDmThread.name || 'Someone'} wants to message you. Photos and links stay off until you accept.`;
         // scroll position + jump-to-latest pill
         S.lastVisibleCount = visible.length;
@@ -2680,7 +2737,7 @@ window.SkateApp = (() => {
     }
 
     /** Lower case, no accents or punctuation: "Étienne-Brûlé" is found by "etienne brule". */
-    const foldText = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    const foldText = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’‘`´]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();      // "Joshua's", "Joshua’s" and "joshuas" are one word
     const rinkHay = new WeakMap();   // rink → its searchable text, built once
     /** The rink search: every word typed must appear in the name, area, city, address or postal code. */
     function rinkMatchesQuery(r, q) {
@@ -2760,7 +2817,8 @@ window.SkateApp = (() => {
         const alertText = !flag ? '' : flag.level === 'closed' ? `likely closed${flagWhen === 'today' ? '' : ' ' + flagWhen.replace(/^on /, '')}` : 'alert';
         const alertTitle = !flag ? '' : `${flag.label}${flag.n ? `, ${flagWhen}` : ''}${flag.said ? `: ${flag.said}` : ''}. The sessions in the list say more.`;
         const dead = !sessions && !m.paid;
-        const sig = [r.name, also, akaTitle, season, seasonTitle, meta, label, total, dead ? 1 : 0, starred ? 1 : 0, alertText, alertTitle].join('\u0001');
+        const why = !total && typeof r.why === 'string' ? r.why : '';     // v3.57: what its own page gives as the reason
+        const sig = [r.name, also, akaTitle, season, seasonTitle, meta, why, label, total, dead ? 1 : 0, starred ? 1 : 0, alertText, alertTitle].join('\u0001');
         const hit = rinkRowCache.get(key);
         if (hit && hit.sig === sig) return hit.node;
 
@@ -2778,7 +2836,8 @@ window.SkateApp = (() => {
                 ...(also ? [el('span', { class: 'rink-aka', title: akaTitle }, [` (${also})`])] : []),
                 ...(season ? [el('span', { class: 'rink-season', title: seasonTitle }, [season])] : []),
                 ...(flag ? [el('span', { class: 'rink-alert' + (flag.level === 'closed' ? ' shut' : ''), title: alertTitle }, [alertText])] : [])]),
-            el('span', { class: 'rink-meta' }, [meta])
+            el('span', { class: 'rink-meta' }, [meta]),
+            ...(why ? [el('span', { class: 'rink-meta rink-why' }, [why])] : [])
         ]));
         const sessionsBtn = el('button', {
             class: 'btn-small rink-sessions', dataset: { locFilter: key, locName: r.name },
@@ -2909,7 +2968,12 @@ window.SkateApp = (() => {
         }
         others.slice(0, RINK_ROWS_MAX).forEach(r => parts.push({ key: String(r.locationid), node: rinkRowNode(r, mine) }));
         if (others.length > RINK_ROWS_MAX) parts.push({ hint: `${q ? 'The best' : 'The first'} ${RINK_ROWS_MAX} of ${others.length}. ${q ? 'Keep typing' : 'Type a name or an area'} to narrow it down.` });
-        if (!rows.length) parts.push({ hint: q ? 'No rink matches that. If it is an address or a postal code, use the line under the box to measure distances from it.'
+        // v3.57: "No rink matches that" was also said of a rink in a town not picked, and of an outdoor one with Indoor on
+        const behind = q && !rows.length ? SkateGeo.rinks.filter(r => rinkMatchesQuery(r, q)).length : 0;
+        if (behind) parts.push({ key: `behind:${behind}`, node: el('p', { class: 'settings-hint' }, [
+            `${behind} rink${behind === 1 ? ' matches' : 's match'}, but your other filters hide ${behind === 1 ? 'it' : 'them'}. `,
+            el('button', { class: 'flink', type: 'button', dataset: { rinksAny: '1' } }, [`Show ${behind === 1 ? 'it' : 'them'}`])]) });
+        else if (!rows.length) parts.push({ hint: q ? 'No rink matches that. If it is an address or a postal code, use the line under the box to measure distances from it.'
             : within ? `No rink within ${within} km of that spot${kind !== 'all' ? ` is ${kind}` : ''}. Try a longer distance.` : 'No rink matches that.' });
         // Another letter of a word that still matches the same rinks in the same order changes
         // nothing on screen: then nothing is moved, and the browser has no layout to redo.
@@ -3344,13 +3408,37 @@ window.SkateApp = (() => {
      * Every filter as its own check (v3.14). The list needs all of them; each part of the
      * Filters sheet counts with all of them but its own (filterFacets).
      */
+    /* v3.57: what the search box looks through: a session's name and kind, its rink (its other names too), street, area,
+     * city and postal code, all as plain words: no capitals, accents or punctuation. "Joshua’s Creek" typed on an iPhone,
+     * which curls the apostrophe, used to find nothing. The words are looked for together as typed; when nothing at all
+     * reads like that, each on its own, in any order ("moss park hockey", "arena moss"), as the map's rink search does.
+     */
+    const foldMemo = new Map(), hayMemo = new WeakMap();
+    const fold = (v) => { const k = String(v || ''); let f = foldMemo.get(k); if (f === undefined) { f = foldText(k); foldMemo.set(k, f); } return f; };      // a few hundred different texts, 13,000 sessions
+    function searchHay(p) {
+        const aka = akaOf(P.locKey(p)).hay, was = hayMemo.get(p);
+        if (was && was.aka === aka) return was.text;
+        const text = [P.activity(p), CAT_LABEL(P.category(p)), P.location(p), aka, p.Address, p.District, P.city(p), p.PostalCode, String(p.PostalCode || '').replace(/\s+/g, '')].map(fold).join('\n');
+        hayMemo.set(p, { aka, text });
+        return text;
+    }
+    let wordsMemo = { q: null };
+    /** The search text → a check for one session (null: nothing to look for). */
+    function searchCheck(text) {
+        const q = foldText(text);
+        if (!q) return null;
+        if (wordsMemo.q !== q || wordsMemo.of !== S.programs || wordsMemo.rinks !== SkateGeo.rinks) wordsMemo = { q, of: S.programs, rinks: SkateGeo.rinks, together: S.programs.some(p => searchHay(p).includes(q)) };
+        if (wordsMemo.together) return (p) => searchHay(p).includes(q);
+        const words = q.split(' ');
+        return (p) => { const hay = searchHay(p); return words.every(w => hay.includes(w)); };
+    }
+
     function filterChecks(opts = {}) {
         const place = opts.place !== false;   // v3.23: false = leave out what picks a place (search text, one rink, my rinks, the distance)
         const mine = new Set(SkateSettings.get('myRinks') || []);
         const nowMs = Date.now();
         const todayKey = SkateTime.todayKey(), tomorrowKey = SkateTime.addDays(todayKey, 1);
-        const term = S.search.toLowerCase();
-        const postalTerm = term.replace(/\s+/g, '');   // "M5A3S5" finds "M5A 3S5"
+        const finds = searchCheck(S.search);
         const dayIsRel = ['today', 'tomorrow', 'weekend'].includes(S.day);
         // v3.12: only what is within N km of the reader's spot. One distance per rink, not per session.
         const radius = S.radius && SkateGeo.getUserLocation() ? S.radius : null;
@@ -3367,14 +3455,7 @@ window.SkateApp = (() => {
             if (place && S.rinkScope === 'mine' && mine.size && !mine.has(P.locKey(p))) return false;
             if (place && S.nearRink && P.locKey(p) !== S.nearRink.key) return false;
             if (place && radius != null) { const d = kmOf(p); if (d == null || d > radius) return false; }
-            if (place && term && !(
-                P.activity(p).toLowerCase().includes(term) ||
-                P.location(p).toLowerCase().includes(term) ||
-                akaOf(P.locKey(p)).hay.includes(term) ||               // v3.12: "Barbara Ann Scott" finds College Park
-                (p.Address || '').toLowerCase().includes(term) ||
-                (p.District || '').toLowerCase().includes(term) ||
-                P.city(p).toLowerCase().includes(term) ||
-                (postalTerm && (p.PostalCode || '').toLowerCase().replace(/\s+/g, '').includes(postalTerm)))) return false;
+            if (place && finds && !finds(p)) return false;
             if (S.ice !== 'all' && (S.ice === 'outdoor') !== isOutdoor(p)) return false;                              // v3.18
             if (S.dateFrom) { const d = P.dateStr(p).slice(0, 10); if (d < S.dateFrom || d > S.dateTo) return false; }   // v3.16
             if (S.day) {
@@ -3451,7 +3532,7 @@ window.SkateApp = (() => {
     Actions.applyFilters = function (keepLimit = false) {
         S.filterGen++;
         S.filtered = computeFiltered();
-        if (!keepLimit) S.limit = 30;
+        if (!keepLimit) { S.limit = 30; S.flow = false; }
         Render.programs();
     };
 
@@ -3460,16 +3541,10 @@ window.SkateApp = (() => {
         if (!S.types.hockey) S.kinds = null;                   // v3.12.2: a kind only ever narrows hockey
         // v3.47: the switch only ever narrows a kind of skating that is on
         S.who = Object.fromEntries(Object.entries(S.who || {}).filter(([c, w]) => Array.isArray(w) && S.types[c]));   // v3.47.2: Who only ever narrows a kind that is on
-        SkateSettings.set('whoSel', S.who);
-        SkateSettings.set('womenOnly', null);                  // v3.47's switch: read once into Who, then gone
-        SkateSettings.set('hockeyKinds', S.kinds);
-        SkateSettings.set('typeSel', S.types);
-        SkateSettings.set('cities', S.cities);
-        SkateSettings.set('freeOnly', !S.paidVisible);
-        SkateSettings.set('rinkScope', S.rinkScope);
-        SkateSettings.set('sort', S.sort);
-        SkateSettings.set('radius', S.radius);
-        SkateSettings.set('ice', S.ice);
+        // v3.57: one change, not eleven, and quiet: whoever changed a filter redraws once by itself.
+        // (womenOnly is v3.47's switch: read once into Who, then gone.)
+        SkateSettings.setAll({ whoSel: S.who, womenOnly: null, hockeyKinds: S.kinds, typeSel: S.types, cities: S.cities, freeOnly: !S.paidVisible,
+            rinkScope: S.rinkScope, sort: S.sort, radius: S.radius, ice: S.ice }, { quiet: true });
     }
     /** Re-render after a filter change: sheet (if open) + list. */
     function filtersChanged() {
@@ -3682,7 +3757,7 @@ window.SkateApp = (() => {
         clearTimeout(flapTimer);
         flapTimer = setTimeout(() => b.classList.remove('flap'), 380);
     }
-    document.addEventListener('scroll', (e) => { topFlap(e); if (!spyRaf) spyRaf = requestAnimationFrame(() => { spyDay(); maybeHeartTip(); topButton(); }); }, { capture: true, passive: true });
+    document.addEventListener('scroll', (e) => { topFlap(e); if (!spyRaf) spyRaf = requestAnimationFrame(() => { spyDay(); maybeHeartTip(); topButton(); flowMore(); }); }, { capture: true, passive: true });
 
     /** Sessions per day under every filter but the day ones: what the date picker marks and counts. */
     function sessionsByDay() {
@@ -3826,17 +3901,16 @@ window.SkateApp = (() => {
     };
     Actions.setCalMode = function (on) {
         S.calMode = !!on;
-        SkateSettings.set('calMode', S.calMode);
+        SkateSettings.setAll({ calMode: S.calMode }, { quiet: true });
         if (S.mapMode) return setMapMode(false);   // v3.23: List and Calendar are also the way out of the Map view
         Render.programs();
     };
     /** v3.12: pick a calendar (and show it): v3.28, from the tabs under the switch. 'week' is the grid; the rest are the day planner's views. */
     Actions.setCalType = function (type) {
         if (!CFG.calTypes.some(t => t.id === type)) return;
-        SkateSettings.set('cal2', type !== 'week');
-        if (type !== 'week') { S.cal2By = type; SkateSettings.set('cal2By', type); }
+        if (type !== 'week') S.cal2By = type;
         S.calMode = true;
-        SkateSettings.set('calMode', true);
+        SkateSettings.setAll({ cal2: type !== 'week', cal2By: S.cal2By, calMode: true }, { quiet: true });
         if (S.mapMode) return setMapMode(false, { keepScroll: false });
         Render.programs();
     };
@@ -3861,21 +3935,43 @@ window.SkateApp = (() => {
         Popover.open(at, Menus.calendar(p), 'Add to calendar');
     };
 
+    /** Everything the search finds, whatever the other filters say (this visit only, like a saved session's: the saved filters stay). */
+    Actions.searchOnly = function () {
+        S.types = {}; S.kinds = null; S.who = {}; S.cities = []; S.day = ''; S.dateFrom = S.dateTo = null; S.age = null;
+        S.paidVisible = true; S.rinkScope = 'all'; S.radius = null; S.ice = 'all';
+        Actions.applyFilters();
+    };
+    /** The same on the map: every town, indoor and outdoor, for the name typed in its box. */
+    Actions.rinksAnywhere = function () {
+        S.cities = []; S.ice = 'all';
+        Actions.applyFilters();
+    };
+
     Actions.focusProgram = function (pid) {
         const find = () => S.filtered.findIndex(p => P.id(p) === pid);
         let idx = find();
         if (idx === -1) {
             // widen the net: clear every filter, include past + paid, all rinks
             // (session-only — the persisted prefs are untouched)
-            S.types = {}; S.cities = []; S.search = ''; S.day = ''; S.age = null; S.savedOnly = false;
-            S.showPast = true; S.paidVisible = true; S.rinkScope = 'all'; S.nearRink = null;
+            // v3.57: every one of them. The distance, indoor / outdoor, the dates, the kind of hockey and Who were left on,
+            // and a session they hid was "not in the current schedule anymore".
+            S.types = {}; S.kinds = null; S.who = {}; S.cities = []; S.search = ''; S.day = ''; S.dateFrom = S.dateTo = null; S.age = null; S.savedOnly = false;
+            S.showPast = true; S.showDropped = true; S.paidVisible = true; S.rinkScope = 'all'; S.nearRink = null; S.radius = null; S.ice = 'all';
             $('search-input').value = '';
+            $('btn-search-clear').classList.add('hidden');
             Actions.applyFilters();
             idx = find();
         }
         if (idx === -1) return SkateUI.toast('That session is not in the current schedule anymore', 'error');
+        if (idx >= 240) {
+            // weeks away: that day alone (its date is a pill with an x), not the thousands of cards before it
+            S.day = ''; S.dateFrom = S.dateTo = P.dateStr(S.filtered[idx]).slice(0, 10);
+            Actions.applyFilters();
+            idx = find();
+        }
         if (S.calMode) { S.calMode = false; }
         if (idx >= S.limit) S.limit = idx + 1;
+        if (S.mapMode) setMapMode(false, { keepScroll: false });      // from the map there was no list to show it in
         Render.programs();
         requestAnimationFrame(() => flash(document.querySelector(`.program-item[data-pid="${pid}"]`)));
     };
@@ -3891,7 +3987,7 @@ window.SkateApp = (() => {
         const sp = upcomingSplit(key);
         if (sp.free === 0 && sp.paid > 0) {
             S.paidVisible = true;
-            SkateSettings.set('freeOnly', false);
+            SkateSettings.setAll({ freeOnly: false }, { quiet: true });      // (every caller filters and draws next)
             SkateUI.toast(`${what || 'That rink'} only has paid sessions. Paid is now on so they show.`, 'info', 4000);
         }
     }
@@ -3899,9 +3995,9 @@ window.SkateApp = (() => {
     Actions.toggleMyRink = function (key) {
         const mine = new Set(SkateSettings.get('myRinks') || []);
         mine.has(key) ? mine.delete(key) : mine.add(key);
-        SkateSettings.set('myRinks', [...mine]);
+        if (!mine.size && S.rinkScope === 'mine') S.rinkScope = 'all';
+        SkateSettings.setAll({ myRinks: [...mine], rinkScope: S.rinkScope }, { quiet: true });      // drawn once, below
         if (mine.has(key)) ensurePaidVisibleFor(key);
-        if (!mine.size && S.rinkScope === 'mine') { S.rinkScope = 'all'; SkateSettings.set('rinkScope', 'all'); }
         if (S.mapMode) SkateMap.refresh();     // the pin's ring and its popup; the list follows with the filters below
         Actions.applyFilters(true);
     };
@@ -5031,37 +5127,42 @@ window.SkateApp = (() => {
         S.followNext = true;
         if (!await SkateChat.sendPoll(pollFor.kind, pollFor.id, q, opts, $('poll-multi').checked, re.length ? re : null)) SkateUI.toast('The poll did not reach the relays. Try again.', 'error', 3000);
     };
-    /** v3.48: search this conversation, on this device: every match marked, one at a time in view (↑ earlier, ↓ later). */
+    /**
+     * v3.48: search this conversation, on this device: every match marked, one at a time in view (↑ earlier, ↓ later).
+     * v3.57: its state is S.chatFind. It used to be S.search, which is the schedule's search box: the first redraw of a
+     * chat after a rink had been typed there "closed" the search it took for its own and set the box's text to null.
+     * From then on every filter threw before it did anything: results stood still and Filters did not open.
+     */
     Actions.openSearch = function () {
         const st = SkateChat.getState();
-        S.search = { conv: st.viewMode === 'dm' ? 'dm:' + st.activeDmRecipient : 'g:' + st.activeGroup?.id, q: '', hits: [], at: -1 };
+        S.chatFind = { conv: st.viewMode === 'dm' ? 'dm:' + st.activeDmRecipient : 'g:' + st.activeGroup?.id, q: '', hits: [], at: -1 };
         $('chat-search-bar').classList.remove('hidden');
         $('chat-search-input').value = '';
         $('chat-search-count').textContent = '';
         setTimeout(() => $('chat-search-input').focus(), 30);
     };
     Actions.closeSearch = function () {
-        S.search = null;
+        S.chatFind = null;
         $('chat-search-bar').classList.add('hidden');
         $$('#chat-messages .search-match, #chat-messages .search-hit').forEach(n => n.classList.remove('search-match', 'search-hit'));
     };
     Actions.searchRun = function () {
-        if (!S.search) return;
+        if (!S.chatFind) return;
         const q = $('chat-search-input').value.trim().toLowerCase();
-        S.search.q = q;
+        S.chatFind.q = q;
         const st = SkateChat.getState();
         const list = (st.viewMode === 'dm' ? st.activeDmThread?.messages : st.activeGroup?.messages) || [];
-        S.search.hits = q.length < 2 ? [] : list.filter(m => !m.deleted && !m.system && `${m.text || ''} ${gistOf(m)} ${m.data?.activity || ''} ${(m.data?.opts || []).join(' ')}`.toLowerCase().includes(q)).map(m => m.id);
-        S.search.at = S.search.hits.length - 1;          // the latest first
+        S.chatFind.hits = q.length < 2 ? [] : list.filter(m => !m.deleted && !m.system && `${m.text || ''} ${gistOf(m)} ${m.data?.activity || ''} ${(m.data?.opts || []).join(' ')}`.toLowerCase().includes(q)).map(m => m.id);
+        S.chatFind.at = S.chatFind.hits.length - 1;          // the latest first
         Actions.searchMark(true);
     };
     Actions.searchStep = function (d) {
-        if (!S.search || !S.search.hits.length) return;
-        S.search.at = Math.min(S.search.hits.length - 1, Math.max(0, S.search.at + d));
+        if (!S.chatFind || !S.chatFind.hits.length) return;
+        S.chatFind.at = Math.min(S.chatFind.hits.length - 1, Math.max(0, S.chatFind.at + d));
         Actions.searchMark(true);
     };
     Actions.searchMark = function (scroll) {
-        const sr = S.search;
+        const sr = S.chatFind;
         if (!sr) return;
         $$('#chat-messages .search-match, #chat-messages .search-hit').forEach(n => n.classList.remove('search-match', 'search-hit'));
         const n = sr.hits.length;
@@ -5842,6 +5943,7 @@ window.SkateApp = (() => {
         delegate($('program-list'), [
             ['.loc-note', (n, e) => { e.stopPropagation(); SkateUI.toast(n.dataset.note, 'info', 6000); }],
             ['.day-out', (b) => Actions.jumpOutdoor(b.dataset.outDay)],
+            ['[data-search-only]', () => Actions.searchOnly()],
             ['[data-rink-star]', (b, e) => {
                 e.stopPropagation();
                 const key = b.dataset.rinkStar, was = (SkateSettings.get('myRinks') || []).includes(key);
@@ -5851,14 +5953,17 @@ window.SkateApp = (() => {
             }],
             ['.heart-hint-x', (b, e) => { e.stopPropagation(); SkateSettings.set('heartHintDone', true); Render.programs(); }],
             ['button[data-act]', (btn) => {
-                const p = S.filtered[parseInt(btn.dataset.idx)];
+                const p = sessionOf.get(btn.closest('.program-item'));
                 if (!p) return;
                 const act = btn.dataset.act;
                 if (act === 'fav') Actions.toggleSaved(p);
                 else if (act === 'copy') Popover.open(btn, Menus.programCopy(p, btn), p.Activity || p['Course Title'] || 'Session');
             }]
         ]);
-        delegate($('show-more'), [['button[data-more]', (b) => { S.limit = b.dataset.more === 'all' ? Infinity : S.limit + 30; Render.programs(); }]]);
+        delegate($('show-more'), [['button[data-more]', (b) => {
+            if (b.dataset.more === 'all') { S.flow = true; S.limit += FLOW_STEP; } else S.limit += 30;
+            Render.programs();
+        }]]);
 
         // ---- The Map view ----
         $('btn-share-location').onclick = () => Actions.useMyLocation();
@@ -6021,6 +6126,7 @@ window.SkateApp = (() => {
         };
         delegate($('rinks-list'), [
             ['[data-loc-filter]', (b) => Actions.filterToRink(b.dataset.locFilter, b.dataset.locName)],
+            ['[data-rinks-any]', () => Actions.rinksAnywhere()],
             ['[data-loc-star]', (b) => Actions.toggleMyRink(b.dataset.locStar)],
             // v3.7b: anywhere on the row flies the map to the rink's pin and opens it
             ['[data-map-focus]', (b) => {

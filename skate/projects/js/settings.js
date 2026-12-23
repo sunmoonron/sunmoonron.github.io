@@ -47,7 +47,8 @@ const SkateSettings = (() => {
 
     function save(quiet) {
         try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {}
-        if (!quiet) cbs.forEach(cb => { try { cb(settings); } catch {} });
+        // v3.57: one listener's mistake does not stop the others, but it is said. Silent, it hid a schedule that threw at every filter.
+        if (!quiet) cbs.forEach(cb => { try { cb(settings); } catch (e) { console.error(e); } });
     }
 
     function get(k) { return k ? settings[k] : { ...settings }; }
@@ -55,6 +56,21 @@ const SkateSettings = (() => {
     function set(k, v) {
         if (JSON.stringify(settings[k]) === JSON.stringify(v)) return;
         settings[k] = v; save();
+    }
+    /**
+     * v3.57: several settings as one change: saved once and announced once. A tap on a filter used to save them one by one,
+     * and the schedule was redrawn after each: eight times for a tap on Hockey, 2.6 seconds on a phone.
+     * `quiet`: the caller redraws by itself. → true when anything really changed.
+     */
+    function setAll(map, { quiet = false } = {}) {
+        let changed = false;
+        for (const [k, v] of Object.entries(map)) {
+            if (JSON.stringify(settings[k]) === JSON.stringify(v)) continue;
+            settings[k] = v;
+            changed = true;
+        }
+        if (changed) save(quiet);
+        return changed;
     }
     /**
      * v3.30: keep a flag that nothing on screen depends on ("this tip has been given"). Saved like any setting, but
@@ -97,7 +113,7 @@ const SkateSettings = (() => {
     }
 
     load();
-    return { load, get, set, note, onChange, formatClock, formatTime, formatWhen };
+    return { load, get, set, setAll, note, onChange, formatClock, formatTime, formatWhen };
 })();
 
 // Expose on window like the other modules — `const` alone doesn't attach to

@@ -7,6 +7,7 @@
     "test:unit": "skate/tests/tools/remote-test.sh --project=unit",
     "test:visual": "skate/tests/tools/remote-test.sh skate/tests/visual.spec.js",
     "test:visual:update": "skate/tests/tools/remote-test.sh skate/tests/visual.spec.js --update-snapshots",
+    "test:engines": "skate/tests/tools/remote-test.sh engines",
     "test:live": "skate/tests/tools/remote-test.sh live",
     "test:here": "playwright test",
     "test:headed": "playwright test --headed --project=desktop-light",

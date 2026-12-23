@@ -9,6 +9,8 @@
 #   skate/tests/tools/remote-test.sh skate/tests/top.spec.js  one file (any `playwright test` arguments pass through)
 #   skate/tests/tools/remote-test.sh skate/tests/visual.spec.js --update-snapshots
 #                                                             new picture baselines, made there and copied back here to commit
+#   skate/tests/tools/remote-test.sh engines                  the suite in Safari's and Firefox's engines (tools/engines.config.js;
+#                                                             --project=iphone-light and the like pass through)
 #   skate/tests/tools/remote-test.sh live                     the check of the published site (tools/live-smoke.js), from the server
 #
 # What it does: copies the working tree as it is right now (uncommitted work included) to a folder in the
@@ -55,6 +57,10 @@ if [ "${1:-}" = "live" ]; then
     \""
 fi
 
+# `engines`: Safari's engine (an iPhone, a small one, a Mac window) and Firefox's, instead of Chromium.
+nix="skate/tests/tools/shell.nix"; config=""
+if [ "${1:-}" = "engines" ]; then shift; nix+=" --arg engines true"; config=" --config skate/tests/tools/engines.config.js"; fi
+
 args=""
 for a in "$@"; do args+=" $(printf '%q' "$a")"; done
 
@@ -62,10 +68,10 @@ for a in "$@"; do args+=" $(printf '%q' "$a")"; done
 # see every title). The line Playwright prints at each browser start about host requirements is dropped: on NixOS that
 # check is switched off on purpose. So is the test web server's line for every file it serves.
 status=0
-ssh "$HOST" "cd '$DIR' && nix-shell skate/tests/tools/shell.nix --run \"
+ssh "$HOST" "cd '$DIR' && nix-shell $nix --run \"
     set -o pipefail
     $deps
-    SKATE_TEST_PORT=$PORT nice -n 10 npx playwright test --workers=$WORKERS --reporter=dot$args 2>&1 | sed -u -e '/Skipping host requirements validation/d' -e '/\[WebServer\] 127\.0\.0\.1 /{s/\[WebServer\] 127\.0\.0\.1 .*//;/^\$/d;}'
+    SKATE_TEST_PORT=$PORT nice -n 10 npx playwright test$config --workers=$WORKERS --reporter=dot$args 2>&1 | sed -u -e '/Skipping host requirements validation/d' -e '/\[WebServer\] 127\.0\.0\.1 /{s/\[WebServer\] 127\.0\.0\.1 .*//;/^\$/d;}'
 \"" || status=$?
 
 # New baselines are made on the server: bring them home, where they are committed.

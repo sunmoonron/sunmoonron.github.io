@@ -61,7 +61,7 @@ test.describe('places', () => {
         await expect(rinkRow(page, 'The Bentway Skate Trail').locator('.rink-season')).toHaveText('Opens Dec 12');
         await expect(rinkRow(page, 'Evergreen Brick Works').locator('.rink-season')).toHaveText('Out of season');
         await expect(rinkRow(page, 'Mattamy Athletic Centre').locator('.rink-season')).toHaveCount(0);
-        await page.click('#btn-lending');
+        await app.tap('#btn-lending');
         await expect(page.locator('#lending-body .lend-shut')).toHaveText('The rink: not open yet.');
         await page.click('#btn-lending-close');
         await page.click('#btn-list');
@@ -110,7 +110,7 @@ test.describe('places', () => {
     test('natural ice: a plain list of the approved parks, marked as last winter\'s until the new one is posted, nearest first once a spot is set', async ({ page, app }) => {
         await app.open();
         await page.click('#btn-rinks');
-        await page.click('#btn-natural');
+        await app.tap('#btn-natural');
         await expect(page.locator('#natural-modal')).toBeVisible();
         await expect(page.locator('#natural-body')).toContainText('could not be loaded');          // no file in this world yet
         await page.click('#btn-natural-close');
@@ -128,7 +128,7 @@ test.describe('places', () => {
         await page.reload();
         await page.waitForSelector('.program-item');
         await page.click('#btn-rinks');
-        await page.click('#btn-natural');
+        await app.tap('#btn-natural');
         const body = page.locator('#natural-body');
         await expect(body.locator('.lend-lead')).toContainText('4 parks');                            // the malformed entries are dropped
         await expect(body).toContainText('this list has no hours and no open or closed');
@@ -145,7 +145,7 @@ test.describe('places', () => {
         await page.fill('#rinks-search', 'M1J 3K4');
         await page.click('#btn-locator-search');
         await expect(page.locator('#locator-status')).toContainText('M1J');
-        await page.click('#btn-natural');
+        await app.tap('#btn-natural');
         await expect(body.locator('.nat-list li .lend-where').first()).toContainText('Elizabeth Simcoe Park');
         await expect(body.locator('.nat-list li .lend-where').first()).toContainText(/\d(\.\d)? ?km/);
         await expect(body.locator('.nat-list li .lend-where').last()).toContainText('<img src=x');    // no coordinates: after the placed ones
@@ -156,7 +156,7 @@ test.describe('places', () => {
         await page.reload();
         await page.waitForSelector('.program-item');
         await page.click('#btn-rinks');
-        await page.click('#btn-natural');
+        await app.tap('#btn-natural');
         await expect(body.locator('.nat-last')).toHaveCount(0);
         await expect(body).toContainText('Approved by the City for 2026/2027.');
         await app.noErrors();

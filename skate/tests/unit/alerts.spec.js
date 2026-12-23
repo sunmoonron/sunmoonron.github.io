@@ -466,3 +466,25 @@ test.describe('opening day, checked against the City rink by rink', () => {
         expect(at([washroom, season], onePad, 'Leisure Skate', '2026-12-03', '10:00', '2026-11-28')).toMatchObject({ level: 'warning', kind: 'alert' });
     });
 });
+
+test.describe('a session its own rink page cannot vouch for (v3.57)', () => {
+    const p = (more) => ({ 'Location ID': null, Source: 'grossman', 'Start Date': '2026-12-25', 'Start Time': '14:00', 'End Time': '15:50', ...more });
+    test('a holiday the page is silent about, or a page not readable for days: "Call to confirm" in every view; otherwise nothing', () => {
+        H.index([]);
+        const v = SA.forProgram(p({ Holiday: 'Christmas Day' }));
+        expect(v).toMatchObject({ level: 'warning', kind: 'unconfirmed', lead: 'Call to confirm', own: true });
+        expect(v.text).toMatch(/^It is Christmas Day, and this rink's page gives only its usual weekly hours\. This session may be cancelled or shortened\./);
+        expect(SA.label(v)).toBe('Call to confirm');
+        expect(SA.forProgram(p({ StaleSince: '2026-12-18', Holiday: 'Christmas Day' })).text).toMatch(/since .*Dec.* 18, so this time may have changed\. It is also Christmas Day\. Call the rink/);
+        expect(SA.forProgram(p({}))).toBe(null);
+        for (const t of [v.text, SA.forProgram(p({ StaleSince: '2026-12-18' })).text]) expect(t).not.toMatch(/[—–]/);
+    });
+    test('the City\'s own notice comes first; a grey note gives way to the doubt', () => {
+        const closed = corpus.find(r => r.gold && r.gold.skating === 'off') || labelled[0];
+        const off = verdict(closed.alert, closed.rink, closed.gold.day || '2026-11-11');
+        if (off && off.level === 'closed') {
+            const both = SA.forProgram({ 'Location ID': closed.alert.LocationID, 'Start Date': closed.gold.day || '2026-11-11', 'Start Time': '12:00', 'End Time': '13:00', Source: 'grossman', Holiday: 'Boxing Day' });
+            expect(both.level).toBe('closed');
+        }
+    });
+});

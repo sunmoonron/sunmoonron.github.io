@@ -121,6 +121,18 @@ npm run test:visual:update
 | `gate.spec.js` | the members' entrance (`projects/js/gate.js`) against a stand-in relay and a stand-in app: an ordinary visit never loads it or connects anywhere; a key that is not on the list gets a card and nothing is kept; only a build signed by the pinned release key runs (not one signed by another key, altered, of the wrong kind, or older than one already run); a refused device is wiped |
 | `unit/alerts.spec.js` | the app's alert classifier and the pipeline's alert reader against `unit/alert-corpus.json`: every alert the City's feed carried from July to November 2026, the 35 with real sentences hand-labelled and paired with the answer Claude Haiku 5.5 gave. Word rules alone, readings attached, the season rule for ten years ahead, part-of-day alerts, the reader's verification (verbatim evidence, dates and times backed by the text, no secrets in logs), indoor/outdoor inference |
 
+| `list.spec.js` | v3.57: the schedule's list, its search box and its filters together: with a rink typed and a chat redrawing itself, Filters opens and Hockey is added; the ways a rink can be typed; a search that finds nothing says why (in the list and on the map); no notice over a bar's buttons, a dialog's or the message box; one tap is one drawing, only changed cards are made again, "Show all" comes in as it is scrolled to; a session opened from the map past every filter; "Call to confirm" for a holiday and for a page not read for days |
+| `fuzz.spec.js` | v3.57: the bug hunt, seeded: random runs through the schedule's controls, and through anything on screen that can be tapped or typed in, with the same questions after every step (did anything throw, does the list hold what an independent recount says, do the numbers agree, does anything lie over the buttons, is there an "undefined" on screen, does everything close again). A failure prints its seed and its steps. Three of each per project in the suite; `FUZZ_RUNS`, `FUZZ_STEPS`, `FUZZ_SEED` and `FUZZ_DATA` (a folder with the live JSON files) for a deeper hunt |
+| `unit/holidays.spec.js` | v3.57: the week of Christmas 2026 on the real pages: days a page calls off, holiday hours, several sheets at once, the holidays by rule for years ahead, rows kept after a failed read, a rink's reason for having nothing |
+
+**Safari and Firefox.** The four projects are all Chromium. `npm run
+test:engines` runs the same suite in Safari's engine (an iPhone, a small
+iPhone, a Mac window) and Firefox's (`tools/engines.config.js`, which also
+lists the few tests only Chromium can do). Worth it before a release that
+touches layout, gestures or the search box: everyone on an iPhone is in that
+engine. There, bring something on screen and tap it with `app.tap('#id')`, not
+`page.click`: that engine scrolls on a thread of its own.
+
 A misread alert in the wild belongs in `unit/alert-corpus.json`: add it, label
 what it means (`gold`), and both the word rules and the reader are held to it.
 

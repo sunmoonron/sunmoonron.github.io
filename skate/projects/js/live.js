@@ -101,7 +101,7 @@ window.SkateLive = (() => {
             try {
                 await Promise.all(jobs);
                 fetchedAt = Date.now();
-                listeners.forEach(cb => { try { cb(); } catch {} });
+                listeners.forEach(cb => { try { cb(); } catch (e) { console.error(e); } });
             } catch (e) {
                 console.warn('[SkateLive] live spots fetch failed:', e.message);
             } finally {

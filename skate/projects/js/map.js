@@ -74,9 +74,12 @@ window.SkateMap = (() => {
             zoomControl: false, attributionControl: true
         });
         L.control.zoom({ position: 'topright' }).addTo(map);   // top right: the rink list covers the bottom on a phone
+        // v3.57: the credits open beside the site, not instead of it. They sit at the edge of the pull-up list: when that
+        // moved under a finger tapping a distance twice, the second tap took the reader to openstreetmap.org.
+        map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
         }).addTo(map);
         pinLayer = L.layerGroup().addTo(map);
         // v3.28: zoomed out, a city's pins piled into one blob. The canvas says how far out it is and the pins shrink
@@ -91,7 +94,7 @@ window.SkateMap = (() => {
     /* ---------- how much of the canvas something else covers (the pull-up rink list on a phone) ---------- */
     function insets() {
         let i = null;
-        try { i = hooks.inset ? hooks.inset() : null; } catch {}
+        try { i = hooks.inset ? hooks.inset() : null; } catch (e) { console.error(e); }
         const n = (v) => (typeof v === 'number' && v > 0 ? v : 0);
         const size = map ? map.getSize() : { x: 0, y: 0 };
         // never more than the canvas can spare: a list pulled all the way up leaves the map nothing to frame in
@@ -121,7 +124,7 @@ window.SkateMap = (() => {
     /* ---------- pins: a dot in the colour of its ice (v3.23; the stock blue teardrops said nothing) ---------- */
     function pinStateOf(r) {
         let st = null;
-        try { st = hooks.pinState ? hooks.pinState(r) : null; } catch {}
+        try { st = hooks.pinState ? hooks.pinState(r) : null; } catch (e) { console.error(e); }
         const kind = st && st.kind === 'outdoor' ? 'outdoor' : st && st.kind === 'indoor' ? 'indoor'
             : ((r.kinds || []).includes('outdoor') ? 'outdoor' : 'indoor');
         // v3.27: 'closed' (its listed sessions are likely cancelled) or 'warn' (an alert on some of them), as the list has it
@@ -178,7 +181,7 @@ window.SkateMap = (() => {
                 marker = L.marker([r.lat, r.lng], { title: r.name, icon: pinIcon(st), riseOnHover: true });
                 marker._skateSig = sig;
                 // registered before the popup's own handler: the popup's room is set first, and the list hears about the tap
-                marker.on('click', () => { prepPopup(marker); if (hooks.onPin) { try { hooks.onPin(key); } catch {} } });
+                marker.on('click', () => { prepPopup(marker); if (hooks.onPin) { try { hooks.onPin(key); } catch (e) { console.error(e); } } });
                 marker.bindPopup(() => (hooks.popupHtml ? hooks.popupHtml(r) : r.name), { maxWidth: 260 });
                 allMarkers.set(key, marker);
             } else if (marker._skateSig !== sig) {
@@ -210,7 +213,7 @@ window.SkateMap = (() => {
         // v3.23: the "within N km" ring. A new ring (a new spot, or another distance) is framed whole;
         // a new spot without one flies there, as before (including the very first one granted while the map is open).
         let km = null;
-        try { km = hooks.radiusKm ? hooks.radiusKm() : null; } catch {}
+        try { km = hooks.radiusKm ? hooks.radiusKm() : null; } catch (e) { console.error(e); }
         const cKey = has && km ? `${u.lat},${u.lng},${km}` : 'none';
         const key = has ? `${u.lat},${u.lng}` : 'none';
         if (cKey !== circleKey) {

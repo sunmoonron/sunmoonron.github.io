@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.56',
+    version: '3.57',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,17 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.57', date: '2026-12-23', items: [
+                'Christmas week is right again. Rinks that are closed on December 25, 26 or January 1 no longer list a session that day, and holiday hours show where a rink posted them: Harbourfront, the YZD hangar, Evergreen, Brampton\'s outdoor rinks and more. Where a rink\'s page says nothing about a holiday, the session says "Call to confirm".',
+                'Moss Park, Ajax, Newmarket and Pickering are back. They had moved to new pages or new holiday sheets.',
+                'Fixed: with a rink typed in the search box, ticking a filter such as Hockey could do nothing, and Filters sometimes did not open.',
+                'Notices such as "added to your rinks" come up at the bottom left now. They used to lie over the search box and Filters, and your taps went nowhere until they left.',
+                'Filters and stars answer three to five times faster on a phone, and "Show all" no longer freezes the list.',
+                'Search takes words in any order ("hockey moss park"), with or without an apostrophe. When it finds nothing it says why: your other filters hide it, with a button to show it, or what the rink\'s own page says, as for the Ford Performance Centre until its next calendar is up.',
+                'A line you unfolded on a card stays unfolded, and the map\'s credits open in a new tab instead of taking you off the site.'
+            ]
+        },
         {
             v: '3.56', date: '2026-12-18', items: [
                 'Leave a group or a main room and come back: your chat is there again at once (it was empty until the app was restarted), and the others read that you are back, not "joined · left".',

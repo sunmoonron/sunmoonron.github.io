@@ -1615,7 +1615,17 @@ body.dark-mode .react-chip.mine { border-color: var(--acc-chats); }
 .top-feedback .badge.hidden { display: none; }
 .ptr { transition: none; }
 .cal-empty.today { font-size: 11px; color: var(--text-muted); white-space: normal; }
-.toast.toast-click { cursor: pointer; }
+/* v3.57: where notices go (ui.js, placeToasts, says why and when): the bottom left, clear of every bar and of the jay's
+   button at the right. .over = a dialog is open, its buttons are at the bottom. --floor = the message box or the keyboard. */
+#toast-container {
+    top: auto; right: auto; left: 12px; bottom: calc(14px + max(env(safe-area-inset-bottom, 0px), var(--floor, 0px)));
+    max-width: min(340px, calc(100vw - 86px)); pointer-events: none;
+}
+#toast-container.over { bottom: auto; top: calc(8px + env(safe-area-inset-top, 0px)); }
+.toast { transform: translateY(20px); cursor: pointer; }
+.over .toast { transform: translateY(-20px); }
+#toast-container .toast.show { transform: none; pointer-events: auto; }
+.loading .verify-link { color: var(--tap); }      /* "no sessions listed right now": the rink's own page */
 .toast.toast-click span { text-decoration: underline dotted; text-underline-offset: 3px; }
 /* browsers with a bottom address bar (Samsung Internet): the sheet stays inside what is visible */
 .modal.sheet { max-height: min(88dvh, 92%); }

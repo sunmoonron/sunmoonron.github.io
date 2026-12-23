@@ -255,7 +255,7 @@ test.describe('homepage', () => {
         await expect.poll(() => page.evaluate(() => window.__cspViolations.map(v => v.split(' ')[0]).sort().join(' '))).toMatch(/script-src-attr.*script-src-elem/);
         await page.waitForTimeout(250);
         expect(await page.evaluate(() => window.__xss), 'planted script ran in spite of the CSP').toBeUndefined();
-        expect(w.problems.filter(p => !/Content Security Policy/.test(p))).toEqual([]);
+        expect(w.problems.filter(p => !/Content.Security.Policy/.test(p))).toEqual([]);
     });
 
     hostile('a hostile profile is shown as text, and its picture is used only if it is https', async ({ page, context, baseURL }, { csp }) => {

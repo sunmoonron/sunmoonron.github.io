@@ -235,6 +235,7 @@ test.describe('iPhone habits', () => {
         // the keyboard is up over a focused field: iOS scrolled on purpose
         await page.evaluate(() => Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => window.innerHeight - 300 }));
         await page.focus('#search-input');
+        await page.waitForTimeout(250);                  // (Safari's engine brings a focused field into view by itself, a moment later)
         await shift();
         expect(await page.evaluate(() => SkateApp.settleViewport())).toBe(false);
         expect(await at()).toEqual([60, 45]);

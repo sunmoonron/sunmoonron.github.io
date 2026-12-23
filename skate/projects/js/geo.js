@@ -50,7 +50,7 @@ window.SkateGeo = (() => {
             // v3.12: a rink the City files under two ids is one entry; the other id still finds it
             rinks.forEach(r => (Array.isArray(r.alsoIds) ? r.alsoIds : []).forEach(id => { if (!byLocation[String(id)]) byLocation[String(id)] = r; }));
             loaded = true;
-            listeners.forEach(cb => { try { cb(); } catch {} });
+            listeners.forEach(cb => { try { cb(); } catch (e) { console.error(e); } });
         } catch (e) {
             console.warn('[SkateGeo] could not load rinks.json:', e.message);
             loaded = true;
@@ -111,7 +111,7 @@ window.SkateGeo = (() => {
 
     function setUserLocation(loc) {
         if (window.SkateSettings) window.SkateSettings.set('userLoc', loc); // {lat, lng, label, ts} or null
-        listeners.forEach(cb => { try { cb(); } catch {} });
+        listeners.forEach(cb => { try { cb(); } catch (e) { console.error(e); } });
     }
 
     /** Browser geolocation → {lat,lng,label}. Rejects with a friendly message. */
