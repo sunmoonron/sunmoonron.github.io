@@ -177,13 +177,15 @@ test.describe('hours entered by hand (Coca-Cola Coliseum)', () => {
 test.describe('hours entered by hand (YZD)', () => {
     const cfg = EXTERNAL_SOURCES.yzd;
     const day = (records, d) => records.filter(r => r['Start Date'] === d).map(r => `${r['Start Time']}-${r['End Time']}`);
-    test('opening weeks: afternoons, Friday evenings (Christmas Day too: the page names no closure)', () => {
+    // read again on Dec 23, 2026: "Dec 19 - Jan 3 (Holiday Season) · Daily, 12pm - 5pm" (until the edit of Dec 18 the holiday Fridays were 6 to 10 pm)
+    test('the holidays: noon to five every day, Fridays and Christmas Day too (the page names no closure)', () => {
         const r = manualRecords('yzd', { ...cfg, daysAhead: 20 }, '2026-12-15');
         expect(r[0]['Start Date']).toBe('2026-12-19');            // nothing before opening day
         expect(day(r, '2026-12-19')).toEqual(['12:00-17:00']);    // Saturday
         expect(day(r, '2026-12-21')).toEqual(['12:00-17:00']);    // Monday
-        expect(day(r, '2026-12-25')).toEqual(['18:00-22:00']);    // a Friday; the page lists no closure that day
-        expect(day(r, '2027-01-01')).toEqual(['18:00-22:00']);    // Friday
+        expect(day(r, '2026-12-25')).toEqual(['12:00-17:00']);    // a Friday; the page lists no closure that day
+        expect(day(r, '2027-01-01')).toEqual(['12:00-17:00']);    // Friday
+        expect(r.some(x => 'Holiday' in x)).toBe(false);          // "Holiday Season, daily": the page's own word on those days
         expect(day(r, '2027-01-05')).toEqual([]);                 // the holiday closure, Jan 4 to 7
         expect(day(r, '2027-01-03')).toEqual(['12:00-17:00']);
         expect(day(r, '2027-01-04')).toEqual([]);                 // the January break
@@ -214,24 +216,24 @@ test.describe('hours entered by hand (YZD)', () => {
     });
     test('the page not edited since the hours were entered: nothing to say', async () => {
         const r = await run(sitemap(cfg.watch.seen));
-        expect(r).toMatchObject({ state: 'pending', manual: '2026-11-23', season: cfg.dates });
+        expect(r).toMatchObject({ state: 'pending', manual: cfg.enteredOn, season: cfg.dates });
         expect(r.edited).toBeUndefined(); expect(r.note).toBeUndefined();
     });
     test('the page edited afterwards: the sessions stay, and the day of the edit is recorded (Toronto time)', async () => {
-        const r = await run(sitemap('2026-12-02T03:10:00Z'), '2026-12-20');
-        expect(r.edited).toBe('2026-12-01');                                  // 10:10 pm on Dec 1 in Toronto
+        const r = await run(sitemap('2026-12-29T03:10:00Z'), '2026-12-30');
+        expect(r.edited).toBe('2026-12-28');                                  // 10:10 pm on Dec 28 in Toronto
         expect(r.state).toBe('ok');
         expect(r.records.length).toBeGreaterThan(0);
         const meta = sourceMeta({ ...r, ok: true, at: 'x' });
-        expect(meta.edited).toBe('2026-12-01');
+        expect(meta.edited).toBe('2026-12-28');
     });
     test('the same moment on many pages is the site being republished, not this page being edited', async () => {
-        const t = '2026-12-02T15:00:00Z';
-        const r = await run(sitemap(t, [t, '2026-12-02T15:00:01Z', t, '2026-12-02T14:59:59Z']));
+        const t = '2026-12-29T15:00:00Z';
+        const r = await run(sitemap(t, [t, '2026-12-29T15:00:01Z', t, '2026-12-29T14:59:59Z']));
         expect(r.edited).toBeUndefined();
-        expect(r.note).toBe('Its whole site was republished on Dec 2, after these hours were entered.');
+        expect(r.note).toBe('Its whole site was republished on Dec 29, after these hours were entered.');
         const three = await run(sitemap(t, [t, t, t]));                       // three others: still read as an edit
-        expect(three.edited).toBe('2026-12-02');
+        expect(three.edited).toBe('2026-12-29');
     });
     test('a page list that cannot be read, or no longer lists the page, never fails the source', async () => {
         for (const map of [new Error('HTTP 503 for https://www.yzd.ca/sitemap.xml'), sitemap(null), sitemap(''), 'not xml at all', '']) {
@@ -242,7 +244,7 @@ test.describe('hours entered by hand (YZD)', () => {
     });
     test('the page gone or about something else still hides the hours, as before', async () => {
         const r = await quiet(() => fetchManual('yzd', cfg, { get: async () => '<title>Page not found | YZD</title>', today: '2026-12-20' }));
-        expect(r).toMatchObject({ state: 'changed', records: [], manual: '2026-11-23' });
+        expect(r).toMatchObject({ state: 'changed', records: [], manual: cfg.enteredOn });
     });
     test('after the last entered day it is closed; when the next winter comes its hours are "not entered yet"', async () => {
         expect((await run(sitemap(cfg.watch.seen), '2027-02-20')).state).toBe('closed');

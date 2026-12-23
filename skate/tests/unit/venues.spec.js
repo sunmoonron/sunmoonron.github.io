@@ -15,11 +15,13 @@
 //   brampton-gore-meadows-2026-11-21                      brampton.ca/…/outdoor-skating-Gore-Meadows-Covered-Outdoor-Skating-Rink.aspx: intro, heading, table
 //   georgebell-2026-11-21 · -2025-04-26                   georgebellarena.com/public-skating: the hours block(s)
 //   mccormick-2026-11-21 · -2025-26                       mccormickarena.com/page2.html: schedule header and program cards
+//   harbourfront-, evergreen-, brampton-gore-meadows-2026-12-23      the same pages in the week of Christmas 2026 (v3.57; what each must read as is in holidays.spec.js)
+//   brampton-holiday-hours-2026-12-23                     brampton.ca/…/Pages/Holiday-Hours.aspx: the outdoor rinks' part
 const { test, expect } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
 const V = require('../../../skate-venues.js');
-const { READERS } = V;
+const { READERS, holidayOf } = V;
 
 const TODAY = '2026-11-21';
 const ZERO_WIDTH = String.fromCharCode(0x200b);                    // the pages are full of zero-width spaces; none may reach a reading
@@ -53,7 +55,8 @@ function problems(r, today, daysAhead) {
     let before = '';
     for (const s of r.sessions || []) {
         const where = JSON.stringify(s);
-        need(Object.keys(s).every((k) => ['date', 'start', 'end', 'activity', 'venue', 'note'].includes(k)), `keys of ${where}`);
+        need(Object.keys(s).every((k) => ['date', 'start', 'end', 'activity', 'venue', 'note', 'unsure'].includes(k)), `keys of ${where}`);
+        need(s.unsure === undefined || s.unsure === (holidayOf(s.date) || {}).name, `unsure of ${where}`);      // v3.57: only ever the holiday that day is
         need(day.test(s.date) && s.date >= today && s.date <= last, `outside the window: ${where}`);
         need(clock.test(s.start) && clock.test(s.end) && s.start < s.end, `times of ${where}`);
         need(['activity', 'venue', 'note'].every((k) => s[k] === undefined || (typeof s[k] === 'string' && s[k].length > 0)), `texts of ${where}`);
@@ -332,8 +335,11 @@ test.describe('evergreen', () => {
         expect(delayed.sessions.map((s) => s.date)).toEqual(['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-26']);
         expect(delayed.season.from).toBe('2026-12-22');
         const banner = 'Public Skating at Evergreen Brick Works opens this December!';
-        const notice = READERS.evergreen(swap(page, banner, 'Public Skating is closed today due to warm weather.'), { today: '2026-12-21', daysAhead: 7 });
-        expect([notice.state, notice.sessions.length, notice.quote]).toEqual(['unknown', 0, 'Public Skating is closed today due to warm weather.']);
+        // v3.57: "closed today" with no date is about today. (It used to stop the reader, and the copy kept from the last run went on listing today as open.)
+        const today = READERS.evergreen(swap(page, banner, 'Public Skating is closed today due to warm weather.'), { today: '2026-12-21', daysAhead: 3 });
+        expect([today.state, today.sessions.map((s) => s.date)]).toEqual(['open', ['2026-12-22', '2026-12-23', '2026-12-24']]);
+        const notice = READERS.evergreen(swap(page, banner, 'Public Skating is closed until further notice.'), { today: '2026-12-21', daysAhead: 7 });
+        expect([notice.state, notice.sessions.length, notice.quote]).toEqual(['unknown', 0, 'Public Skating is closed until further notice.']);
         // a notice that names its date takes that date out and leaves the rest
         const dated = READERS.evergreen(swap(page, banner, 'Public Skating is cancelled on December 22 due to warm weather.'), { today: '2026-12-21', daysAhead: 3 });
         expect([dated.state, dated.sessions.map((s) => s.date)]).toEqual(['open', ['2026-12-21', '2026-12-23', '2026-12-24']]);
@@ -703,13 +709,14 @@ test.describe('mccormick', () => {
 /* ---------------------------------------------------------------- every reader ---------------------------------------------------------------- */
 
 const OWN = {
-    harbourfront: ['harbourfront-2026-11-21.html', 'harbourfront-2026-01-18.html', 'harbourfront-2026-07-17.html'],
+    harbourfront: ['harbourfront-2026-11-21.html', 'harbourfront-2026-01-18.html', 'harbourfront-2026-07-17.html', 'harbourfront-2026-12-23.html'],
     bentway: ['bentway-2026-11-21.json'],
-    evergreen: ['evergreen-2026-11-21.html', 'evergreen-2025-12-09.html', 'evergreen-2026-07-16.html'],
+    evergreen: ['evergreen-2026-11-21.html', 'evergreen-2025-12-09.html', 'evergreen-2026-07-16.html', 'evergreen-2026-12-23.html'],
     mattamy: ['mattamy-2026-11-21.html', 'mattamy-2025-12-04.html'],
     mississaugaSquare: ['mississauga-2026-11-21.html', 'mississauga-2026-01-15.html'],
     bramptonOutdoor: ['brampton-outdoor-2026-11-21.html', 'brampton-outdoor-2026-01-13.html'],
-    bramptonGoreMeadows: ['brampton-gore-meadows-2026-11-21.html'],
+    bramptonGoreMeadows: ['brampton-gore-meadows-2026-11-21.html', 'brampton-gore-meadows-2026-12-23.html'],
+    bramptonHoliday: ['brampton-holiday-hours-2026-12-23.html'],
     georgeBell: ['georgebell-2026-11-21.html', 'georgebell-2025-04-26.html'],
     mccormick: ['mccormick-2026-11-21.html', 'mccormick-2025-26.html']
 };
@@ -717,7 +724,7 @@ const EVERY_FIXTURE = [...Object.values(OWN).flat(), 'bentway-2024-09-18.html'];
 const DAYS = ['2025-01-15', '2025-04-26', '2025-12-09', '2025-12-20', '2025-12-31', '2026-01-13', '2026-01-18', '2026-02-25', '2026-07-16', '2026-11-10', TODAY, '2026-12-12', '2026-12-21', '2027-01-10', '2027-02-28', '2027-03-05', '2027-11-20'];
 
 test.describe('every reader', () => {
-    test('there are nine, and the fixtures are small excerpts', () => {
+    test('there are ten, and the fixtures are small excerpts', () => {
         expect(Object.keys(READERS).sort()).toEqual(Object.keys(OWN).sort());
         const folder = fs.readdirSync(path.join(__dirname, 'venues'));
         expect(EVERY_FIXTURE.filter((name) => !folder.includes(name))).toEqual([]);

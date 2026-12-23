@@ -361,7 +361,10 @@ const EXTERNAL_SOURCES = {
     },
     'mosspark': {
         kind: 'scrape',
-        url: 'https://mossparkarena.com/home/skating/public-skating/',
+        // Moved in December 2026 (it was /home/skating/public-skating/): "Public skating will be running from
+        // September 2026 to April 2027 … No skating on Thursday March 18/27".
+        url: 'https://mossparkarena.com/programs/skating/public-skating/',
+        season: { from: '09-01', to: '04-30', lead: 45 },
         daysAhead: 28,
         activity: 'Public Skating (Free)',
         locationName: 'Moss Park Arena',
@@ -374,7 +377,7 @@ const EXTERNAL_SOURCES = {
         lat: 43.6550295646, lng: -79.3702954334,
         paid: false,
         unverified: true,     // schedule comes from their website, no live feed → tell users to double-check
-        infoUrl: 'https://mossparkarena.com/home/skating/public-skating/'
+        infoUrl: 'https://mossparkarena.com/programs/skating/public-skating/'
     },
     /* ---- Toronto's board-run arenas: City-owned, own websites, never in the City export ---- */
     'grossman': {
@@ -525,7 +528,9 @@ const EXTERNAL_SOURCES = {
     'northtoronto': {
         kind: 'watch',
         url: 'https://www.ntarena.ca/',
-        says: /Public Skating\s+(?:on|is offered at|offered at)\s+the Eglinton Park Outdoor Rink/i,
+        // "Public Skating and Shinny on the Eglinton Park Outdoor Rink starting November 28. Schedule" links the City's own
+        // page for location 189, whose sessions are in the City's feed: nothing to add from here.
+        says: /Public Skating\s+(?:and\s+Shinny\s+)?(?:on|is offered at|offered at)\s+the Eglinton Park Outdoor Rink/i,
         locationName: 'North Toronto Memorial Arena', locationId: 3492,
         infoUrl: 'https://www.ntarena.ca/'
     },
@@ -630,18 +635,18 @@ const EXTERNAL_SOURCES = {
         //   5. In skate/tests/unit/sources.spec.js, update the two "hours entered by hand (YZD)"
         //      tests to the new dates, then `npx playwright test --project=unit`.
         //   6. Commit fetch-skate-data.js and the test, push. The next run (30 min) publishes them.
-        enteredOn: '2026-11-23',          // first entered Nov 21; checked again Nov 23 against the page as edited that morning
+        enteredOn: '2026-12-23',          // first entered Nov 21; read again Dec 23 after the edit of Dec 18
         watch: { url: 'https://www.yzd.ca/event/hangar-skate', says: /<title>[^<]*Hangar Skate/i,
-                 sitemap: 'https://www.yzd.ca/sitemap.xml', seen: '2026-11-23T09:21:52Z' },   // the edit of Nov 23, checked against these hours that day
+                 sitemap: 'https://www.yzd.ca/sitemap.xml', seen: '2026-12-18T21:15:24Z' },   // the edit of Dec 18, checked against these hours on Dec 23
         dates: { from: '2026-12-19', to: '2027-02-15' },
         rules: [
-            { from: '2026-12-19', to: '2027-01-03', days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Saturday', 'Sunday'], start: '12:00', end: '17:00' },
-            { from: '2026-12-19', to: '2027-01-03', days: ['Friday'], start: '18:00', end: '22:00' },
+            // "Dec 19 - Jan 3 (Holiday Season) · Daily, 12pm - 5pm": Fridays too (until Dec 18 the page had holiday Fridays from 6 to 10 pm)
+            { from: '2026-12-19', to: '2027-01-03', days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], start: '12:00', end: '17:00', dated: true },
             { from: '2027-01-08', to: '2027-02-15', days: ['Saturday', 'Sunday'], start: '12:00', end: '17:00' },
             { from: '2027-01-08', to: '2027-02-15', days: ['Friday'], start: '18:00', end: '22:00' }
         ],
-        // Read again 2026-11-23: the page names no Christmas Day closure (its only closure is
-        // Jan 4 to 7, between the two rule sets), and its Friday DJ skates run "Jan. 8 – Feb. 15".
+        // Read again 2026-12-23: "daily" from Dec 19 to Jan 3 with no closure named for Christmas Day (its only
+        // closure is Jan 4 to 7, between the two rule sets), and its Friday DJ skates run "Jan. 8 – Feb. 15".
         // The whole season is listed: these hours are known in full, not a feed with a horizon.
         closedOn: [],
         daysAhead: 90,
@@ -701,6 +706,8 @@ const EXTERNAL_SOURCES = {
         // Gore Meadows keeps a program schedule on its own page; the table only says "see schedule".
         also: [{ reader: 'bramptonGoreMeadows', venue: 'Gore Meadows Covered Outdoor Rink',
                  url: 'https://www.brampton.ca/EN/residents/Recreation/Programs-Activities/Pages/outdoor-skating-Gore-Meadows-Covered-Outdoor-Skating-Rink.aspx' }],
+        // four of its rinks keep holiday hours (December 25: 12 to 7 p.m.), on the City's Holiday Hours page
+        holiday: { reader: 'bramptonHoliday', url: 'https://www.brampton.ca/EN/residents/Recreation/Pages/Holiday-Hours.aspx' },
         daysAhead: 14,
         activity: 'Public Skating',
         // One row of the City's table per rink. `match` finds the row whatever suffix the page
@@ -802,9 +809,11 @@ const EXTERNAL_SOURCES = {
         // line "Effective September 9 to December 19, 2026", the days across, the activities down
         // (labels over two or three lines, two times in one cell joined by "and"). Read by
         // parseDayGridText. The PDF's address changes each season: found on the schedules page.
-        discover: { page: 'https://www.newmarket.ca/schedules', hops: [/href="([^"]*\/media\/file\/public-skating-[^"]*drop[^"]*schedule[^"]*)"/i] },
-        pdfUrl: 'https://www.newmarket.ca/media/file/public-skating-fall-2026-drop-schedule',
-        grid: { stopAt: /Participants must|Maximum of \d+ skaters|For parents to teach/i },
+        // From December the page links the fall, holiday and winter sheets together: all of them are read.
+        discover: { all: true, page: 'https://www.newmarket.ca/schedules', hops: [/href="([^"]*\/media\/file\/public-skating-[^"]*drop[^"]*schedule[^"]*)"/i] },
+        pdfUrl: 'https://www.newmarket.ca/media/file/public-skating-winter-2027-drop-schedule',
+        grid: { stopAt: /Participants must|Maximum of \d+ skaters|For parents to teach|CSA approved helmets are strongly/i },
+        programs: [{ match: /^public ice skating$/i, activity: 'Public Skating' }],
         daysAhead: 28,
         paid: true,
         priceNote: 'The Town does not post the fee',
@@ -821,8 +830,8 @@ const EXTERNAL_SOURCES = {
         layout: 'day-grid',
         // The same grid for shinny ("7 to 7:50 a.m. & 12:30 to 1:20 p.m."), all at the Magna Centre;
         // the young groups go by birth year ("2017 to 2019 Shinny").
-        discover: { page: 'https://www.newmarket.ca/schedules', hops: [/href="([^"]*\/media\/file\/shinny-[^"]*drop[^"]*schedule[^"]*)"/i] },
-        pdfUrl: 'https://www.newmarket.ca/media/file/shinny-fall-2026-drop-schedule',
+        discover: { all: true, page: 'https://www.newmarket.ca/schedules', hops: [/href="([^"]*\/media\/file\/shinny-[^"]*drop[^"]*schedule[^"]*)"/i] },
+        pdfUrl: 'https://www.newmarket.ca/media/file/shinny-winter-2027-drop-schedule',
         grid: { stopAt: /^\s*Shinny:|^\s*Admission:/i, venue: 'Magna Centre' },
         daysAhead: 28,
         paid: true,
@@ -871,7 +880,7 @@ const EXTERNAL_SOURCES = {
             { match: /^recreational$/i, activity: 'Recreational Public Skate' }
         ],
         ageRules: [{ match: /adult|ladies/i, ageMin: 18 }, { match: /parent and tot/i, ageMax: 7 }],
-        priceNote: 'Adult skate $5.12, shinny $7.69, HST extra',
+        priceNote: (price) => (price === 0 ? '' : 'Adult skate $5.12, shinny $7.69, HST extra'),
         venues: {
             'Iroquois Park Sports Centre': { match: /iroquois/i,  address: '500 Victoria St W',   district: 'Whitby', postalCode: 'L1N 9B4', lat: 43.8638, lng: -78.9536 },
             'McKinney Centre':             { match: /mckinney/i,  address: '222 McKinney Dr',     district: 'Whitby', postalCode: 'L1R 3M4', lat: 43.9036, lng: -78.9564 },
@@ -907,8 +916,10 @@ const EXTERNAL_SOURCES = {
         kind: 'pdf',
         layout: 'weekday-lines',
         // ajax.ca → Publitas flipbook → its PDF: three plain GETs. The
-        // flipbook name embeds the season, so it is rediscovered each run.
+        // flipbook name embeds the season, so it is rediscovered each run. Around the holidays two are
+        // linked at once ("skating-schedule_holiday-2026", "…_winter-2027"): every one is read.
         discover: {
+            all: true,
             page: 'https://ajax.ca/explore/parks-recreation/sports-recreation/skating/',
             hops: [
                 /(https:\/\/view\.publitas\.com\/ajax\/skating-schedule[^"'\s<>]*)/i,
@@ -926,10 +937,12 @@ const EXTERNAL_SOURCES = {
             { match: /adult skate/i,                  activity: 'Adult Skate',          ageMin: 18, price: 5.25 },
             { match: /stick\s*(?:n|&|and)\s*puck/i,   activity: 'Adult Stick & Puck',   ageMin: 18, price: 5.25 },
             { match: /ladies shinny/i,                activity: 'Ladies Shinny',        ageMin: 18, price: 7.90 },
-            { match: /sledge/i,                       activity: 'Sledge Shinny (adapted)',           price: 7.90 },
+            { match: /sledge/i,                       activity: 'Sledge Shinny (adapted)',           price: 5.25 },
+            { match: /youth shinny/i,                                                                price: 5.65 },    // "Girls Only Youth Shinny (Grades 5 - 8)": its own name; the ages come from the grades
             { match: /shinny/i,                       activity: 'Adult Shinny',         ageMin: 18, price: 7.90 }
         ],
-        priceNote: 'Adult price · youth & 65+ $3.50 (shinny $5.65) · 3 & under free',
+        // the prices themselves come from each sheet's cover (ajaxPrices); the ones above are the fallback
+        priceNote: 'Tax included · youth, 65+ and 10-visit passes cost less · 3 & under free',
         venues: {
             'Ajax Community Centre': { address: '75 Centennial Rd', district: 'Ajax', postalCode: 'L1S 4L1', lat: 43.8393724, lng: -79.0206406 }
         },
@@ -965,32 +978,23 @@ const EXTERNAL_SOURCES = {
     },
     'pickering': {
         kind: 'html-grid',
-        // pickering.ca embeds the season's grids as plain tables (row =
-        // weekday, column = program) with the season dates and cancellation
-        // list in the text around them. Admission is free.
+        // pickering.ca embeds the season's hours as plain tables. Since December 2026 one table per program with
+        // its dates and rinks (parseProgramTables). Skating is free until January 4, 2027 (`price` 0), then paid.
         url: 'https://www.pickering.ca/parks-recreation-culture/arenas-and-skating/',
         daysAhead: 28,
-        paid: false,
+        paid: true,
+        priceNote: (price) => (price ? 'HST extra. Youth, 65+ and family passes cost less' : ''),
         venues: {
             'Chestnut Hill Developments Recreation Complex': { address: '1867 Valley Farm Rd', district: 'Pickering', postalCode: 'L1V 3Y7', lat: 43.8392345, lng: -79.0814572 },
             'Don Beer Arena':                                { address: '940 Dillingham Rd',   district: 'Pickering', postalCode: 'L1W 1Z6', lat: 43.8246758, lng: -79.0671679 }
         },
-        venueAliases: { 'CHD Rec Complex': 'Chestnut Hill Developments Recreation Complex', 'CHDRC': 'Chestnut Hill Developments Recreation Complex' },
+        venueAliases: { 'CHD Rec Complex': 'Chestnut Hill Developments Recreation Complex', 'CHDRC': 'Chestnut Hill Developments Recreation Complex', 'DBA': 'Don Beer Arena' },
         programs: [
             { match: /^daytime/i,             activity: 'Daytime Skate' },
             { match: /^public/i,              activity: 'Public Skate' },
-            { match: /p\s*&\s*c stick/i,      activity: 'Parent & Child Stick & Puck' },
-            { match: /p\s*&\s*c skate/i,      activity: 'Parent & Child Skate' }
-        ],
-        seasons: [
-            { label: /Daytime Skating:/i,                      match: /daytime/i },
-            { label: /Parent\s*&\s*Child\s*\/\s*Stick\s*&\s*Puck:/i, match: /parent & child/i },
-            { label: /Public Skating:/i,                       match: /public skate/i }
-        ],
-        cancelGroups: [
-            { label: /Public Skating:/i,   match: /public skate/i,   matchSample: 'Public Skate' },
-            { label: /Daytime Skating:/i,  match: /daytime/i,        matchSample: 'Daytime Skate' },
-            { label: /Parent\s*&\s*Child/i, match: /parent & child/i, matchSample: 'Parent & Child Skate' }
+            { match: /(?:p\s*&\s*c|parent\s*&\s*child) stick/i, activity: 'Parent & Child Stick & Puck' },
+            { match: /(?:p\s*&\s*c|parent\s*&\s*child) skate/i, activity: 'Parent & Child Skate' },
+            { match: /^shinny/i,              activity: 'Shinny Hockey', ageMin: 16 }
         ],
         district: 'Pickering',
         unverified: true,
@@ -1719,6 +1723,28 @@ async function addPhones(rinks, { force = false } = {}) {
     return n;
 }
 
+/**
+ * v3.57: a rink nothing is listed at carries the reason, in the words of its own page's last reading (`why`): "Its
+ * December 2026 calendar has no skates left: the last one was on Dec 19.", "Its page says: “Ted Reeve does not offer
+ * Pleasure Skating times.”". The app shows it where a search for that rink comes up empty. Pure.
+ */
+function addWhy(rinks, programs, external, sources = EXTERNAL_SOURCES) {
+    const has = new Set((programs || []).map(p => String(p.ExtLocationKey || p['Location ID'] || `ext-${p.Source}`)));
+    const byId = new Map(rinks.map(r => [String(r.locationid), r]));
+    rinks.forEach(r => { delete r.why; });
+    Object.entries(sources).forEach(([key, cfg]) => {
+        const s = external && external[key];
+        if (!s) return;
+        const say = s.state === 'failed' ? (s.okAt ? `Its page has not been readable since ${monthDay(torontoDateStr(new Date(s.okAt)))}.` : 'Its page could not be read.')
+            : s.state === 'dormant' ? '' : s.state === 'none' || (!s.note && s.quote) ? (s.quote ? `Its page says: “${s.quote}”` : '') : s.note || '';
+        const ids = cfg.venues && !(s.venues || []).length ? Object.keys(cfg.venues).map(name => [venueKey(key, name), say]) : cfg.venueList || cfg.venues ? (s.venues || []).map(v => [v.key, [v.status, v.reason].filter(x => x && !/^[\s\u200b-]*$/.test(x)).join(': ')]) : [[cfg.locationId ? String(cfg.locationId) : `ext-${key}`, say]];
+        ids.forEach(([id, text]) => {
+            const r = byId.get(String(id));
+            if (r && text && !r.why && !has.has(String(id))) r.why = (cfg.venueList ? `Its page lists it as: ${text}.` : text).slice(0, 220);
+        });
+    });
+}
+
 async function fetchRinkInventory(programs = [], external = null) {
     const byLocation = {};
     // v3.12: how a seasonal source's last read went, for the rink list ("opens Dec 12", "closed for the season")
@@ -1891,6 +1917,7 @@ async function fetchRinkInventory(programs = [], external = null) {
         console.log(`   📍 added ${p.LocationName} (${id}) from the program rows as ${ice.kinds.join(' + ')}${geo ? '' : ' (no coordinates yet)'}`);
     }
 
+    addWhy(Object.values(byLocation), programs, external);
     const before = Object.keys(byLocation).length;
     const folded = foldTwinRinks(Object.values(byLocation), programs);
     if (folded.length !== before) console.log(`   🧩 ${before - folded.length} rink${before - folded.length === 1 ? '' : 's'} the City lists twice folded into the entry its sessions use`);
@@ -2704,7 +2731,12 @@ async function fetchLiveCheck(programs) {
  * ExtLocationKey — the client's locKey uses it so two Markham venues
  * don't collapse into one "location" in scopes/locator/map.
  */
-function externalRecord(cfg, sourceKey, { activity, date, startTime, endTime, price, externalId, venue, ageMin, ageMax, registrationUrl, idKey }) {
+const { holidayOf, offDates, inSeason } = require('./skate-venues.js');
+/**
+ * v3.57: `unsure` is the name of a holiday the session falls on when all there is to go by is a weekly timetable: the
+ * app then says "Call to confirm" instead of vouching for it. A date the venue gives hours for itself has none.
+ */
+function externalRecord(cfg, sourceKey, { activity, date, startTime, endTime, price, externalId, venue, ageMin, ageMax, registrationUrl, idKey, unsure, note }) {
     const v = venue || {};
     return {
         _id: `${sourceKey}-${externalId || idKey || `${date}-${startTime}`}`,
@@ -2743,7 +2775,8 @@ function externalRecord(cfg, sourceKey, { activity, date, startTime, endTime, pr
         // a price that depends on who you are (U of T: free for members, a day pass for anyone else) → "$0–22.73"
         ...(cfg.paid && price != null && price !== 0 && cfg.priceMin != null && cfg.priceMin < price ? { PriceMin: cfg.priceMin } : {}),
         // Short honesty note shown beside the price ("free for residents…")
-        PriceNote: typeof cfg.priceNote === 'function' ? (cfg.priceNote(price) || '') : (cfg.priceNote || ''),
+        PriceNote: [note, typeof cfg.priceNote === 'function' ? (cfg.priceNote(price, date) || '') : (cfg.priceNote || '')].filter(Boolean).join('. '),
+        ...(unsure ? { Holiday: unsure } : {}),
         RegistrationUrl: registrationUrl || (cfg.registrationUrl ? cfg.registrationUrl(date) : (cfg.infoUrl || '')),
         InfoUrl: cfg.infoUrl || '',
         Unverified: !!cfg.unverified,
@@ -3183,8 +3216,8 @@ async function llmParseSchedule(text) {
 }
 
 /** Scraped venue: parse recurring rules, expand into dated sessions. */
-async function fetchScraped(sourceKey, cfg) {
-    const html = await httpGetText(cfg.url);
+async function fetchScraped(sourceKey, cfg, { get = httpGetText, today = torontoDateStr() } = {}) {
+    const html = await get(cfg.url);
     // Prefer the page's main content region; fall back to whole page text
     const contentMatch = html.match(/<div[^>]*class="[^"]*entry-content[^"]*"[^>]*>([\s\S]*?)(?:<\/article>|<footer|<aside)/i);
     let text = stripHtml(contentMatch ? contentMatch[1] : html);
@@ -3211,11 +3244,14 @@ async function fetchScraped(sourceKey, cfg) {
     if (!rules.length) { const e = new Error('no schedule rules parsed from page'); e.code = 'EMPTY'; throw e; }
     console.log(`   📋 rules: ${rules.map(r => `${r.weekday} ${r.start}-${r.end}${r.from || r.to ? ` (${r.from ? `from ${r.from}` : ''}${r.to ? ` to ${r.to}` : ''})` : ''}`).join(', ')}`);
 
-    const today = torontoDateStr();
+    const off = offDates(text, (month, day) => inSeason(month, day, today));
+    if (off.dates.size || off.stat) console.log(`   🚫 called off on the page: ${[...off.dates].sort().join(' ')}${off.stat ? ' and stat holidays' : ''}`);
     const records = [];
     for (let i = 0; i < cfg.daysAhead; i++) {
         const date = addDays(today, i);
         const weekday = weekdayOf(date);
+        const holiday = holidayOf(date);
+        if (off.dates.has(date) || (off.stat && holiday && holiday.stat)) continue;
         // season window ("October 1 – April 30"): month-day bounds that wrap the new year
         if (cfg.season) {
             const md = date.slice(5);
@@ -3227,7 +3263,8 @@ async function fetchScraped(sourceKey, cfg) {
             if (r.from && date < r.from) return;
             if (r.to && date > r.to) return;
             records.push(externalRecord(cfg, sourceKey, {
-                activity: cfg.activity, date, startTime: r.start, endTime: r.end, ageMin: cfg.ageMin, ageMax: cfg.ageMax, price: cfg.price
+                activity: cfg.activity, date, startTime: r.start, endTime: r.end, ageMin: cfg.ageMin, ageMax: cfg.ageMax, price: cfg.price,
+                unsure: holiday ? holiday.name : null
             }));
         });
     }
@@ -3316,6 +3353,20 @@ async function discoverUrl(start, hops) {
     return url;
 }
 
+/** The same, for a page that links several documents at once (fall, holiday, winter): every match of the first hop, each followed to its end. */
+async function discoverAllUrls(start, hops, limit = 6) {
+    const html = await httpGetText(start);
+    const found = [...new Set([...html.matchAll(new RegExp(hops[0].source, hops[0].flags.includes('g') ? hops[0].flags : `${hops[0].flags}g`))].map(m => new URL(m[1].replace(/&amp;/g, '&'), start).href))].slice(0, limit);
+    if (!found.length) throw new Error(`discovery: nothing matched ${hops[0]} on ${start.substring(0, 80)}`);
+    const out = [], problems = [];
+    for (const url of found) {
+        try { out.push(hops.length > 1 ? await discoverUrl(url, hops.slice(1)) : url); } catch (e) { problems.push(errorText(e)); }
+    }
+    if (!out.length) throw new Error(problems[0]);
+    if (problems.length) console.warn(`   ↪ ${problems.join('; ')}`);
+    return out;
+}
+
 /** PDF bytes → layout-preserving text (poppler's pdftotext; CI installs poppler-utils). */
 function pdfToLayoutText(buffer) {
     const tmp = path.join(os.tmpdir(), `skate-${process.pid}-${Date.now()}.pdf`);
@@ -3336,9 +3387,15 @@ const ymd = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStar
 /** "September 14 – December 20, 2026" / "Effective September 8 to December 18, 2026" → {from, to}. */
 function parseSeasonRange(text) {
     const m = String(text || '').match(new RegExp(`${MONTH_RE}\\s+(\\d{1,2})(?:,\\s*(\\d{4}))?\\s*(?:–|—|-|to)\\s*${MONTH_RE}\\s+(\\d{1,2}),?\\s*(\\d{4})`, 'i'));
-    if (!m) return null;
-    const y2 = parseInt(m[6], 10), y1 = m[3] ? parseInt(m[3], 10) : y2;
-    return { from: ymd(y1, MONTH_NUM[m[1].toLowerCase()], parseInt(m[2], 10)), to: ymd(y2, MONTH_NUM[m[4].toLowerCase()], parseInt(m[5], 10)) };
+    if (!m) {
+        const one = String(text || '').match(new RegExp(`${MONTH_RE}\\s+(\\d{1,2})\\s*(?:–|—|-|to)\\s*(\\d{1,2}),?\\s*(\\d{4})`, 'i'));      // "December 19 to 31, 2026"
+        if (!one) return null;
+        const mo = MONTH_NUM[one[1].toLowerCase()], y = parseInt(one[4], 10);
+        return { from: ymd(y, mo, parseInt(one[2], 10)), to: ymd(y, mo, parseInt(one[3], 10)) };
+    }
+    const y2 = parseInt(m[6], 10), m1 = MONTH_NUM[m[1].toLowerCase()], m2 = MONTH_NUM[m[4].toLowerCase()];
+    const y1 = m[3] ? parseInt(m[3], 10) : m1 > m2 ? y2 - 1 : y2;                  // "December 28 to January 3, 2027" starts the year before
+    return { from: ymd(y1, m1, parseInt(m[2], 10)), to: ymd(y2, m2, parseInt(m[5], 10)) };
 }
 
 /** "Oct. 12" / "Oct 10, Nov 7, Dec 24, 31" → ['2026-10-12', …]; months before the season start roll into next year. */
@@ -3417,17 +3474,23 @@ function applyProgramRules(cfg, rawName) {
 
 /**
  * Weekly rules → dated records over cfg.daysAhead. Rule: { venue, activity,
- * weekday, start, end, ageMin, ageMax, price, from, to, except[] }.
+ * weekday, start, end, ageMin, ageMax, price, from, to, except[] }, or with `dates` (those days only, which the page
+ * itself names) in place of a weekday. `doc` ({ from, to }) is the document a rule was read from when a town posts
+ * several at once (fall, holiday, winter): on a day two of them cover, the one for the shorter time is the one meant.
  */
-function expandWeekly(cfg, sourceKey, rules) {
-    const today = torontoDateStr();
+function expandWeekly(cfg, sourceKey, rules, today = torontoDateStr()) {
     const records = [];
     const seen = new Set();
+    const span = (d) => Date.parse(d.to) - Date.parse(d.from);
     for (let i = 0; i < cfg.daysAhead; i++) {
         const date = addDays(today, i);
         const weekday = weekdayOf(date);
+        const docs = rules.map(r => r.doc).filter(d => d && d.from <= date && date <= d.to);
+        const narrowest = docs.length ? Math.min(...docs.map(span)) : null;
+        const holiday = holidayOf(date);
         rules.forEach(r => {
-            if (r.weekday !== weekday) return;
+            if (r.dates ? !r.dates.includes(date) : r.weekday !== weekday) return;
+            if (r.doc && narrowest != null && span(r.doc) > narrowest) return;
             if (r.from && date < r.from) return;
             if (r.to && date > r.to) return;
             if (r.except && r.except.includes(date)) return;
@@ -3439,7 +3502,8 @@ function expandWeekly(cfg, sourceKey, rules) {
             records.push(externalRecord(cfg, sourceKey, {
                 activity: r.activity, date, startTime: r.start, endTime: r.end,
                 price: r.price ?? cfg.price ?? null, externalId,
-                ageMin: r.ageMin ?? null, ageMax: r.ageMax ?? null,
+                ageMin: r.ageMin ?? null, ageMax: r.ageMax ?? null, note: r.note,
+                unsure: holiday && !r.dates ? holiday.name : null,
                 venue: { name: venueName, ...known, extKey: venueKey(sourceKey, venueName) }
             }));
         });
@@ -3447,7 +3511,7 @@ function expandWeekly(cfg, sourceKey, rules) {
     return records;
 }
 
-const describeRules = (rules) => rules.slice(0, 14).map(r => `${r.weekday.slice(0, 3)} ${r.start}-${r.end} ${r.activity}${r.venue ? ` @ ${r.venue.split(' ')[0]}` : ''}`).join(', ') + (rules.length > 14 ? `, … +${rules.length - 14}` : '');
+const describeRules = (rules) => rules.slice(0, 14).map(r => `${r.dates ? r.dates.map(d => d.slice(5)).slice(0, 4).join('+') : r.weekday.slice(0, 3)} ${r.start}-${r.end} ${r.activity}${r.venue ? ` @ ${r.venue.split(' ')[0]}` : ''}`).join(', ') + (rules.length > 14 ? `, … +${rules.length - 14}` : '');
 
 /** "Ages 11-14: 7:00pm – 8:00pm Ages 14-17: 8:00pm – 9:00pm" → [{start, end, age?, note?}, …]. */
 function splitGridCell(txt) {
@@ -3536,14 +3600,24 @@ function parseWeekdayGridText(text, cfg) {
  * one weekly session ("Unavailable Oct. 9, Nov. 27" → those dates skipped).
  */
 function parseWeekdayLinesText(text, cfg) {
-    const season = parseSeasonRange(text);
+    const season = parseSeasonRange((String(text).match(/^.*\bEffective\b.*$/im) || [])[0]) || parseSeasonRange(text);
     const rules = [];
-    let weekday = null;
+    const prices = ajaxPrices(text);
+    // "All programming is cancelled on December 24, 25 and 26"
+    const off = offDates(text, (month, day) => (season ? parseDateList(`${Object.keys(MONTH_NUM)[month - 1]} ${day}`, season)[0] : inSeason(month, day, torontoDateStr())));
+    let weekday = null, dates = null;
+    const DATED = new RegExp(`^(${WEEKDAYS.join('|')})\\s*(?:I|l|\\||,|–|-)\\s*(${MONTH_RE}\\s+\\d{1,2}(?:\\s*(?:,|&|and)\\s*\\d{1,2})*)$`, 'i');       // the holiday sheet: "Monday I December 21 & 28"
     for (const raw of text.split('\n')) {
         const line = raw.trim();
         if (!line) continue;
         const wd = WEEKDAYS.find(w => line.toLowerCase() === w.toLowerCase());
-        if (wd) { weekday = wd; continue; }
+        if (wd) { weekday = wd; dates = null; continue; }
+        const dated = DATED.exec(line);
+        if (dated) {
+            weekday = WEEKDAYS.find(w => w.toLowerCase() === dated[1].toLowerCase());
+            dates = parseDateList(dated[2].replace(/\s*(?:&|and)\s*/gi, ', '), season).filter(d => weekdayOf(d) === weekday && !off.dates.has(d));
+            continue;
+        }
         if (!weekday) continue;
         const m = line.match(TIME_RANGE_RE);
         if (!m) continue;
@@ -3552,11 +3626,50 @@ function parseWeekdayLinesText(text, cfg) {
         const parts = line.slice(m.index + m[0].length).trim().split(/\s{2,}/);
         const cls = applyProgramRules(cfg, parts[0]);
         if (!cls) continue;
-        const except = parseDateList((parts.slice(1).join(' ').match(/unavailable[\s\S]*$/i) || [''])[0], season);
-        rules.push({ venue: cfg.locationName, activity: cls.activity, weekday, start: tr.start, end: tr.end,
-            ageMin: cls.ageMin, ageMax: cls.ageMax, price: cls.price, from: season?.from, to: season?.to, except });
+        const except = [...parseDateList((parts.slice(1).join(' ').match(/unavailable[\s\S]*$/i) || [''])[0], season), ...off.dates];
+        const grades = gradesIn(parts[0]);
+        const shinny = /shinny|hockey/i.test(parts[0]);
+        const youth = !!grades || cls.ageMax != null;
+        const price = prices ? (shinny && !/sledge/i.test(parts[0]) ? (youth ? prices.shinnyYouth : prices.shinny) : (youth && !/tot/i.test(parts[0]) ? prices.skateYouth : prices.skate)) ?? cls.price : cls.price;
+        rules.push({ venue: cfg.locationName, activity: cls.activity, weekday, ...(dates ? { dates } : {}), start: tr.start, end: tr.end,
+            ageMin: grades ? grades.ageMin : cls.ageMin, ageMax: grades ? grades.ageMax : cls.ageMax, price, from: season?.from, to: season?.to, except });
     }
     return rules;
+}
+/** "(Grades 5 - 8)" → the ages those grades are in Ontario (Grade 1 is the year a child turns six), or null. Pure. */
+function gradesIn(label) {
+    const m = /\bgrades?\s*(\d{1,2})\s*(?:-|–|to)\s*(\d{1,2})\b/i.exec(String(label || ''));
+    return m ? { ageMin: +m[1] + 5, ageMax: +m[2] + 6 } : null;
+}
+/**
+ * Ajax prints its fees on the sheet's cover: per block, a column of single-visit prices and a column of who they are for,
+ * in the same order, with the block's name under it. → { skate, skateYouth, shinny, shinnyYouth } or null. Pure.
+ */
+function ajaxPrices(text) {
+    const out = {};
+    let block = [];
+    for (const line of String(text || '').split('\n').slice(0, 80)) {
+        const title = /\b(Shinny & Sledge Hockey|Skating|Ticket Ice) Admission\b/i.exec(line);
+        if (!title) { block.push(line); continue; }
+        const singles = [], who = [];
+        const amounts = block.flatMap(l => [...l.matchAll(/\$\d+\.\d{2}|\bFree\b\*?/g)].map(m => ({ x: m.index, v: m[0] })));
+        const edge = amounts.length ? Math.max(...amounts.map(a => a.x)) - 6 : 0;
+        amounts.filter(a => a.x >= edge).forEach(a => singles.push(a.v));
+        block.forEach(l => { const m = /(Youth & Seniors 65\+|Adult 18\+|3 Years & Under|Group\*\*|All Ages)\s*$/.exec(l.trimEnd()); if (m) who.push(m[1]); });
+        const price = (label) => { const i = who.indexOf(label), v = i >= 0 ? singles[i] : null; return v && v[0] === '$' ? +v.slice(1) : null; };
+        const key = /shinny/i.test(title[1]) ? 'shinny' : /ticket/i.test(title[1]) ? null : 'skate';
+        if (key && singles.length === who.length && price('Adult 18+') != null) { out[key] = price('Adult 18+'); out[`${key}Youth`] = price('Youth & Seniors 65+'); }
+        block = [];
+    }
+    return out.skate && out.shinny ? out : null;
+}
+
+/** One sheet's text → its rules, each knowing which sheet it is from (`doc`: that sheet's first and last day). Pure. */
+function readSheet(text, cfg) {
+    const rules = cfg.layout === 'weekday-lines' ? parseWeekdayLinesText(text, cfg) : cfg.layout === 'day-grid' ? parseDayGridText(text, cfg) : parseWeekdayGridText(text, cfg);
+    if (!cfg.discover || !cfg.discover.all) return rules;
+    const from = rules.map(r => r.from).filter(Boolean).sort()[0], to = rules.map(r => r.to).filter(Boolean).sort().pop();
+    return from && to ? rules.map(r => ({ ...r, doc: { from, to } })) : rules;
 }
 
 /** PDF schedule (weekday grid or weekday lines), discovered from a listing page each run. */
@@ -3572,17 +3685,26 @@ async function fetchPdfSchedule(sourceKey, cfg) {
             console.warn(`   ↪ ${sourceKey}: ActiveNet check failed (${e.message}) — reading the PDF instead`);
         }
     }
-    let pdfUrl = cfg.pdfUrl;
+    let urls = cfg.pdfUrl ? [cfg.pdfUrl] : [];
     if (cfg.discover) {
-        try { pdfUrl = await discoverUrl(cfg.discover.page, cfg.discover.hops); }
-        catch (e) { if (!pdfUrl) throw e; console.warn(`   ↪ ${sourceKey}: ${e.message} — using the last known PDF URL`); }
+        try { urls = cfg.discover.all ? await discoverAllUrls(cfg.discover.page, cfg.discover.hops) : [await discoverUrl(cfg.discover.page, cfg.discover.hops)]; }
+        catch (e) { if (!urls.length) throw e; console.warn(`   ↪ ${sourceKey}: ${e.message} — using the last known PDF URL`); }
     }
-    console.log(`   📄 ${sourceKey}: ${pdfUrl.substring(0, 110)}`);
-    const text = pdfToLayoutText(await httpGetBuffer(pdfUrl));
-    const rules = cfg.layout === 'weekday-lines' ? parseWeekdayLinesText(text, cfg) : cfg.layout === 'day-grid' ? parseDayGridText(text, cfg) : parseWeekdayGridText(text, cfg);
-    if (!rules.length) throw new Error('no sessions parsed from the PDF');
-    const season = parseSeasonRange(text);
-    console.log(`   📋 ${rules.length} weekly rules${season ? ` (season ${season.from} → ${season.to})` : ''}: ${describeRules(rules)}`);
+    const rules = [], problems = [];
+    let read = 0;
+    for (const url of urls) {
+        console.log(`   📄 ${sourceKey}: ${url.substring(0, 110)}`);
+        try {
+            const mine = readSheet(pdfToLayoutText(await httpGetBuffer(url)), cfg);
+            if (!mine.length) { problems.push('no sessions parsed from the PDF'); continue; }
+            read++;
+            rules.push(...mine);
+        } catch (e) { problems.push(errorText(e)); }
+    }
+    if (!rules.length) throw new Error(problems[0] || 'no sessions parsed from the PDF');
+    if (problems.length) console.warn(`   ⚠️ ${sourceKey}: ${problems.length} of ${urls.length} sheets not read (${problems[0]})`);
+    const seasons = [...new Set(rules.map(r => (r.doc ? `${r.doc.from} → ${r.doc.to}` : '')).filter(Boolean))];
+    console.log(`   📋 ${rules.length} rules from ${read} sheet${read === 1 ? '' : 's'}${seasons.length ? ` (${seasons.join(', ')})` : ''}: ${describeRules(rules)}`);
     const records = expandWeekly(cfg, sourceKey, rules);
     console.log(`   ✅ ${sourceKey}: ${records.length} sessions over next ${cfg.daysAhead} days`);
     return records;
@@ -3641,64 +3763,58 @@ function parseHtmlTables(html) {
 }
 
 /**
- * Weekday-grid HTML tables (Pickering): per venue a table whose first row is
- * the venue name, second row the program columns, then one row per weekday.
- * Season per program and the "Cancellation Dates" list come from the page
- * text around the tables.
+ * Pickering since December 2026: a table per program, "Public Skate | Dec 21 - Dec 30 | Location", then a row per
+ * weekday or per list of dates ("Dec 21, 22, 23 | 11:00 am - 1:00 pm | CHDRC - Delaney Rink") and at the foot
+ * "Cancelled: Fridays; Jan 8, Jan 22 … Sundays; Feb 14". Skating is free until the "effective Jan 4, 2027" above the
+ * fee list, and has that list's prices (HST extra) from then on. Pure.
  */
-async function fetchHtmlGrid(sourceKey, cfg) {
-    const html = await httpGetText(cfg.url);
+function parseProgramTables(html, cfg, today = torontoDateStr()) {
     const text = stripHtml(html);
-    const venueNames = Object.keys(cfg.venues || {});
-    const resolveVenue = (label) => {
-        const l = String(label || '').toLowerCase().replace(/\s+/g, ' ');
-        return venueNames.find(v => l.startsWith(v.toLowerCase()))
-            || Object.entries(cfg.venueAliases || {}).find(([a]) => l.startsWith(a.toLowerCase()))?.[1] || null;
+    const venueOf = (label) => {
+        const l = String(label || '').toLowerCase().trim();
+        return Object.keys(cfg.venues || {}).find(v => l.startsWith(v.toLowerCase())) || (Object.entries(cfg.venueAliases || {}).find(([a]) => l.startsWith(a.toLowerCase())) || [])[1] || null;
     };
-    const seasonFor = (activity) => {
-        const s = (cfg.seasons || []).find(x => x.match.test(activity));
-        if (!s) return null;
-        const i = text.search(s.label);
-        return i >= 0 ? parseSeasonRange(text.slice(i, i + 120)) : null;
-    };
-    // Cancellation block: "<label>: [<venue> - ]Oct 10, Nov 7 …" per program group.
-    const cancels = [];
-    const ci = text.search(/Cancellation Dates/i);
-    if (ci >= 0) {
-        const block = text.slice(ci, ci + 900);
-        const marks = (cfg.cancelGroups || []).map(g => ({ g, i: block.search(g.label) })).filter(x => x.i >= 0).sort((a, b) => a.i - b.i);
-        marks.forEach((mk, k) => {
-            const seg = block.slice(mk.i, marks[k + 1] ? marks[k + 1].i : undefined);
-            const hits = [...venueNames.map(n => [n, n]), ...Object.entries(cfg.venueAliases || {})]
-                .map(([alias, name]) => ({ name, i: seg.toLowerCase().indexOf(alias.toLowerCase()) })).filter(h => h.i >= 0).sort((a, b) => a.i - b.i);
-            const season = seasonFor(mk.g.matchSample || '') || null;
-            if (!hits.length) { cancels.push({ match: mk.g.match, venue: null, dates: parseDateList(seg, season) }); return; }
-            hits.forEach((h, j) => cancels.push({ match: mk.g.match, venue: h.name, dates: parseDateList(seg.slice(h.i, hits[j + 1] ? hits[j + 1].i : undefined), season) }));
-        });
-    }
+    const dated = (s) => { const m = new RegExp(`${MONTH_RE}\\s+(\\d{1,2})`, 'i').exec(String(s || '')); return m ? inSeason(MONTH_NUM[m[1].toLowerCase()], +m[2], today) : null; };
+    // the fee list: "effective Jan 4, 2027 Admission Fees Public Skate Single Pass Parent & Child $4.69 … Single Pass Adult 18+ $4.69 … Shinny Single Pass Shinny $7.00"
+    const at = text.search(/effective\s+[A-Z][a-z]+\.?\s+\d{1,2},\s*20\d\d\s+Admission Fees/i), list = at >= 0 ? text.slice(at, at + 900) : '';
+    const feesFrom = parseLongDate(list), money = (re) => { const m = re.exec(list); return m ? +m[1] : null; };
+    const fees = { skate: money(/Adult 18\+\s*\$(\d+\.\d\d)/i), child: money(/Parent & Child\s*\$(\d+\.\d\d)/i), shinny: money(/Single Pass\s*\|?\s*Shinny\s*\$(\d+\.\d\d)/i) };
+    const shinnyNow = (/Shinny:\s*Single Pass\s*-\s*\$(\d+\.\d\d)/i.exec(text) || [])[1];
     const rules = [];
     parseHtmlTables(html).forEach(rows => {
-        if (rows.length < 3 || rows[0].length !== 1) return;
-        const venue = resolveVenue(rows[0][0]);
-        if (!venue) return;
-        const header = rows[1];
-        rows.slice(2).forEach(row => {
-            const weekday = WEEKDAYS.find(w => w.toLowerCase() === String(row[0] || '').trim().toLowerCase());
-            if (!weekday) return;
-            row.slice(1).forEach((cell, i) => {
-                const tr = parseTimeRange(cell, { requireMeridiem: true });
-                if (!tr) return;
-                const cls = applyProgramRules(cfg, header[i + 1]);
-                if (!cls) return;
-                const season = seasonFor(cls.activity);
-                const except = cancels.filter(c => c.match.test(cls.activity) && (!c.venue || c.venue === venue)).flatMap(c => c.dates);
-                rules.push({ venue, activity: cls.activity, weekday, start: tr.start, end: tr.end, ageMin: cls.ageMin, ageMax: cls.ageMax, price: cls.price, from: season?.from, to: season?.to, except });
-            });
+        const head = rows[0] || [];
+        const span = String(head[1] || '').split(/\s*(?:-|–|—|to)\s*(?=[A-Z])/).map(dated);
+        if (head.length !== 3 || !/^location$/i.test(String(head[2]).trim()) || span.length !== 2 || !span[0] || !span[1]) return;
+        const name = String(head[0]).replace(/\s+/g, ' ').trim();
+        const cls = applyProgramRules(cfg, name);
+        if (!cls) return;
+        const age = parseAgeText(name);
+        const doc = { from: span[0], to: span[1] };
+        const foot = rows.slice(1).filter(r => r.length === 1).map(r => r[0]).filter(t => /cancel/i.test(t)).join(' ');
+        const except = parseDateList(foot, doc);
+        rows.slice(1).forEach(row => {
+            if (row.length !== 3) return;
+            const tr = parseTimeRange(row[1], { requireMeridiem: true }), venue = venueOf(row[2]);
+            if (!tr || !venue) return;
+            const weekday = WEEKDAYS.find(w => w.toLowerCase() === row[0].trim().toLowerCase());
+            const dates = weekday ? null : parseDateList(row[0], doc).filter(d => d >= doc.from && d <= doc.to);
+            if (!weekday && !dates.length) return;
+            const shinny = /shinny/i.test(name), child = /child/i.test(name);
+            const base = { venue, activity: cls.activity, weekday, ...(dates ? { dates } : {}), start: tr.start, end: tr.end, ageMin: cls.ageMin ?? age.ageMin, ageMax: cls.ageMax ?? age.ageMax, except };
+            const before = shinny ? (shinnyNow ? +shinnyNow : null) : 0, after = shinny ? fees.shinny : child ? fees.child : fees.skate;
+            if (!feesFrom || feesFrom > doc.to) { rules.push({ ...base, price: before, from: doc.from, to: doc.to }); return; }
+            if (feesFrom > doc.from) rules.push({ ...base, price: before, from: doc.from, to: addDays(feesFrom, -1) });
+            rules.push({ ...base, price: after, from: feesFrom > doc.from ? feesFrom : doc.from, to: doc.to });
         });
     });
+    return rules;
+}
+
+/** kind 'html-grid': a page of program tables (Pickering) → dated sessions. */
+async function fetchHtmlGrid(sourceKey, cfg) {
+    const rules = parseProgramTables(await httpGetText(cfg.url), cfg);
     if (!rules.length) throw new Error('no schedule tables parsed from the page');
-    console.log(`   📋 ${rules.length} weekly rules: ${describeRules(rules)}`);
-    if (cancels.length) console.log(`   🚫 cancellations: ${cancels.map(c => `${c.venue ? c.venue.split(' ')[0] + ' ' : ''}${c.match.source} ${c.dates.join(' ')}`).join(' | ')}`);
+    console.log(`   📋 ${rules.length} rules: ${describeRules(rules)}`);
     const records = expandWeekly(cfg, sourceKey, rules);
     console.log(`   ✅ ${sourceKey}: ${records.length} sessions over next ${cfg.daysAhead} days`);
     return records;
@@ -3733,7 +3849,7 @@ const ICS_VTIMEZONE = [
 ];
 const icsLocal = (dateKey, hhmm) => `${dateKey.replace(/-/g, '')}T${String(hhmm || '00:00').replace(':', '').padStart(4, '0')}00`;
 const icsStamp = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
-const icsEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const icsEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 function writeIcsFiles(programs, dir) {
     fs.mkdirSync(dir, { recursive: true });
     const today = torontoDateStr(), until = addDays(today, 45);
@@ -3993,7 +4109,7 @@ function venueRecords(sourceKey, cfg, sessions) {
         const plus = /\bages?\s+(\d{1,2})\s*\+/i.exec(activity), under = /\bages?\s+(\d{1,2})\s+and\s+under\b/i.exec(activity);
         const rec = externalRecord(cfg, sourceKey, {
             activity, date: s.date, startTime: s.start, endTime: s.end, venue, idKey: slugOf(k),
-            ageMin: s.ageMin ?? (plus ? Number(plus[1]) : cfg.ageMin), ageMax: s.ageMax ?? (under ? Number(under[1]) : cfg.ageMax), price: cfg.price
+            ageMin: s.ageMin ?? (plus ? Number(plus[1]) : cfg.ageMin), ageMax: s.ageMax ?? (under ? Number(under[1]) : cfg.ageMax), price: cfg.price, unsure: s.unsure
         });
         if (s.note) rec.PriceNote = [String(s.note).replace(/[.\s]+$/, ''), rec.PriceNote].filter(Boolean).join('. ');
         records.push(rec);
@@ -4070,7 +4186,24 @@ async function fetchVenue(sourceKey, cfg, { get = httpGetText, reader = runReade
             notes.push(`${extra.venue}: its timetable page could not be read this time.`);
         }
     }
-    const { records, unknown } = venueRecords(sourceKey, cfg, sessions);
+    // Holiday hours on a page of their own: each is a window for one rink on one date. The rink's sessions that day are cut to it.
+    let open = sessions;
+    if (cfg.holiday) {
+        try {
+            const h = await read(cfg.holiday.reader, cfg.holiday.url);
+            const nameOf = (v) => (venueFor(cfg, sourceKey, v) || {}).name;
+            const windows = new Map((h.sessions || []).map(w => [`${nameOf(w.venue)}|${w.date}`, w]));
+            if (windows.size) open = sessions.map(s => {
+                const w = windows.get(`${nameOf(s.venue)}|${s.date}`);
+                if (!w) return s;
+                const start = s.start > w.start ? s.start : w.start, end = s.end < w.end ? s.end : w.end;
+                return start < end ? { ...s, start, end, unsure: undefined, note: [s.note, `${(holidayOf(s.date) || { name: 'Holiday' }).name} hours`].filter(Boolean).join('. ') } : null;
+            }).filter(Boolean);
+        } catch (e) {
+            console.warn(`   ⚠️ ${sourceKey}: holiday hours skipped (${e.message})`);
+        }
+    }
+    const { records, unknown } = venueRecords(sourceKey, cfg, open);
     if (unknown.length) {
         console.warn(`   ⚠️ ${sourceKey}: rink(s) on the page the app does not know yet: ${unknown.join(', ')}`);
         notes.push(`New on its page, not in the app yet: ${unknown.join(', ')}.`);
@@ -4108,7 +4241,8 @@ function manualRecords(sourceKey, cfg, today) {
         if (date < cfg.dates.from || date > cfg.dates.to || (cfg.closedOn || []).includes(date)) continue;
         cfg.rules.forEach(r => {
             if (date < r.from || date > r.to || !r.days.includes(wd)) return;
-            records.push(externalRecord(cfg, sourceKey, { activity: cfg.activity, date, startTime: r.start, endTime: r.end, ageMin: cfg.ageMin, ageMax: cfg.ageMax, price: cfg.price }));
+            const holiday = r.dated ? null : holidayOf(date);        // `dated`: hours the page gives for the holidays themselves
+            records.push(externalRecord(cfg, sourceKey, { activity: cfg.activity, date, startTime: r.start, endTime: r.end, ageMin: cfg.ageMin, ageMax: cfg.ageMax, price: cfg.price, unsure: holiday ? holiday.name : null }));
         });
     }
     return records;
@@ -4361,11 +4495,16 @@ async function fetchCalendarImage(sourceKey, cfg, { get = httpGetText, getBuf = 
     if (skipped.size) console.log(`   · ${sourceKey}: also on the picture, not listed: ${[...skipped].slice(0, 4).join(' | ')}`);
     const latest = used.map(r => `${r.year}-${String(r.month).padStart(2, '0')}`).sort().pop();
     const behind = latest < today.slice(0, 7);
+    // on December 23 the December picture has nothing left (its last skate was the 19th): that is an answer, not a page nobody read
+    const lastKept = used.flatMap(r => r.events).filter(e => e.date < today && (cfg.keep || []).some(k => k.match.test(e.title))).map(e => e.date).sort().pop();
     console.log(`   ✅ ${sourceKey}: ${records.length} sessions from the ${monthLabel(latest)} calendar picture`);
     return {
         records,
         state: !records.length && behind ? 'pending' : 'ok',
-        note: behind ? `Its page still shows the ${monthLabel(latest)} calendar; the next one is not up yet.` : `Read from its ${monthLabel(latest)} calendar picture.`
+        note: behind ? `Its page still shows the ${monthLabel(latest)} calendar; the next one is not up yet.`
+            : records.length ? `Read from its ${monthLabel(latest)} calendar picture.`
+                : lastKept ? `Its ${monthLabel(latest)} calendar has no skates left: the last one was on ${monthDay(lastKept)}. The next calendar is not up yet.`
+                    : `Its ${monthLabel(latest)} calendar lists no public skates.`
     };
 }
 
@@ -4438,17 +4577,30 @@ function parseDayGridText(text, cfg) {
     for (let y = 0; y < lines.length; y++) {
         const line = lines[y];
         if (cfg.grid && cfg.grid.stopAt && cfg.grid.stopAt.test(line)) { flush(); break; }
-        if (/effective/i.test(line)) {
-            const range = dateRangeIn(line);
-            if (range) {
-                flush();
-                block = { venue: venueNames.find(v => line.toLowerCase().includes(v.toLowerCase())) || (cfg.grid && cfg.grid.venue) || null, ...range, centres: null, rows: [] };
-                continue;
-            }
+        // "Effective January 4 to April 3, 2027", or on the holiday sheet just the week: "December 21 to December 27, 2026. Subject to change …"
+        const range = /effective|subject to change/i.test(line) ? dateRangeIn(line) : null;
+        if (range) {
+            const was = block;
+            flush();
+            block = { venue: venueNames.find(v => line.toLowerCase().includes(v.toLowerCase())) || (was && was.venue) || (cfg.grid && cfg.grid.venue) || null, ...range, centres: null, dates: null, rows: [] };
+            continue;
         }
         if (!block) continue;
         const at = WEEK_DAYS.map(d => line.indexOf(d));
         if (at.every(i => i >= 0)) { block.centres = at.map((x, i) => x + WEEK_DAYS[i].length / 2); continue; }
+        // the line under the day names on the holiday sheet: "December 21   December 22   …"
+        const heads = block.centres && !block.rows.length ? [...line.matchAll(new RegExp(`(${MONTH_NAMES.join('|')})\\s+(\\d{1,2})\\b`, 'gi'))] : [];
+        if (heads.length >= 5 && !line.replace(new RegExp(`(${MONTH_NAMES.join('|')})\\s+\\d{1,2}\\b`, 'gi'), '').trim()) {
+            block.dates = block.centres.map(() => null);
+            heads.forEach(m => {
+                const mid = m.index + m[0].length / 2, mo = MONTH_NAMES.indexOf(m[1].toLowerCase()) + 1;
+                let c = 0;
+                block.centres.forEach((x, i) => { if (Math.abs(x - mid) < Math.abs(block.centres[c] - mid)) c = i; });
+                const y1 = +block.from.slice(0, 4), date = ymdOf(mo >= +block.from.slice(5, 7) ? y1 : y1 + 1, mo, +m[2]);
+                if (weekdayOf(date) === WEEK_DAYS[c]) block.dates[c] = date;      // a date over the wrong day is a mistake on the sheet: that column is left out
+            });
+            continue;
+        }
         if (block.centres && line.trim()) block.rows.push({ y, line });
     }
     flush();
@@ -4490,14 +4642,17 @@ function dayGridRules(b, cfg) {
     labels.forEach(l => { const a = near(l.y); if (a == null || Math.abs(a - l.y) > 2.5) return; labelOf.set(a, [...(labelOf.get(a) || []), l.tok]); });
     const year = +String(b.from || '').slice(0, 4) || new Date().getFullYear();
     const out = [];
+    // two times in one cell with no "and" between them, above and below the label's own line: the upper or lower one takes that label too
+    const labelNear = (y) => labelOf.get(near(y)) || [...labelOf.entries()].filter(([a]) => Math.abs(a - y) <= 2.5).sort((p, q) => Math.abs(p[0] - y) - Math.abs(q[0] - y)).map(([, l]) => l)[0] || [];
     real.forEach(x => {
-        const label = (labelOf.get(near(x.mid)) || []).join(' ').replace(/\s+/g, ' ').trim();
+        const label = labelNear(x.mid).join(' ').replace(/\s+/g, ' ').trim();
         if (!label) return;
+        if (b.dates && !b.dates[x.c]) return;
         const cls = applyProgramRules(cfg, label.replace(/\s*\b\d{1,2}\s*(?:yrs?|years?)\s*(?:&|and)\s*under\b/i, '').trim());
         if (!cls) return;
         const ages = agesFromLabel(label, year);
-        x.ranges.forEach(r => out.push({ venue: b.venue, activity: cls.activity, weekday: WEEK_DAYS[x.c], start: r.start, end: r.end,
-            ageMin: cls.ageMin ?? ages.ageMin, ageMax: cls.ageMax ?? ages.ageMax, price: cls.price, from: b.from, to: b.to }));
+        x.ranges.forEach(r => out.push({ venue: b.venue, activity: cls.activity, weekday: WEEK_DAYS[x.c], ...(b.dates ? { dates: [b.dates[x.c]] } : {}), start: r.start, end: r.end,
+            ageMin: cls.ageMin ?? ages.ageMin, ageMax: cls.ageMax ?? ages.ageMax, price: cls.price, from: b.from, to: b.dates ? [b.to, ...b.dates.filter(Boolean)].sort().pop() : b.to }));
     });
     return out;
 }
@@ -4592,7 +4747,33 @@ function listedDates(text, range) {
     return out;
 }
 
-/** Whitby's skating page → weekly rules, one table per arena under its own heading and dates. Pure. */
+/**
+ * Whitby's one-off skates, listed above the tables: "Free Holiday Skate Sponsored by OPG / Tuesday, December 22, 2026 /
+ * 10:00 AM - 12:00 PM / Fieldgate Sports Complex". → dated rules. A date whose weekday disagrees with its year is
+ * tried in the next one ("Sunday, January 3, 2026" on a list that starts in December 2026), else left out. Pure.
+ */
+function whitbyOneOffs(html, cfg) {
+    const text = String(html || '').slice(0, 3000000).replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<table\b[\s\S]*?<\/table>/gi, ' ');
+    const rows = text.replace(/<(?:br|\/p|\/div|\/li|\/h[1-6])\b[^>]*>/gi, '\n').split('\n').map(l => stripHtml(l)).filter(Boolean);
+    const out = [];
+    rows.forEach((line, i) => {
+        const m = new RegExp(`^(${WEEK_DAYS.join('|')}),?\\s+(${MONTH_NAMES.join('|')})\\s+(\\d{1,2}),?\\s+(20\\d\\d)$`, 'i').exec(line);
+        const times = m && toRanges(rows[i + 1]);
+        const venue = m && (Object.entries(cfg.venues || {}).find(([, v]) => v.match.test(rows[i + 2] || '')) || [])[0];
+        const title = m && rows[i - 1];
+        if (!m || !times.length || !venue || !/skate|shinny/i.test(title || '') || title.length > 80) return;
+        const mo = MONTH_NAMES.indexOf(m[2].toLowerCase()) + 1;
+        const date = [+m[4], +m[4] + 1].map(y => ymdOf(y, mo, +m[3])).find(d => weekdayOf(d).toLowerCase() === m[1].toLowerCase());
+        if (!date) return;
+        const free = /\bfree\b/i.test(title), by = (/sponsored by\s+(.+)$/i.exec(title) || [])[1];
+        const cls = applyProgramRules(cfg, 'Recreational') || { ageMin: null, ageMax: null, price: null };
+        out.push({ venue, activity: free ? 'Free Holiday Skate' : title.trim(), weekday: weekdayOf(date), dates: [date], start: times[0].start, end: times[0].end,
+            ageMin: null, ageMax: null, price: free ? 0 : cls.price, note: free && by ? `Free, sponsored by ${by.trim()}` : undefined });
+    });
+    return out;
+}
+
+/** Whitby's skating page → weekly rules, one table per arena under its own heading and dates, and its one-off skates. Pure. */
 function parseWhitbyPage(html, cfg) {
     const src = String(html || '').slice(0, 3000000).replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ');
     const venues = Object.entries(cfg.venues || {});
@@ -4630,7 +4811,7 @@ function parseWhitbyPage(html, cfg) {
                 ageMin: cls.ageMin ?? ages.ageMin ?? ar.ageMin ?? null, ageMax: cls.ageMax ?? ages.ageMax ?? ar.ageMax ?? null, price: cls.price, from: range.from, to: range.to, except })));
         }
     }
-    return rules;
+    return rules.length ? [...rules, ...whitbyOneOffs(html, cfg)] : rules;
 }
 
 /**
@@ -4753,9 +4934,28 @@ async function readSource(key, cfg, was = {}, today = torontoDateStr(), { fetche
         // A rink that publishes its own hours can close overnight: its last good sessions are
         // only kept for two days. Feeds with dated bookings keep theirs until they pass.
         const hours = cfg.salvageHours ?? ((cfg.kind === 'venue' || cfg.kind === 'manual') ? 48 : null);
-        const fresh = hours == null || (was.okAt && (nowMs - new Date(was.okAt).getTime()) <= hours * 3600000);
-        return { ...base, ok: false, state: 'failed', error: String(message).slice(0, 200), records: fresh ? salvage(key) : [], unanswered: neverAnswered(e) };
+        const age = was.okAt ? nowMs - new Date(was.okAt).getTime() : Infinity;
+        const fresh = hours == null || age <= hours * 3600000;
+        return { ...base, ok: false, state: 'failed', error: String(message).slice(0, 200), records: fresh ? keptAfterFailure(salvage(key), cfg, was.okAt, age) : [], unanswered: neverAnswered(e) };
     }
+}
+
+/**
+ * The rows of a source that could not be read this time. A short failure says nothing; after a day and a half they
+ * carry the date the page was last read (`StaleSince`), and the app says "Call to confirm": on 2026-12-23 the app
+ * still listed shinny at Don Beer Arena on Christmas Day, five days after its page had been rebuilt with other hours.
+ * And whatever the source, a kept row on a holiday is not vouched for.
+ */
+const STALE_AFTER_MS = 36 * 3600000;
+function keptAfterFailure(rows, cfg, okAt, age) {
+    const dated = ['daysmart', 'perfectmind', 'activenet', 'intelligenz', 'pickuphub'].includes(cfg.kind);      // booking systems: each session was a dated booking
+    return (rows || []).map(p => {
+        const out = { ...p };
+        if (okAt && age > STALE_AFTER_MS) out.StaleSince = torontoDateStr(new Date(okAt)); else delete out.StaleSince;
+        const holiday = dated ? null : holidayOf(p['Start Date']);
+        if (holiday) out.Holiday = holiday.name;
+        return out;
+    });
 }
 
 /** What meta.json keeps about one source's run (the app's status page reads this). */
@@ -5690,7 +5890,7 @@ async function main() {
                     console.log(`   state: ${res.state}${res.error ? ` (${res.error})` : ''}${res.quote ? ` · page says: "${res.quote}"` : ''}${res.note ? ` · ${res.note}` : ''}${res.season ? ` · season ${res.season.from || '?'} to ${res.season.to || '?'}` : ''}${res.opens ? ` · opens ${res.opens}` : ''}`);
                     (res.venues || []).forEach(v => console.log(`     · ${v.name}: ${v.status}${v.reason ? ` (${v.reason})` : ''}`));
                     rows.slice(0, 10).forEach(r => console.log(`     ${r['Start Date']} ${r['Day of Week'].slice(0, 3)} ${r['Start Time']}–${r['End Time']}  ${r.Activity}  @ ${r.LocationName}` +
-                        `${r.Paid ? `  $${r.Price}` : '  free'}${r['Age Min'] != null || r['Age Max'] != null ? `  ages ${r['Age Min'] ?? ''}–${r['Age Max'] ?? ''}` : ''}`));
+                        `${r.Paid ? `  ${r.Price == null ? 'paid' : `$${r.Price}`}` : '  free'}${r.Holiday ? `  [${r.Holiday}: call to confirm]` : ''}${r['Age Min'] != null || r['Age Max'] != null ? `  ages ${r['Age Min'] ?? ''}–${r['Age Max'] ?? ''}` : ''}`));
                     if (rows.length > 10) console.log(`     … ${rows.length - 10} more`);
                 } catch (e) {
                     console.warn(`   ⚠️ ${key} failed: ${e.message}`);
@@ -5983,6 +6183,7 @@ module.exports = { parseLendingPage, parseLendingFeed, lendingCalendarId, lendin
     parseNaturalIcePage, winterOf, fetchNaturalIce, fetchVenue, stripHtml,
     fetchExternalSources, networkUp, waitForNetwork, settleNetwork, errorText, neverAnswered, sourceSite, keptResult, fetchManual, sitemapLastmod,
     calendarPictures, checkCalendarReading, fetchCalendarImage, CANLAN_PROGRAMS,
+    addWhy, ajaxPrices, gradesIn, parseProgramTables, readSheet, whitbyOneOffs, fetchScraped, keptAfterFailure, icsEsc,
     toRanges, dateRangeIn, datesIn, agesFromLabel, parseDayGridText, parseAuroraPage, fetchAurora, listedDates, parseWhitbyPage, parseUoftPage, expandWeekly,
     seasonPhase, readSource, sourceMeta, venueRecords, manualRecords, runReader, foldTwinRinks, markSuperseded, sentenceFrom, rinkSeasonal, RINK_AKA, RINK_TWINS,
     verifyReading, readAlerts, fetchAlerts, readerKey, readerWants, readerUserMessage, readerCreds, readerTiers, readerErrorKind, readerScrub, READER_SCHEMA, READER_VERSION, inferKinds, inOutdoorLull,

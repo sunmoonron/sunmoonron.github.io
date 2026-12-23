@@ -1,0 +1,207 @@
+// v3.57: the week of Christmas 2026. Weekly hours were repeated straight through the holidays, even where the page itself
+// called the day off ("No public skate on December 25th"); several towns had posted separate fall, holiday and winter
+// sheets and only the first was read; two pages had been rebuilt. These are those pages, as served on 2026-12-23.
+const { test, expect } = require('@playwright/test');
+const fs = require('fs');
+const path = require('path');
+const pipe = require(path.join(__dirname, '..', '..', '..', 'fetch-skate-data.js'));
+const V = require(path.join(__dirname, '..', '..', '..', 'skate-venues.js'));
+const file = (rel) => fs.readFileSync(path.join(__dirname, rel), 'utf8');
+const TODAY = '2026-12-23', ctx = { today: TODAY, daysAhead: 14 };
+const S = pipe.EXTERNAL_SOURCES;
+const on = (list, date) => list.filter(s => (s['Start Date'] || s.date) === date);
+const line = (r) => `${r['Start Date']} ${r['Start Time']}-${r['End Time']} ${r.Activity}`;
+
+test.describe('the holiday calendar', () => {
+    test('Ontario\'s holidays, the moving ones worked out, and the two eves', () => {
+        const names = (list) => list.map(d => (V.holidayOf(d) || {}).name || null);
+        expect(names(['2026-12-24', '2026-12-25', '2026-12-26', '2026-12-31', '2027-01-01'])).toEqual(['Christmas Eve', 'Christmas Day', 'Boxing Day', 'New Year\'s Eve', 'New Year\'s Day']);
+        expect(names(['2027-02-15', '2027-03-26', '2027-03-28', '2027-05-24', '2027-07-01', '2027-08-02', '2027-09-06', '2027-10-11'])).toEqual(['Family Day', 'Good Friday', 'Easter Sunday', 'Victoria Day', 'Canada Day', 'the August civic holiday', 'Labour Day', 'Thanksgiving']);
+        expect(names(['2026-02-16', '2026-04-03', '2026-05-18', '2026-09-07', '2026-10-12'])).toEqual(['Family Day', 'Good Friday', 'Victoria Day', 'Labour Day', 'Thanksgiving']);
+        expect(names(['2026-12-23', '2026-12-28', '2027-01-02', '2027-03-29', 'nonsense', ''])).toEqual(Array(6).fill(null));
+        expect(V.holidayOf('2026-12-24').stat).toBe(false);          // an eve is a working day: "no skate on stat holidays" does not close it
+        expect(V.holidayOf('2026-12-26').stat).toBe(true);
+    });
+
+    test('what a page calls off, and nothing after it', () => {
+        const at = (m, d) => V.inSeason(m, d, TODAY);
+        const off = (t) => { const o = V.offDates(t, at); return [[...o.dates].sort(), o.stat]; };
+        expect(off('Fridays 5:40pm-7:15pm - Starts October 2nd,2026 No public skate on December 25th and January 1st Saturdays 7:40pm-8:30pm - Starts October 3rd, 2026 No public skate on December 26th')).toEqual([['2026-12-25', '2026-12-26', '2027-01-01'], false]);
+        expect(off('same days and times as above. No skating on Thursday March 18/27 It is mandatory for all public skaters')).toEqual([['2027-03-18'], false]);
+        expect(off('Mondays 11:40am-1:00pm Starts September 28th, 2026 No Skate on Stat Holidays Parent & Tots')).toEqual([[], true]);
+        expect(off('All programming is cancelled on December 24, 25 and 26. Capacity limit for skates may apply.')).toEqual([['2026-12-24', '2026-12-25', '2026-12-26'], false]);
+        expect(off('Tuesday public skating resumes on September 8th, 2026. Helmets are not required on January 5')).toEqual([[], false]);
+        expect(off('')).toEqual([[], false]);
+    });
+});
+
+test.describe('weekly hours on a holiday', () => {
+    const page = (text) => `<div class="entry-content"><p>${text}</p></article>`;
+    const read = (key, text) => pipe.fetchScraped(key, S[key], { get: async () => page(text), today: TODAY });
+
+    test('the Bolton arena: the days its page calls off are not listed', async () => {
+        const text = 'General Public Free Skate Fridays 5:40pm-7:15pm - Starts October 2nd,2026 No public skate on December 25th and January 1st Saturdays 7:40pm-8:30pm - Starts October 3rd, 2026 No public skate on December 26th '
+            + 'Adults Only Free Skate 18 + Mondays 11:40am-1:00pm Starts September 28th, 2026 No Skate on Stat Holidays Parent & Tots(4 and under) Free Skate Tuesdays 9:00am-10:00am Starts September 29, 2026 No Skate on Stat Holidays';
+        expect((await read('bolton-public', text)).map(line)).toEqual(['2027-01-02', '2027-01-09', '2027-01-16'].flatMap((sat, i) => [`${sat} 19:40-20:30 Public Skating (Free)`, `${['2027-01-08', '2027-01-15'][i]} 17:40-19:15 Public Skating (Free)`]).filter(x => !x.startsWith('undefined')).sort());
+        expect(on(await read('bolton-adult', text), '2026-12-28').length).toBe(1);
+        const feb = await pipe.fetchScraped('bolton-adult', S['bolton-adult'], { get: async () => page(text), today: '2027-02-10' });
+        expect(on(feb, '2027-02-15')).toEqual([]);                    // Family Day, a Monday
+        expect(on(feb, '2027-02-22').length).toBe(1);
+    });
+
+    test('a page that says nothing about the holiday: listed, and marked as not vouched for', async () => {
+        const rows = await read('grossman', 'Monday – 2pm – 3:50pm Tuesday – 2pm – 3:50pm Wednesday – 2pm – 3:50pm Thursday – 2pm – 3:50pm Friday – 2pm – 3:50pm Saturday – 7:30pm – 10pm Sunday – 2:15pm-4:15pm Additional hours may be added during holidays.');
+        expect(on(rows, '2026-12-25').map(r => r.Holiday)).toEqual(['Christmas Day']);
+        expect(on(rows, '2026-12-31').map(r => r.Holiday)).toEqual(['New Year\'s Eve']);
+        expect(on(rows, '2026-12-28').map(r => 'Holiday' in r)).toEqual([false]);
+    });
+
+    test('Moss Park at its new address', async () => {
+        const rows = await read('mosspark', 'Moss Park Arena offers free public skating two times a week • Tuesday: 12 – 1 pm • Thursdays: 1 – 2 pm Public skating will be running from September 2026 to April 2027 same days and times as above. No skating on Thursday March 18/27 It is mandatory for all public skaters to wear a helmet. Telephone : +1 416-392-1060');
+        expect(rows.slice(0, 3).map(line)).toEqual(['2026-12-24 13:00-14:00 Public Skating (Free)', '2026-12-29 12:00-13:00 Public Skating (Free)', '2026-12-31 13:00-14:00 Public Skating (Free)']);
+        expect(S.mosspark.url).toBe('https://mossparkarena.com/programs/skating/public-skating/');
+        const march = await pipe.fetchScraped('mosspark', S.mosspark, { get: async () => page('Tuesday: 12 – 1 pm Thursdays: 1 – 2 pm No skating on Thursday March 18/27'), today: '2027-03-10' });
+        expect(on(march, '2027-03-18')).toEqual([]);
+        expect(on(march, '2027-03-25').length).toBe(1);
+        expect(await pipe.fetchScraped('mosspark', S.mosspark, { get: async () => page('Tuesday: 12 – 1 pm'), today: '2027-06-01' })).toEqual([]);     // its season is September to April
+    });
+
+    test('rows kept after a failed read: dated once they are stale, never vouched for on a holiday; bookings are', () => {
+        const row = (d) => ({ 'Start Date': d, Activity: 'Shinny Hockey' });
+        const H = 3600000;
+        const kept = pipe.keptAfterFailure([row('2026-12-25'), row('2026-12-28')], S.pickering, '2026-12-19T04:44:00Z', 100 * H);
+        expect(kept.map(r => [r.StaleSince, r.Holiday])).toEqual([['2026-12-18', 'Christmas Day'], ['2026-12-18', undefined]]);
+        expect(pipe.keptAfterFailure([row('2026-12-28')], S.pickering, '2026-12-23T04:44:00Z', 5 * H)[0].StaleSince).toBeUndefined();
+        expect(pipe.keptAfterFailure([row('2027-01-01')], S['canlan-oakville'], '2026-12-23T04:44:00Z', 5 * H)[0].Holiday).toBeUndefined();
+        expect(pipe.keptAfterFailure([{ ...row('2026-12-28'), StaleSince: '2026-12-01' }], S.pickering, '2026-12-23T04:44:00Z', 5 * H)[0].StaleSince).toBeUndefined();
+    });
+});
+
+test.describe('several sheets at once', () => {
+    const sheets = (key, files, today = TODAY) => pipe.expandWeekly(S[key], key, files.flatMap(f => pipe.readSheet(file(f), S[key])), today);
+
+    test('Ajax: the holiday sheet\'s own dates, its cancelled days, youth shinny by grade, then the winter sheet', () => {
+        const rows = sheets('ajax', ['towns/ajax-holiday-2026.txt', 'towns/ajax-winter-2027.txt']);
+        expect(on(rows, '2026-12-23').map(line)).toEqual(['2026-12-23 08:00-09:20 Youth Shinny (Grades 5 - 8)', '2026-12-23 09:30-10:50 Youth Shinny (Grades 1 - 4)', '2026-12-23 11:00-12:20 Youth Shinny (Grades 9 - 12)',
+            '2026-12-23 13:15-15:05 Public Skating', '2026-12-23 16:15-18:05 Public Skating', '2026-12-23 22:15-23:15 Adult Shinny']);
+        for (const d of ['2026-12-24', '2026-12-25', '2026-12-26', '2027-01-01']) expect(on(rows, d), d).toEqual([]);
+        const girls = on(rows, '2026-12-31').find(r => /Grades 5/.test(r.Activity));
+        expect([girls.Activity, girls['Age Min'], girls['Age Max'], girls.Price]).toEqual(['Girls Only Youth Shinny (Grades 5 - 8)', 10, 14, 5.65]);
+        expect(rows.some(r => /youth/i.test(r.Activity) && r['Age Min'] === 18)).toBe(false);
+        // prices change with the sheet: $5.25 and $7.90 in December, $5.75 and $8.25 from January
+        const price = (d, a) => on(rows, d).find(r => r.Activity === a).Price;
+        expect([price('2026-12-27', 'Public Skating'), price('2026-12-23', 'Adult Shinny'), price('2027-01-03', 'Public Skating'), price('2027-01-05', 'Adult Shinny')]).toEqual([5.25, 7.90, 5.75, 8.25]);
+        const feb = pipe.expandWeekly(S.ajax, 'ajax', pipe.readSheet(file('towns/ajax-winter-2027.txt'), S.ajax), '2027-02-08');
+        expect(on(feb, '2027-02-15').map(r => r.Activity)).toEqual([]);          // "Parent & Tot … Unavailable Feb. 15"
+        expect(on(feb, '2027-02-12').map(r => r.Activity)).toEqual(['Public Skating']);      // Sledge Shinny and Ticket Ice are off that Friday
+    });
+
+    test('Newmarket: fall is over, the holiday week has its own dates, winter follows', () => {
+        const rows = sheets('newmarket', ['towns/newmarket-public.txt', 'towns/newmarket-holiday-2026.txt', 'towns/newmarket-winter-2027.txt']);
+        expect(rows.filter(r => r['Start Date'] < '2027-01-04').map(line)).toEqual(['2026-12-23 13:00-14:50 Public Skating', '2026-12-27 13:00-14:50 Public Skating', '2026-12-28 15:00-16:50 Public Skating',
+            '2026-12-29 15:00-16:50 Public Skating', '2026-12-30 15:00-16:50 Public Skating', '2027-01-02 18:00-19:20 Public Skating', '2027-01-02 19:30-20:50 Public Skating']);
+        expect(new Set(rows.filter(r => r['Start Date'] < '2027-01-04').map(r => r.LocationName))).toEqual(new Set(['Magna Centre']));
+        expect(rows.some(r => 'Holiday' in r)).toBe(false);                      // the sheet names each of those dates
+        expect(on(rows, '2027-01-09').map(line)).toEqual(['2027-01-09 18:00-19:20 Public Skating', '2027-01-09 19:30-20:50 Public Skating']);
+        expect(on(rows, '2027-01-05').some(r => r.LocationName === 'Ray Twinney Recreation Complex')).toBe(true);
+        const shinny = sheets('newmarket-shinny', ['towns/newmarket-shinny.txt', 'towns/newmarket-shinny-winter-2027.txt']);
+        expect(shinny.length).toBeGreaterThan(20);
+        expect(shinny.every(r => r['Start Date'] >= '2027-01-04')).toBe(true);
+    });
+
+    test('a day two sheets cover goes to the one for the shorter time', () => {
+        const rule = (doc, start) => ({ venue: 'Magna Centre', activity: 'Public Skating', weekday: 'Monday', start, end: '20:00', from: doc.from, to: doc.to, doc });
+        const rows = pipe.expandWeekly(S.newmarket, 'newmarket', [rule({ from: '2026-09-01', to: '2027-03-31' }, '18:00'), rule({ from: '2026-12-21', to: '2027-01-03' }, '15:00')], TODAY);
+        expect(rows.map(r => `${r['Start Date']} ${r['Start Time']}`)).toEqual(['2026-12-28 15:00', '2027-01-04 18:00', '2027-01-11 18:00', '2027-01-18 18:00']);
+    });
+});
+
+test.describe('pages that changed shape', () => {
+    test('Pickering: a table per program, dates in place of weekdays, cancellations at the foot, free until its fees start', () => {
+        const rows = pipe.expandWeekly(S.pickering, 'pickering', pipe.parseProgramTables(file('towns/pickering-2026-12-23.html'), S.pickering, TODAY), TODAY);
+        expect(rows.filter(r => r['Start Date'] <= '2026-12-30').map(line)).toEqual(['2026-12-23 11:00-13:00 Public Skate', '2026-12-23 11:00-13:00 Shinny Hockey', '2026-12-28 11:00-13:00 Public Skate', '2026-12-28 11:00-13:00 Shinny Hockey',
+            '2026-12-29 11:00-13:00 Public Skate', '2026-12-30 11:00-13:00 Public Skate', '2026-12-30 11:00-13:00 Shinny Hockey']);
+        for (const d of ['2026-12-25', '2027-01-01']) expect(on(rows, d), `${d}: this is where shinny was still listed`).toEqual([]);
+        expect(on(rows, '2027-01-08').map(r => r.Activity)).toEqual(['Shinny Hockey']);       // "Cancelled: Fridays; Jan 8": the public skate that night is off
+        expect(on(rows, '2027-01-15').map(r => r.Activity).sort()).toEqual(['Public Skate', 'Shinny Hockey']);
+        const at = (d, a) => on(rows, d).find(r => r.Activity === a);
+        expect([at('2026-12-23', 'Public Skate').Paid, at('2026-12-23', 'Shinny Hockey').Price, at('2027-01-03', 'Public Skate').Paid]).toEqual([false, 5.15, false]);
+        expect([at('2027-01-05', 'Daytime Skate').Price, at('2027-01-05', 'Parent & Child Skate').Price, at('2027-01-04', 'Shinny Hockey').Price]).toEqual([4.69, 4.69, 7]);
+        expect(at('2027-01-04', 'Shinny Hockey')).toMatchObject({ 'Age Min': 16, LocationName: 'Don Beer Arena', Paid: true });
+        expect(at('2027-01-05', 'Daytime Skate').LocationName).toBe('Chestnut Hill Developments Recreation Complex');
+    });
+
+    test('Whitby: its one-off holiday skates, free ones free, and a date with the wrong year read by its weekday', () => {
+        const rows = pipe.expandWeekly(S.whitby, 'whitby', pipe.parseWhitbyPage(file('towns/whitby-2026-12-23.html'), S.whitby), TODAY);
+        const free = rows.filter(r => r.Activity === 'Free Holiday Skate');
+        expect(free.map(r => `${r['Start Date']} ${r['Start Time']} ${r.LocationName}`)).toEqual(['2026-12-23 13:00 Iroquois Park Sports Centre', '2026-12-29 14:00 Fieldgate Sports Complex', '2026-12-31 12:30 Iroquois Park Sports Centre', '2027-01-03 11:15 McKinney Centre']);
+        expect(free.every(r => r.Paid === false && /^Free, sponsored by/.test(r.PriceNote) && !('Holiday' in r))).toBe(true);
+        expect(rows.filter(r => r.Activity === 'Recreational Holiday Skate').map(r => r['Start Date'])).toEqual(['2026-12-28', '2026-12-30']);
+        // its table does not call off the Friday lunch skate on Christmas Day: listed, not vouched for
+        expect(on(rows, '2026-12-25').map(r => [r.Activity, r.Holiday])).toEqual([['Adult Skate', 'Christmas Day']]);
+        expect(on(rows, '2026-12-24').some(r => r.Activity === 'Recreational Public Skate')).toBe(false);      // "December 24, 31" in its last column
+    });
+
+    test('Harbourfront: holiday hours under their weekday, one of them past midnight', () => {
+        const r = V.READERS.harbourfront(file('venues/harbourfront-2026-12-23.html'), ctx);
+        expect(r.state).toBe('open');
+        const day = (d) => on(r.sessions, d).map(s => [s.start, s.end, s.note, s.unsure]);
+        expect(day('2026-12-24')).toEqual([['10:00', '17:00', 'Christmas Eve hours', undefined]]);
+        expect(day('2026-12-25')).toEqual([['10:00', '17:00', 'Christmas Day hours', undefined]]);
+        expect(day('2026-12-31')).toEqual([['10:00', '23:59', 'New Year\'s Eve hours, open until 1:00am', undefined]]);
+        expect(day('2026-12-26')).toEqual([['10:00', '23:00', undefined, 'Boxing Day']]);
+        expect(day('2026-12-28')).toEqual([['10:00', '22:00', undefined, undefined]]);
+    });
+
+    test('Evergreen: hours in the group titles, a remark beside a date, and today\'s closure notice', () => {
+        const r = V.READERS.evergreen(file('venues/evergreen-2026-12-23.html'), ctx);
+        expect(r.state).toBe('open');
+        expect(on(r.sessions, '2026-12-23')).toEqual([]);                       // "Our skating rink is closed today, Dec 23rd"
+        expect(on(r.sessions, '2026-12-25')).toEqual([]);
+        expect(on(r.sessions, '2026-12-26')).toEqual([{ date: '2026-12-26', start: '10:00', end: '17:00', note: 'Free rentals available!' }]);
+        expect(r.sessions.length).toBeGreaterThanOrEqual(9);
+        const undatedNotice = file('venues/evergreen-2026-12-23.html').replace(/closed today, Dec 23rd/, 'closed today');
+        expect(on(V.READERS.evergreen(undatedNotice, ctx).sessions, '2026-12-23')).toEqual([]);
+        expect(on(V.READERS.evergreen(undatedNotice, ctx).sessions, '2026-12-24').length).toBe(1);
+    });
+
+    test('Gore Meadows: an accordion of weeks titled with their dates', () => {
+        const r = V.READERS.bramptonGoreMeadows(file('venues/brampton-gore-meadows-2026-12-23.html'), ctx);
+        expect(r.state).toBe('open');
+        expect(r.season).toEqual({ from: '2026-12-21', to: '2026-12-27' });
+        expect(r.sessions.length).toBeGreaterThan(20);
+        expect(r.sessions.every(s => s.date <= '2027-01-03')).toBe(true);
+        expect(new Set(r.sessions.map(s => s.activity.split(' –')[0]))).toEqual(new Set(['Shinny Drop-In', 'Public Skate', 'Family Public Skate']));
+    });
+
+    test('Brampton\'s holiday hours: a window per rink and date, and the rink\'s day is cut to it', async () => {
+        const h = V.READERS.bramptonHoliday(file('venues/brampton-holiday-hours-2026-12-23.html'), ctx);
+        expect(h.state).toBe('open');
+        expect(on(h.sessions, '2026-12-25').map(s => [s.venue, s.start, s.end])).toHaveLength(4);
+        const row = (name) => `<tr><td>${name}</td><td>10 a.m. to 10 p.m.</td><td>Open</td><td>-</td></tr>`;
+        const table = `<table><tr><th>Rink</th><th>Hours of Operation</th><th>Rink Status</th><th>Reason</th></tr>${row('Gage Park Outdoor Skating Recreational Trail')}${row('Boreham Park')}</table>`;
+        const pages = { [S['brampton-outdoor'].url]: table, [S['brampton-outdoor'].holiday.url]: file('venues/brampton-holiday-hours-2026-12-23.html') };
+        const out = await pipe.fetchVenue('brampton-outdoor', { ...S['brampton-outdoor'], also: [], retryMs: 0 }, { get: async (u) => pages[u], reader: async (n, body, c) => V.READERS[n](body, c), today: TODAY });
+        const xmas = on(out.records, '2026-12-25').map(r => [r.LocationName, r['Start Time'], r['End Time'], r.Holiday || null]);
+        expect(xmas).toEqual([['Boreham Park Rink', '10:00', '22:00', 'Christmas Day'], ['Gage Park Skating Trail', '12:00', '19:00', null]]);
+        // the holiday page down: the rinks stay listed, not vouched for
+        const down = await pipe.fetchVenue('brampton-outdoor', { ...S['brampton-outdoor'], also: [], retryMs: 0 }, { get: async (u) => { if (u !== S['brampton-outdoor'].url) throw new Error('HTTP 503'); return table; }, reader: async (n, body, c) => V.READERS[n](body, c), today: TODAY });
+        expect(on(down.records, '2026-12-25').map(r => r.Holiday)).toEqual(['Christmas Day', 'Christmas Day']);
+    });
+
+    test('Ford Performance: a month with no skates left says so', async () => {
+        const events = ['05', '12', '19'].map(d => ({ day: +d, weekday: 'Saturday', title: 'Free Community Skate Courtesy of Ford', start: '17:15', end: '19:15' }));
+        const run = (today) => pipe.fetchCalendarImage('fordperformance', S.fordperformance, { get: async () => '<a href="https://www.lakeshorearena.ca/wp-content/uploads/2026/11/December-1.png">x</a>', getBuf: async () => Buffer.from('png'), read: async () => ({ heading: 'December 2026', month: 12, year: 2026, events, notes: [] }), today, store: path.join(require('os').tmpdir(), `cal-${process.pid}-${today}.json`) });
+        expect(await run('2026-12-23')).toMatchObject({ records: [], state: 'ok', note: 'Its December 2026 calendar has no skates left: the last one was on Dec 19. The next calendar is not up yet.' });
+        expect((await run('2026-12-10')).records.length).toBe(2);
+        expect((await run('2027-01-04')).state).toBe('pending');
+    });
+
+    test('YZD in the holidays: noon to five every day, Fridays too; and a semicolon in a calendar file is escaped', () => {
+        const rows = pipe.manualRecords('yzd', S.yzd, TODAY);
+        expect(on(rows, '2026-12-25').map(r => [r['Start Time'], r['End Time'], r.Holiday])).toEqual([['12:00', '17:00', undefined]]);
+        expect(on(rows, '2027-01-08').map(r => [r['Start Time'], r['End Time']])).toEqual([['18:00', '22:00']]);
+        expect(on(rows, '2027-01-05')).toEqual([]);
+        expect(pipe.icsEsc('Pad 1; bring skates, helmet\nand a friend')).toBe('Pad 1\\; bring skates\\, helmet\\nand a friend');
+    });
+});

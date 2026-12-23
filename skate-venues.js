@@ -278,6 +278,51 @@ function fullDates(text) {
     return [...String(text || '').matchAll(re)].map((m) => ymd(Number(m[3]), monthNum(m[1]), Number(m[2]))).filter(Boolean);
 }
 
+/* ---- holidays (v3.57) ----
+ * A rink's page gives weekly hours; a holiday is exactly when they are wrong. On 2026-12-23 the app listed a skate at
+ * the Bolton arena on December 25 whose page says "No public skate on December 25th", and shinny at Don Beer Arena on
+ * Christmas Day. So: a date the page calls off is off; a holiday the page says nothing about is listed with "Call to
+ * confirm" (session.unsure), never as certain; a date the page gives hours for itself is certain.
+ */
+function easterSunday(y) {
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const month = Math.floor((h + l - 7 * m + 114) / 31);
+    return ymd(y, month, ((h + l - 7 * m + 114) % 31) + 1);
+}
+const nthMonday = (y, m, n) => { const first = weekdayOf(ymd(y, m, 1)); return ymd(y, m, 1 + ((8 - first) % 7) + (n - 1) * 7); };
+/** The days arenas in Ontario close or cut short: { name, stat } or null. `stat`: a public holiday ("No skate on stat holidays"). Pure. */
+function holidayOf(date) {
+    if (!isDate(date)) return null;
+    const y = dateParts(date)[0], md = date.slice(5);
+    const fixed = { '01-01': ['New Year\'s Day', true], '07-01': ['Canada Day', true], '12-24': ['Christmas Eve', false], '12-25': ['Christmas Day', true], '12-26': ['Boxing Day', true], '12-31': ['New Year\'s Eve', false] }[md];
+    if (fixed) return { name: fixed[0], stat: fixed[1] };
+    const easter = easterSunday(y);
+    const victoria = (() => { let d = ymd(y, 5, 24); while (weekdayOf(d) !== 1) d = addDays(d, -1); return d; })();      // the Monday before May 25
+    const moving = [[nthMonday(y, 2, 3), 'Family Day', true], [addDays(easter, -2), 'Good Friday', true], [easter, 'Easter Sunday', false], [victoria, 'Victoria Day', true],
+        [nthMonday(y, 8, 1), 'the August civic holiday', false], [nthMonday(y, 9, 1), 'Labour Day', true], [nthMonday(y, 10, 2), 'Thanksgiving', true]];
+    const hit = moving.find(([d]) => d === date);
+    return hit ? { name: hit[1], stat: hit[2] } : null;
+}
+/**
+ * What a text calls off, from phrases such as "No public skate on December 25th and January 1st", "No skating on
+ * Thursday March 18/27", "Closed Dec 24, 25 & 26", "No Skate on Stat Holidays" → { dates: Set, stat: boolean }.
+ * Only the run of dates directly after the phrase counts: what follows it on a flattened page is the next line
+ * ("… January 1st Saturdays 7:40pm - Starts October 3rd"). Pure.
+ */
+function offDates(text, resolve) {
+    const DAYS = `${MONTH_SRC}\\b\\.?\\s+\\d{1,2}(?![\\d:])(?:st|nd|rd|th)?(?:/\\d{2})?(?:\\s*(?:-|–|—|,|&|and)\\s*\\d{1,2}(?![\\d:/])(?:st|nd|rd|th)?)*(?:,?\\s*20\\d\\d)?`;
+    const STAT = '(?:all\\s+|any\\s+)?(?:stat(?:utory)?\\.?|public|civic)\\s+holidays?';
+    const re = new RegExp(`\\b(?:no\\s+(?:[a-z&]+\\s+){0,3}?(?:skat\\w*|shinny|sessions?|programs?|programming|drop-?ins?)|closed|(?:is|are)\\s+cancel(?:l)?ed|cancel(?:l)?ed|not\\s+(?:offered|running|available))\\s*(?:on|for|:|-|–|—)?\\s*((?:(?:and|or|also|on|&|,|;|${DAY_SRC}s?\\b\\.?,?|${DAYS}|${STAT})\\s*)+)`, 'gi');
+    const dates = new Set();
+    let stat = false;
+    for (const m of String(text || '').slice(0, 60000).matchAll(re)) {
+        if (/holiday/i.test(m[1])) stat = true;
+        closureDates(m[1].replace(/\/\d{2}\b/g, ''), resolve).forEach((d) => dates.add(d));
+    }
+    return { dates, stat };
+}
+
 /** A skating season runs July to June. The first year of the one that contains `date`. */
 const seasonYear = (date) => (dateParts(date)[1] >= 7 ? dateParts(date)[0] : dateParts(date)[0] - 1);
 /** A month and day with no year, dated inside the season that contains `today` (November 2026 … April 2027). */
@@ -378,6 +423,15 @@ function timeRanges(text) {
 }
 const timeRange = (text) => { const r = timeRanges(text)[0]; return r ? { start: r.start, end: r.end } : null; };
 
+/** A time range that may run past midnight ("10:00am – 1:00am" → 10:00 to 23:59, late: "1:00am"), else timeRange's answer. */
+function lateRange(text) {
+    const r = timeRange(text);
+    if (r) return r;
+    const m = new RegExp(`${CLOCK_SRC}\\s*(?:-|–|—|\\bto\\b|\\buntil\\b)\\s*${CLOCK_SRC}`, 'i').exec(String(text || ''));
+    const start = m && clockTime(`${m[1]}${m[2] || ''}`), end = m && clockTime(`${m[3]}${m[4] || ''}`);
+    return start && end && end < start && end <= '05:00' ? { start, end: '23:59', late: `${m[3]}${(m[4] || '').replace(/[.\s]/g, '')}` } : null;
+}
+
 /** A single clock time that says a.m. or p.m. ("9:00pm", "6pm") → 'HH:MM', or null. */
 function clockTime(text) {
     const m = new RegExp(`(?<![\\d:$])${CLOCK_SRC}`, 'i').exec(String(text || ''));
@@ -426,6 +480,7 @@ function tidySessions(list, win) {
         if (s.activity) session.activity = clip(s.activity, REMARK_MAX);
         if (s.venue) session.venue = s.venue;
         if (s.note) session.note = clip(s.note, REMARK_MAX);
+        if (s.unsure) session.unsure = s.unsure;
         out.push(session);
     }
     const rank = (s) => [s.date, s.start, s.end, s.venue || '', s.activity || ''].join('|');
@@ -461,7 +516,8 @@ function weekly(win, rules, { from, to, skip } = {}) {
         for (const r of distinct) {
             if (r.date ? r.date !== date : r.day !== day) continue;
             if ((r.from && date < r.from) || (r.to && date > r.to)) continue;
-            sessions.push({ date, start: r.start, end: r.end, activity: r.activity, venue: r.venue, note: r.note });
+            const holiday = r.date ? null : holidayOf(date);           // weekly hours on a holiday: listed, not vouched for
+            sessions.push({ date, start: r.start, end: r.end, activity: r.activity, venue: r.venue, note: r.note, unsure: holiday ? holiday.name : undefined });
         }
     }
     return sessions;
@@ -528,8 +584,19 @@ function harbourfront(body, win) {
     const table = hoursBox ? elements(hoursBox, 'table', (a) => hasClass(a, 'rink-hours-table'), 1)[0] : null;
     if (!table) return unknown(win, 'The page says the rink is open, but its hours table is missing.', { quote, season });
     const rules = [];
+    const special = new Map();                                       // "Thursday, December 24 / Holiday Hours: 10:00am – 5:00pm" → that date's own hours
     let unreadable = 0;
     for (const cells of tableRows(table.inner)) {
+        if (cells.length === 1) {
+            let date = null;
+            for (const line of lines(cells[0].html)) {
+                const day = monthDay(line);
+                if (day) { date = day.year ? ymd(day.year, day.month, day.day) : inSeason(day.month, day.day, win.today); if (date && day.weekday !== null && weekdayOf(date) !== day.weekday) date = null; if (date) special.set(date, null); }
+                const range = date ? lateRange(line) : null;
+                if (range) special.set(date, { start: range.start, end: range.end, note: `${(holidayOf(date) || { name: 'Holiday' }).name} hours${range.late ? `, open until ${range.late}` : ''}` });
+            }
+            continue;
+        }
         if (cells.length < 2 || cells.every((c) => c.head)) continue;
         const days = daySet(plain(cells[0].html));
         const hours = plain(cells[1].html);
@@ -538,8 +605,10 @@ function harbourfront(body, win) {
         if (range) days.forEach((day) => rules.push({ day, start: range.start, end: range.end }));
     }
     if (unreadable || !rules.length) return unknown(win, 'The page says the rink is open, but its hours table could not be read.', { quote, season });
-    return reading(win, 'open', `The page says the rink is open${season ? ` until ${nice(season.to)}` : ''}; the hours are its weekly Rink Hours.`,
-        { quote, season, sessions: weekly(win, rules, season || {}) });
+    const sessions = weekly(win, rules, { ...(season || {}), skip: new Set(special.keys()) });
+    special.forEach((h, date) => { if (h) sessions.push({ date, ...h }); });          // a date with a line of its own but no hours in it is not listed
+    return reading(win, 'open', `The page says the rink is open${season ? ` until ${nice(season.to)}` : ''}; the hours are its weekly Rink Hours${special.size ? ' and its holiday hours' : ''}.`,
+        { quote, season, sessions });
 }
 
 /* ================= 2. The Bentway skate trail ================= */
@@ -670,7 +739,8 @@ function evergreen(body, win) {
         .map((inner) => ({ inner, title: elements(inner, 'h4', (a) => hasClass(a, 'title-h4'), 1)[0] }))
         .map((g) => ({ inner: g.inner, name: g.title ? plain(g.title.inner.slice(0, LABEL_CHARS)) : '' }))
         .filter((g) => /skat/i.test(g.name));
-    const banner = elements(html, 'div', (a) => hasClass(a, 'info_banner'), 3).map((e) => plain(e.inner.slice(0, BLOCK_CHARS))).filter(Boolean).join(' ');
+    // the day's own notice ("Our skating rink is closed today, Dec 23rd due to warm conditions") is a coloured box above the page (Dec 2026)
+    const banner = elements(html, 'div', (a) => hasClass(a, 'info_banner') || hasClass(a, 'popup_page'), 6).map((e) => plain(e.inner.slice(0, BLOCK_CHARS))).filter(Boolean).join(' ');
     const intro = elements(html, 'div', (a) => hasClass(a, 'top_container'), 6)
         .flatMap((top) => elements(top.inner.slice(0, BLOCK_CHARS), 'div', (a) => hasClass(a, 'txt'), 3).map((e) => lines(e.inner).join(' '))).filter(Boolean).join(' ');
     const about = [...sentences(banner), ...sentences(intro)];
@@ -682,6 +752,7 @@ function evergreen(body, win) {
     const off = new Set();
     for (const notice of about.filter((s) => SHUT.test(s))) {
         const dates = closureDates(notice, (month, day) => inSeason(month, day, win.today));
+        if (!dates.size && /\btoday\b/i.test(notice)) dates.add(win.today);
         if (!dates.size) return unknown(win, 'The page carries a closure notice this reader cannot place on the calendar.', { quote: notice });
         dates.forEach((d) => off.add(d));
     }
@@ -694,10 +765,10 @@ function evergreen(body, win) {
         const box = elements(g.inner, 'div', (a) => hasClass(a, 'txt'), 1)[0];
         let everyDay = null;
         const byDay = new Map();
-        for (const line of box ? lines(box.inner) : []) {           // "From 10:00 am – 5:00 pm", or "Saturdays 1:00 pm – 6:00 pm" and "Sundays …"
+        for (const line of [...(box ? lines(box.inner) : []), g.name]) {           // "From 10:00 am – 5:00 pm", or "Saturdays 1:00 pm – 6:00 pm" and "Sundays …"; since Dec 2026 in the title: "Holiday Public Skate - From 10:00 am - 5:00 pm"
             const range = timeRanges(line)[0];
             if (!range) continue;
-            const days = daySet(line.slice(0, range.index));
+            const days = line === g.name ? new Set() : daySet(line.slice(0, range.index));      // a title's "Weekend" is what the group is, not a line of hours
             if (days.size) days.forEach((d) => byDay.set(d, range));
             else if (!everyDay) everyDay = range;
         }
@@ -850,7 +921,7 @@ function mississaugaSquare(body, win) {
         if (special.has(date)) { if (special.get(date)) sessions.push({ date, ...special.get(date) }); continue; }
         const hours = byDay.get(weekdayOf(date));
         if (!hours || (hours.once && date > firstWeek)) continue;       // a row with a remark of its own speaks for this week's date only
-        sessions.push({ date, start: hours.start, end: hours.end });
+        sessions.push({ date, start: hours.start, end: hours.end, unsure: hours.once ? undefined : (holidayOf(date) || {}).name });
     }
     return reading(win, 'open', 'The page lists hours for the ice rink and nothing says it is closed.', { quote: prose.find((s) => /^open\b/i.test(s)), sessions });
 }
@@ -899,7 +970,7 @@ function bramptonOutdoor(body, win) {
         }
         // "10 a.m. to 10 p.m." above "Shinny Hockey: … / Public Skating: …" is the rink's day; the labelled lines are the sessions
         for (const slot of (named.length ? named : bare).slice(0, 12)) {
-            for (const date of win.days) sessions.push({ date, start: slot.start, end: slot.end, activity: slot.activity, venue: name, note: reason || undefined });
+            for (const date of win.days) sessions.push({ date, start: slot.start, end: slot.end, activity: slot.activity, venue: name, note: reason || undefined, unsure: (holidayOf(date) || {}).name });
         }
     }
     if (!venues.length) return unknown(win, 'The rink status table has no rows.');
@@ -935,22 +1006,24 @@ const DROP_IN = (program) => (/\bskat(?:e|ing)\b/i.test(program) && !/learn|less
  */
 function bramptonGoreMeadows(body, win) {
     const html = strip(visibleHtml(body), (tag, a) => hasClass(a, 'ms-hide'));
-    const HEAD = new RegExp(`\\bschedule\\s+for\\s+(${MONTH_SRC})\\b\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(20\\d\\d))?\\s*(?:to|until|through|-|–|—)\\s*(?:(${MONTH_SRC})\\b\\.?\\s+)?(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(20\\d\\d)\\b`, 'i');
+    const SPAN = `(${MONTH_SRC})\\b\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(20\\d\\d))?\\s*(?:to|until|through|-|–|—)\\s*(?:(${MONTH_SRC})\\b\\.?\\s+)?(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(20\\d\\d)\\b`;
+    const HEAD = new RegExp(`\\bschedule\\s+for\\s+${SPAN}`, 'i'), ALONE = new RegExp(`^\\s*${SPAN}\\s*$`, 'i');     // Dec 2026: an accordion, each week's title is its dates alone
+    const headed = (text) => HEAD.exec(text) || ALONE.exec(text);
     const rangeOf = (text) => {
-        const m = HEAD.exec(text);
+        const m = headed(text);
         const toYear = Number(m[6]), toMonth = monthNum(m[4] || m[1]);
         const to = ymd(toYear, toMonth, Number(m[5]));
         const from = ymd(m[3] ? Number(m[3]) : monthNum(m[1]) > toMonth ? toYear - 1 : toYear, monthNum(m[1]), Number(m[2]));     // "December 21 to January 3, 2027" starts the year before
         return from && to && from <= to && addDays(from, 200) >= to ? { from, to } : null;
     };
     // each "Schedule for …" heading opens a block that runs to the next one
-    let heads = elements(html, /^h[1-6]$/, null, 300)
-        .map((h) => ({ quote: plain(h.inner.slice(0, LABEL_CHARS)), at: h.start, after: h.end })).filter((h) => HEAD.test(h.quote)).slice(0, 12);
+    let heads = elements(html, /^(?:h[1-6]|a)$/, null, 3000)
+        .map((h) => ({ quote: plain(h.inner.slice(0, LABEL_CHARS)), at: h.start, after: h.end })).filter((h) => headed(h.quote)).slice(0, 12);
     if (!heads.length) {
         const line = lines(html).find((l) => HEAD.test(l));            // the same words outside a heading: one block, the whole page
         if (line) heads = [{ quote: line, at: 0, after: 0 }];
     }
-    if (!heads.length) return unknown(win, 'The "Schedule for … to …" heading was not found.');
+    if (!heads.length) return unknown(win, 'No schedule heading with its dates was found.');
     const blocks = heads.map((h, i) => ({ ...h, range: rangeOf(h.quote), end: i + 1 < heads.length ? heads[i + 1].at : html.length }));
     const bad = blocks.find((b) => !b.range);
     if (bad) return unknown(win, 'The dates in the schedule heading could not be read.', { quote: bad.quote });
@@ -998,6 +1071,35 @@ function bramptonGoreMeadows(body, win) {
     const { from, to } = main.range;
     if (!current) return reading(win, 'pending', `The schedule on the page starts on ${nice(from)} and runs to ${nice(to)}.`, { quote: main.quote, season: main.range, sessions });
     return reading(win, 'open', `The page gives a weekly schedule from ${nice(from)} to ${nice(to)}, weather and ice permitting.`, { quote: main.quote, season: main.range, sessions });
+}
+
+/**
+ * The City's Holiday Hours page: under "Outdoor Skating Rink Holiday Hours", a list of rinks and a table of date and
+ * hours. Read as one window per rink and date ("December 25 | 12 to 7 p.m."): fetchVenue cuts that rink's day to it.
+ * (The outdoor page carries the same table in a web part nobody can see, beside an advisory from last March.)
+ */
+function bramptonHoliday(body, win) {
+    const html = strip(visibleHtml(body), (tag, a) => hasClass(a, 'ms-hide'));
+    const titles = elements(html, /^h[1-6]$/, null, 300).map((h) => ({ text: plain(h.inner.slice(0, LABEL_CHARS)), end: h.end }));
+    const head = titles.find((h) => /outdoor\s+skating\s+rinks?\s+holiday\s+hours/i.test(h.text));
+    if (!head) {
+        return titles.some((h) => /\bholiday\s+hours\b/i.test(h.text))
+            ? reading(win, 'pending', 'No holiday hours are posted for the outdoor rinks.') : unknown(win, 'This is not the Holiday Hours page.');
+    }
+    const rest = html.slice(head.end, head.end + 20000);
+    const table = elements(rest, 'table', null, 1)[0];
+    if (!table) return unknown(win, 'The holiday hours table was not found.');
+    const rinks = elements(rest.slice(0, table.start), 'li', null, 30).map((e) => plain(e.inner)).filter(Boolean);
+    const windows = [];
+    for (const cells of tableRows(table.inner)) {
+        if (cells.length < 2 || cells.every((c) => c.head)) continue;
+        const day = monthDay(plain(cells[0].html)), when = plain(cells[1].html);
+        const date = day ? (day.year ? ymd(day.year, day.month, day.day) : inSeason(day.month, day.day, win.today)) : null;
+        const range = CALLED_OFF.test(when) ? { start: '00:00', end: '00:01' } : lateRange(when);      // closed that day: a window nothing fits in
+        if (date && range) rinks.forEach((venue) => windows.push({ date, start: range.start, end: range.end, venue }));
+    }
+    if (!rinks.length || !windows.length && win.days.some((d) => holidayOf(d))) return unknown(win, 'The holiday hours table could not be read.');
+    return reading(win, 'open', `Holiday hours are posted for ${rinks.length} outdoor rinks.`, { sessions: windows });
 }
 
 /* ================= 8. George Bell Arena ================= */
@@ -1142,6 +1244,7 @@ const READERS = {
     mississaugaSquare: guarded(mississaugaSquare),
     bramptonOutdoor: guarded(bramptonOutdoor),
     bramptonGoreMeadows: guarded(bramptonGoreMeadows),
+    bramptonHoliday: guarded(bramptonHoliday),
     georgeBell: guarded(georgeBell),
     mccormick: guarded(mccormick)
 };
@@ -1150,5 +1253,5 @@ module.exports = {
     READERS,
     // helpers, exported for the unit spec
     visibleHtml, plain, lines, elements, strip, tableRows, decodeEntities, timeRange, timeRanges, clockTime, daySet, fullDates, closureDates,
-    ymd, addDays, weekdayOf, seasonYear, inSeason, inSpan, rinkWording, NO_OUTDOOR_ICE_MONTHS
+    ymd, addDays, weekdayOf, seasonYear, inSeason, inSpan, rinkWording, NO_OUTDOOR_ICE_MONTHS, holidayOf, offDates
 };
