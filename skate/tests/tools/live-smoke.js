@@ -42,7 +42,7 @@ async function run(device, settings, label) {
         A.openStatus(); await wait(300);
         r.status = document.getElementById('status-body').innerText;
         document.getElementById('btn-status-close').click();
-        const search = async (q) => { const i = document.getElementById('search-input'); i.value = q; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(500); const n = S.filtered.length; i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(400); return n; };
+        const search = async (q) => { const i = document.getElementById('search-input'); i.value = q; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(500); const n = S.filtered.length || document.getElementById('program-list').innerText.replace(/\s+/g, ' ').trim(); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(400); return n; };
         r.search = { aurora: await search('aurora'), varsity: await search('varsity'), coliseum: await search('coliseum'), iroquois: await search('iroquois') };
         r.qPrices = [...document.querySelectorAll('.price-badge, .c2-paid, .cal-price')].filter(e => e.textContent.includes('?')).length;
         r.bar = ['db-when', 'db-date', 'status-data'].map(id => document.getElementById(id).innerText.replace(/\s+/g, ' ').trim()).join(' | ');
@@ -73,7 +73,8 @@ async function run(device, settings, label) {
     }
     for (const name of ['Town of Aurora', 'Town of Whitby', 'Varsity Arena', 'Ford Performance Centre', 'YZD', 'Canlan', 'Coca-Cola Coliseum']) check(out.status.includes(name), `${label}: status page has no row for ${name}`);
     check(!/undefined|NaN|\[object/.test(out.status), `${label}: status page shows undefined/NaN`);
-    Object.entries(out.search).forEach(([q, n]) => check(n > 0, `${label}: searching "${q}" finds nothing`));
+    // (a place whose dates are over finds no session, and says so: the Coliseum between two skates)
+    Object.entries(out.search).forEach(([q, n]) => check(n > 0 || /has no drop-in sessions listed right now\. \S/.test(n), `${label}: searching "${q}" finds nothing and does not say why: ${n}`));
     check(!out.qPrices, `${label}: ${out.qPrices} prices read "?"`);
     check(out.picker.days > 0 && out.picker.overflow <= 0, `${label}: date picker ${JSON.stringify(out.picker)}`);
     check(out.order.indoorFirst, `${label}: ${out.order.day} is not indoor first, then outdoor`);

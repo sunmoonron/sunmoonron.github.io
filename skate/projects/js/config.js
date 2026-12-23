@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.57',
+    version: '3.58',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,15 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '3.58', date: '2026-12-23', items: [
+                'Filters opens faster on phones, and every tap in it answers sooner.',
+                'The calendars say why a search finds nothing, as the list does.',
+                'The Coliseum says when its next free skate is expected instead of coming up empty.',
+                'A session saved to your calendar carries its "Call to confirm" with it.',
+                'Newmarket\'s Magna Centre is one rink on the map, not two. If you had starred either, your star is on it.'
+            ]
+        },
         {
             v: '3.57', date: '2026-12-23', items: [
                 'Christmas week is right again. Rinks that are closed on December 25, 26 or January 1 no longer list a session that day, and holiday hours show where a rink posted them: Harbourfront, the YZD hangar, Evergreen, Brampton\'s outdoor rinks and more. Where a rink\'s page says nothing about a holiday, the session says "Call to confirm".',

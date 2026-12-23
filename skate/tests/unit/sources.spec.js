@@ -172,6 +172,26 @@ test.describe('hours entered by hand (Coca-Cola Coliseum)', () => {
         const ok = await fetchManual('coliseum', cfg, { get: async () => '<p>🗓️ December 11 &amp; 18<br>🕒 6:o0PM – 8:30PM</p>', today: '2026-11-27' });
         expect([ok.state, ok.records.length]).toEqual(['pending', 2]);
     });
+    test('once those are over it says so, and what its site says of the next ones; the day that line changes, somebody is told', async () => {
+        const page = '<p>🗓️ December 11 &amp; 18</p>', list = '<h6>Community Skating</h6> </div> <p>Coming February/March 2027 Join us for a free community skating event</p>';
+        const read = (next) => fetchManual('coliseum', cfg, { today: '2026-12-23', get: async (url) => { if (url !== cfg.next.url) return page; if (next instanceof Error) throw next; return next; } });
+        expect(await read(list)).toMatchObject({ state: 'closed', records: [], note: 'The dates on its page ended on Dec 18. The next free community skate there is planned for February or March 2027.' });
+        expect((await read(new Error('HTTP 503'))).state).toBe('closed');                     // a page that did not answer says nothing new
+        const up = await read('<h6>Community Skating</h6><p>Friday February 19, 6 to 8:30 pm</p>');
+        expect([up.state, up.records.length]).toEqual(['changed', 0]);
+        expect(up.note).toContain('The next ones may be up now');
+        // the rink itself carries the reason, for whoever searches it
+        const rinks = [{ locationid: 'ext-coliseum', name: 'Coca-Cola Coliseum' }];
+        P.addWhy(rinks, [], { coliseum: { state: 'closed', note: (await read(list)).note } }, { coliseum: cfg });
+        expect(rinks[0].why).toContain('ended on Dec 18');
+    });
+});
+
+test('one rink with two sheets is one rink: Newmarket\'s shinny is at the Magna Centre its public skating is at', () => {
+    const { expandWeekly } = P;
+    const at = (key) => expandWeekly(EXTERNAL_SOURCES[key], key, [{ venue: 'Magna Centre', activity: 'x', weekday: 'Monday', start: '12:00', end: '13:00' }], '2026-11-27').map(r => r.ExtLocationKey);
+    expect(at('newmarket').length).toBeGreaterThan(2);
+    expect(new Set([...at('newmarket'), ...at('newmarket-shinny')])).toEqual(new Set(['ext-newmarket-magna-centre']));
 });
 
 test.describe('hours entered by hand (YZD)', () => {

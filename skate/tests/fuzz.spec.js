@@ -26,7 +26,8 @@ function dice(seed) {
 
 /** Everything that has to be true after any step. → '' or what is wrong. */
 async function check(page) {
-    return page.evaluate(() => {
+    return page.evaluate(async () => {
+        await new Promise((ok) => { requestAnimationFrame(() => requestAnimationFrame(ok)); setTimeout(ok, 300); });      // what is on screen, not what is about to be
         const S = SkateApp.S, $ = (id) => document.getElementById(id), bad = [];
         const box = $('search-input').value.trim();
         if (typeof S.search !== 'string') bad.push(`the search text is ${JSON.stringify(S.search)}, not text`);

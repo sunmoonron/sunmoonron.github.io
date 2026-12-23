@@ -114,6 +114,7 @@ window.SkateApp = (() => {
     const fmtClock = t => SkateSettings.formatClock(t);
 
     /* ================= Program field helpers ================= */
+    const catMemo = new Map();       // title → kind of skating: under 200 titles, asked for 13,000 sessions at every drawing
     const P = {
         activity: p => p.Activity || p['Activity Title'] || '',
         location: p => p.LocationName || p['Location Name'] || '',
@@ -137,9 +138,13 @@ window.SkateApp = (() => {
 
         /** Category id from the keyword table ('hockey', 'leisure', …) or 'other'. */
         category(p) {
-            const a = P.activity(p).toLowerCase();
-            const hit = CFG.activityTags.find(t => t.keywords.some(k => a.includes(k)));
-            return hit ? hit.cls : 'other';
+            const title = P.activity(p);
+            let c = catMemo.get(title);
+            if (c === undefined) {
+                const a = title.toLowerCase(), hit = CFG.activityTags.find(t => t.keywords.some(k => a.includes(k)));
+                catMemo.set(title, c = hit ? hit.cls : 'other');
+            }
+            return c;
         },
 
         /**
@@ -379,12 +384,12 @@ window.SkateApp = (() => {
         if (!st.startEpoch) return null;
         const addr = [p.Address, p.PostalCode].filter(Boolean).join(', ');
         const town = p.Source && p.Source !== 'city' && p.District ? p.District : 'Toronto';
-        const off = officialUrl(p);
+        const off = officialUrl(p), doubt = SkateAlerts.forProgram(p);
         const details = [
             `${P.activity(p)} · ${ageText(p)}`,
             addr ? `${P.location(p)}, ${addr}` : P.location(p),
             p.Paid ? `Paid session${p.Price != null ? ` · ${priceLabel(p)}` : ''}${p.RegistrationUrl ? ` · ${p.RegistrationUrl === p.InfoUrl ? 'Details' : 'Register'}: ${p.RegistrationUrl}` : ''}` : (p.PriceNote || 'Free drop-in'),
-            p.Unverified ? 'Unverified schedule (read from the venue site). Confirm with the venue.' : '',
+            doubt && doubt.own ? `${doubt.lead}: ${doubt.text}` : p.Unverified ? 'Unverified schedule (read from the venue site). Confirm with the venue.' : '',
             off ? `Verify on ${officialSite(p)}: ${off}` : '',
             `Toronto Skating: ${baseUrl()}#p=${P.id(p)}`
         ].filter(Boolean).join('\n');
@@ -1198,8 +1203,9 @@ window.SkateApp = (() => {
         Render.filtersCount();
     };
 
+    /** (v3.58: the list as it stands. It was worked out a second time for this one number: most of the time Filters took to open.) */
     Render.filtersCount = function () {
-        const n = computeFiltered().length;
+        const n = S.filtered.length;
         $('btn-filters-apply').textContent = `Done · ${n} session${n === 1 ? '' : 's'}`;
     };
 
@@ -1220,10 +1226,11 @@ window.SkateApp = (() => {
             st.warning && '<span class="legend-item"><span class="legend-sample sample-warning"></span>service alert</span>',
             st.unverified && '<span class="legend-item"><span class="legend-sample sample-unverified"></span>unverified</span>'
         ].filter(Boolean).join('');
+        const why = S.filtered.length ? '' : emptySearch();        // v3.58: a search that finds nothing says why here too, as the list does
         $('cal-legend').innerHTML =
             (types ? `<span class="legend-group">${types}</span>` : '') +
             (states ? `<span class="legend-group">${states}</span>` : '') +
-            `<span class="legend-hint">${!res?.total ? 'Nothing here with these filters.'
+            `<span class="legend-hint${why ? ' why' : ''}">${!res?.total ? why || 'Nothing here with these filters.'
                 : mode === 'planner' ? 'Every line is one session: the time, the rink, then kind, ages and price. Tap a line for details, the heart to save it.'
                 : 'Tap a session for details and actions.'}</span>`;
     };
@@ -3489,24 +3496,17 @@ window.SkateApp = (() => {
         S.paidMatching = result.filter(p => p.Paid).length;
         if (!S.paidVisible) result = result.filter(p => !p.Paid);
 
-        // Order by actual start instant (date+time, Toronto); "nearest" needs a saved point
-        if (S.sort === 'near' && SkateGeo.getUserLocation()) {
-            result.sort((a, b) => {
-                const da = SkateGeo.distanceForProgram(a), db = SkateGeo.distanceForProgram(b);
-                if (da == null && db == null) return SkateTime.sortEpoch(a) - SkateTime.sortEpoch(b);
-                if (da == null) return 1;
-                if (db == null) return -1;
-                return (da - db) || (SkateTime.sortEpoch(a) - SkateTime.sortEpoch(b));
-            });
-        } else if (S.ice === 'all') {
-            // v3.18: within a day, the indoor sessions first (short slots at set times), then the outdoor rinks:
-            // those are open most of the day, so by start time alone they would bury everything else
-            const key = new Map(result.map(p => [p, P.dateStr(p).slice(0, 10) + (isOutdoor(p) ? '1' : '0')]));
-            result.sort((a, b) => { const ka = key.get(a), kb = key.get(b); return (ka < kb ? -1 : ka > kb ? 1 : 0) || (SkateTime.sortEpoch(a) - SkateTime.sortEpoch(b)); });
-        } else {
-            result.sort((a, b) => SkateTime.sortEpoch(a) - SkateTime.sortEpoch(b));
-        }
-        return result;
+        // Order by actual start instant (date+time, Toronto); "nearest" needs a saved point, and rinks with no place come last.
+        // v3.18: otherwise, within a day, the indoor sessions first (short slots at set times), then the outdoor rinks:
+        // those are open most of the day, so by start time alone they would bury everything else.
+        // v3.58: what each session is ordered by is worked out once, not at each of the 50,000 comparisons.
+        const near = S.sort === 'near' && !!SkateGeo.getUserLocation(), days = !near && S.ice === 'all';
+        const keyed = result.map(p => ({
+            p, at: SkateTime.sortEpoch(p),
+            first: near ? (SkateGeo.distanceForProgram(p) ?? Infinity) : days ? P.dateStr(p).slice(0, 10) + (isOutdoor(p) ? '1' : '0') : 0
+        }));
+        keyed.sort((a, b) => (a.first < b.first ? -1 : a.first > b.first ? 1 : 0) || (a.at - b.at));
+        return keyed.map(k => k.p);
     }
     /** v3.18: is this session on outdoor ice? Every rink is indoor or outdoor, never both. */
     function isOutdoor(p) {
@@ -3534,6 +3534,7 @@ window.SkateApp = (() => {
         S.filtered = computeFiltered();
         if (!keepLimit) { S.limit = 30; S.flow = false; }
         Render.programs();
+        if (!$('filters-modal').classList.contains('hidden')) Render.filtersCount();       // the minute passed with the sheet open
     };
 
     /* ---------- Filters sheet + pills ---------- */
@@ -3549,8 +3550,8 @@ window.SkateApp = (() => {
     /** Re-render after a filter change: sheet (if open) + list. */
     function filtersChanged() {
         persistFilters();
-        if (!$('filters-modal').classList.contains('hidden')) rerenderFilters();
         Actions.applyFilters();
+        if (!$('filters-modal').classList.contains('hidden')) rerenderFilters();       // after the list: its count is the list's
     }
     /** Re-render the sheet without the rows jumping under the finger. */
     function rerenderFilters() {
@@ -3992,6 +3993,12 @@ window.SkateApp = (() => {
         }
     }
 
+    /** v3.58: a rink that was listed twice is one now, under one of its two ids: a star given to the other moves along. */
+    function tidyMyRinks() {
+        const was = (SkateSettings.get('myRinks') || []).map(String);
+        const now = [...new Set(was.map(id => { const r = SkateGeo.rinkByLocation(id); return r && r.locationid != null ? String(r.locationid) : id; }))];
+        SkateSettings.setAll({ myRinks: now }, { quiet: true });
+    }
     Actions.toggleMyRink = function (key) {
         const mine = new Set(SkateSettings.get('myRinks') || []);
         mine.has(key) ? mine.delete(key) : mine.add(key);
@@ -5819,6 +5826,7 @@ window.SkateApp = (() => {
         $('btn-list').onclick = () => Actions.setCalMode(false);
         $('btn-cal').onclick = () => Actions.setCalMode(true);
         delegate($('cal-tabs'), [['[data-cal-type]', (b) => Actions.setCalType(b.dataset.calType)]]);
+        delegate($('cal-legend'), [['[data-search-only]', () => Actions.searchOnly()]]);
         $('active-filters').addEventListener('scroll', pillsEdge, { passive: true });
         window.addEventListener('resize', pillsEdge);
         $('btn-refresh').onclick = () => Actions.refreshPrograms();
@@ -6697,6 +6705,7 @@ window.SkateApp = (() => {
         SkateAlerts.load();
         SkateWeather.load();
         SkateGeo.onUpdate(() => {
+            tidyMyRinks();
             if (S.programs.length) Actions.applyFilters(true);
             if (S.mapMode) { Render.rinks(); SkateMap.refresh(); }
         });

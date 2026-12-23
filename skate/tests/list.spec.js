@@ -98,6 +98,18 @@ test.describe('a search that finds nothing says why', () => {
         await expect(empty).toContainText(why);
         await expect(empty.locator('a')).toHaveAttribute('href', 'https://www.lakeshorearena.ca/programs/');
         await expect(empty.locator('a')).toHaveText('lakeshorearena.ca ↗');
+        // the calendars say it too, each of them; and what other filters hide is one tap away from there as well
+        await page.click('#btn-cal');
+        for (const t of ['week', 'time', 'rink']) {
+            await page.evaluate((x) => SkateApp.Actions.setCalType(x), t);
+            await expect(page.locator('#cal-legend')).toContainText(why);
+        }
+        await search(page, 'alpha shinny');
+        await expect(page.locator('#cal-legend')).toContainText('1 session for “alpha shinny”, but your other filters hide it.');
+        await page.locator('#cal-legend button', { hasText: 'Show it' }).click();
+        expect(await page.evaluate(() => SkateApp.S.filtered.map(p => p.Activity))).toEqual(['Shinny: Adult']);
+        await page.evaluate(() => { SkateApp.S.types = SkateSettings.get('typeSel'); });
+        await page.click('#btn-list');
         // nothing by that name at all: the plain line
         await search(page, 'zzzz');
         await expect(empty).not.toContainText('no drop-in sessions listed');
@@ -266,8 +278,20 @@ test.describe('a session opened from somewhere else', () => {
     });
 });
 
+test.describe('a rink that was listed twice', () => {
+    test.use({ settings: { myRinks: ['999', '100'], rinkScope: 'mine' } });
+    test('a star given to its other id moves along: its sessions are still among my rinks', async ({ page, app }) => {
+        app.data['rinks.json'].rinks.find(r => r.locationid === '200').alsoIds = ['999'];
+        await app.open();
+        await expect(cards(page).filter({ hasText: 'Beta Park Rink' }).first()).toBeVisible();
+        await expect(cards(page).filter({ hasText: 'Beta Park Rink' }).first().locator('.where-star')).toHaveText('★');
+        expect(await page.evaluate(() => SkateSettings.get('myRinks'))).toEqual(['200', '100']);
+        await app.noErrors();
+    });
+});
+
 test.describe('hours nobody can vouch for', () => {
-    test('a holiday the page is silent about, and a page not readable for days: "Call to confirm" on the card, never hidden, never plain', async ({ page, app }) => {
+    test('a holiday the page is silent about, and a page not readable for days: "Call to confirm" on the card, never hidden, never plain', async ({ page, app, isMobile, browserName }) => {
         const shared = { rink: 'Larry Grossman Forest Hill Memorial Arena', loc: 3489, activity: 'Pleasure Skate', source: 'grossman', unverified: true, infoUrl: 'https://larrygrossmanforesthillarena.com/' };
         app.data['skating-programs.json'].programs.push(
             { ...row({ ...shared, id: 'h1', date: T, start: '16:00', end: '17:00' }), Holiday: 'Boxing Day' },
@@ -280,6 +304,18 @@ test.describe('hours nobody can vouch for', () => {
         for (const t of ['4:00 PM', '6:00 PM']) await expect(card(t).locator('.alert-banner')).toHaveCount(1);         // one line, not two that say nearly the same
         await expect(card('8:00 PM').locator('.alert-banner.warning')).toHaveCount(0);
         await expect(card('8:00 PM').locator('.alert-banner.unverified')).toHaveCount(1);
+        await app.noErrors();
+        if (browserName !== 'chromium') return;          // (an iPhone's and a Mac's own calendar get a file instead; the same words are in it)
+        // saved to a calendar, the doubt goes along: that event is looked at on the day, not this page
+        await page.evaluate(() => { window.__opened = []; window.open = (u) => { window.__opened.push(String(u)); return null; }; });
+        const inCalendar = async (time) => {
+            await card(time).locator('[data-act="copy"]').click();
+            await page.locator('#popover .popover-item', { hasText: 'Add to calendar' }).click();
+            if (!isMobile) await page.locator('#popover .popover-item', { hasText: 'Google' }).click();          // (an Android phone goes straight there)
+            return page.evaluate(() => new URL(window.__opened.pop()).searchParams.get('details'));
+        };
+        expect(await inCalendar('4:00 PM')).toContain('Call to confirm: It is Boxing Day');
+        expect(await inCalendar('8:00 PM')).not.toContain('Call to confirm');
         await app.noErrors();
     });
 });

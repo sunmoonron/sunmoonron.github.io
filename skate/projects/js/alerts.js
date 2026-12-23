@@ -142,11 +142,25 @@ window.SkateAlerts = (() => {
 
     /* ---------- live schedule cross-check ---------- */
 
-    const normTitle = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const titleMemo = new Map();      // under 200 titles, asked for 13,000 sessions at every drawing
+    const normTitle = (s) => {
+        const k = String(s || '');
+        let t = titleMemo.get(k);
+        if (t === undefined) titleMemo.set(k, t = k.toLowerCase().replace(/[^a-z0-9]+/g, ''));
+        return t;
+    };
 
     /** Live-check flag for a city program, or null (ok / not a city row / unchecked). */
+    const liveMemo = new WeakMap();      // session → its flag, until the next live check (asked for every City session at every tap)
     function liveFor(p) {
         if (!p || (p.Source && p.Source !== 'city')) return null;
+        const was = liveMemo.get(p);
+        if (was && was.of === liveFlags && was.at === liveCheckedAt) return was.flag;
+        const flag = liveFlagOf(p);
+        liveMemo.set(p, { of: liveFlags, at: liveCheckedAt, flag });
+        return flag;
+    }
+    function liveFlagOf(p) {
         const locId = p['Location ID'];
         if (locId == null) return null;
         const date = (p['Start Date Time'] || p['Start Date'] || '').slice(0, 10);

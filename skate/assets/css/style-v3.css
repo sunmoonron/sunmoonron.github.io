@@ -1625,7 +1625,8 @@ body.dark-mode .react-chip.mine { border-color: var(--acc-chats); }
 .toast { transform: translateY(20px); cursor: pointer; }
 .over .toast { transform: translateY(-20px); }
 #toast-container .toast.show { transform: none; pointer-events: auto; }
-.loading .verify-link { color: var(--tap); }      /* "no sessions listed right now": the rink's own page */
+:is(.loading, .cal-legend) .verify-link { color: var(--tap); }      /* "no sessions listed right now": the rink's own page */
+.legend-hint.why { font-size: 13px; line-height: 1.45; }
 .toast.toast-click span { text-decoration: underline dotted; text-underline-offset: 3px; }
 /* browsers with a bottom address bar (Samsung Internet): the sheet stays inside what is visible */
 .modal.sheet { max-height: min(88dvh, 92%); }

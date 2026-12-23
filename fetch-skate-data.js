@@ -675,6 +675,12 @@ const EXTERNAL_SOURCES = {
         watch: { url: 'https://www.explace.on.ca/community-event/december-leisure-skate-2026/', says: /December\s+11\s*(?:&amp;|&#0?38;|&|and)\s*18/i },
         dates: { from: '2026-12-11', to: '2026-12-18' },
         rules: [{ from: '2026-12-11', to: '2026-12-18', days: ['Friday'], start: '18:00', end: '20:30' }],
+        // What comes after those (read 2026-12-23: "Community Skating · Coming February/March 2027"). Looked at once they
+        // are over: the day that line is gone the real dates are probably up, and Data status says its page changed.
+        next: {
+            url: 'https://www.explace.on.ca/community-event/', says: /Community Skating[\s\S]{0,300}?Coming February\/March 2027/i,
+            note: 'The next free community skate there is planned for February or March 2027.'
+        },
         closedOn: [],
         daysAhead: 60,
         activity: 'Community Leisure Skate (Free)',
@@ -833,6 +839,7 @@ const EXTERNAL_SOURCES = {
         discover: { all: true, page: 'https://www.newmarket.ca/schedules', hops: [/href="([^"]*\/media\/file\/shinny-[^"]*drop[^"]*schedule[^"]*)"/i] },
         pdfUrl: 'https://www.newmarket.ca/media/file/shinny-winter-2027-drop-schedule',
         grid: { stopAt: /^\s*Shinny:|^\s*Admission:/i, venue: 'Magna Centre' },
+        venuesOf: 'newmarket',
         daysAhead: 28,
         paid: true,
         priceNote: 'The Town does not post the fee',
@@ -1564,7 +1571,6 @@ const VENUE_PHONES = {
     'ext-oshawa-donevan-recreation-complex': ['905-725-3536', OSHAWA_SKATING, 'Donevan Recreation Complex'],
     'ext-ajax-ajax-community-centre': ['905-427-8811', 'https://ajax.ca/explore/parks-recreation/sports-recreation/skating/', 'Ajax Community Centre'],
     'ext-newmarket-magna-centre': ['905-953-5303', 'https://www.newmarket.ca/recreation-parks/recreation-facilities/magna-centre', 'Mulock Drive Newmarket ON'],
-    'ext-newmarket-shinny-magna-centre': ['905-953-5303', 'https://www.newmarket.ca/recreation-parks/recreation-facilities/magna-centre', 'Mulock Drive Newmarket ON'],
     'ext-newmarket-ray-twinney-recreation-complex': ['905-953-5301', 'https://www.newmarket.ca/recreation-parks/recreation-facilities/ray-twinney-recreation-complex', '100 Eagle Street West'],
     'ext-king-zancor-centre': ['905-833-4000', 'https://www.king.ca/recreation', 'Zancor Centre'],
     'ext-king-trisan-centre': ['905-939-1216', 'https://www.king.ca/recreation', 'Trisan Centre'],
@@ -1811,6 +1817,11 @@ async function fetchRinkInventory(programs = [], external = null) {
         if (venueTable) {
             Object.entries(venueTable).forEach(([name, v]) => {
                 const locId = venueKey(key, name);
+                if (cfg.venuesOf && byLocation[locId]) {      // the same rink from the town's other sheet; its old id stays known (a star, a saved link)
+                    const r = byLocation[locId], old = locId.replace(`ext-${cfg.venuesOf}-`, `ext-${key}-`);
+                    r.alsoIds = [...new Set([...(r.alsoIds || []), old])];
+                    return;
+                }
                 const seasonal = seasonalOf(key, cfg, locId, locId);
                 byLocation[locId] = {
                     locationid: locId,
@@ -2784,9 +2795,12 @@ function externalRecord(cfg, sourceKey, { activity, date, startTime, endTime, pr
     };
 }
 
-/** Stable per-venue key for multi-venue sources: 'ext-markham-angus-glen-…'. */
+/**
+ * Stable per-venue key for multi-venue sources: 'ext-markham-angus-glen-…'. A town's second sheet for the same arenas
+ * (`venuesOf`) uses the first one's: the Magna Centre was two rinks on the map, one for public skating and one for shinny.
+ */
 function venueKey(sourceKey, venueName) {
-    return `ext-${sourceKey}-${String(venueName).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+    return `ext-${(EXTERNAL_SOURCES[sourceKey] || {}).venuesOf || sourceKey}-${String(venueName).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
 }
 
 /** DaySmart Recreation (Canlan): published events on the configured rinks. */
@@ -3872,7 +3886,9 @@ function writeIcsFiles(programs, dir) {
             `${p.Activity} · ${ages}`,
             addr ? `${p.LocationName}, ${addr}` : p.LocationName,
             p.Paid ? `Paid session${p.Price != null ? `, $${Number(p.Price).toFixed(2).replace(/\.00$/, '')}` : ''}${p.RegistrationUrl ? ` · ${p.RegistrationUrl === p.InfoUrl ? 'Details' : 'Register'}: ${p.RegistrationUrl}` : ''}` : (p.PriceNote || 'Free drop-in'),
-            p.Unverified ? 'Unverified schedule (read from the venue site). Confirm with the venue.' : '',
+            p.StaleSince ? `Call to confirm: this rink's page has not been readable since ${monthDay(p.StaleSince)}, so this time may have changed.`
+                : p.Holiday ? `Call to confirm: it is ${p.Holiday}, and this rink's page gives only its usual weekly hours.`
+                : p.Unverified ? 'Unverified schedule (read from the venue site). Confirm with the venue.' : '',
             official ? `Verify: ${official}` : '',
             `Toronto Skating: ${site}#p=${id}`
         ].filter(Boolean).join('\n');
@@ -4290,7 +4306,19 @@ async function fetchManual(sourceKey, cfg, { get = httpGetText, today = torontoD
     const records = manualRecords(sourceKey, cfg, today);
     const state = today > cfg.dates.to ? 'closed' : today < cfg.dates.from ? 'pending' : 'ok';
     console.log(`   ✅ ${sourceKey}: ${state}, ${records.length} sessions from hours entered by hand on ${cfg.enteredOn}${pageEdit ? ` · its page was last edited ${pageEdit}` : ''}`);
-    const note = republished ? `Its whole site was republished on ${monthDay(republished)}, after these hours were entered.` : '';
+    let note = republished ? `Its whole site was republished on ${monthDay(republished)}, after these hours were entered.` : '';
+    if (state === 'closed') {         // v3.57: its dates are over: say so, and what is known of the next ones
+        note = `The dates on its page ended on ${monthDay(cfg.dates.to)}.`;
+        if (cfg.next) {
+            let page = null;
+            try { page = await get(cfg.next.url); } catch (e) { console.warn(`   ⚠️ ${sourceKey}: the page that will name the next dates could not be read (${errorText(e)})`); }
+            if (page != null && !cfg.next.says.test(page)) {
+                console.warn(`   ⚠️ ${sourceKey}: its next dates may be up: ${cfg.next.url}`);
+                return { records: [], state: 'changed', manual: cfg.enteredOn, season: cfg.dates, note: `${note} The next ones may be up now: they are typed in by hand once its page has been read.` };
+            }
+            note += ` ${cfg.next.note}`;
+        }
+    }
     return { records, state, manual: cfg.enteredOn, season: cfg.dates, ...flags, ...(note ? { note } : {}) };
 }
 const SITEMAP_BULK = 4;      // this many other pages with the same edit time: a republish of the site, not an edit of the page
