@@ -6,7 +6,7 @@
 const { test, expect, prepare, NOW_ISO } = require('./fixtures');
 const { world, N } = require('./relay-world');
 globalThis.NostrTools = N;
-const S = require('../projects/js/sealed.js');
+const S = require('./seal').seal;   // chat/core/seal.js, configured as the app configures it
 const crypto = require('crypto');
 
 const hex = (b) => Buffer.from(b).toString('hex');

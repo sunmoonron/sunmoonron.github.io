@@ -8,7 +8,7 @@
 const { test, expect, prepare, NOW_ISO } = require('./fixtures');
 const { world, N } = require('./relay-world');
 globalThis.NostrTools = N;
-const S = require('../projects/js/sealed.js');
+const S = require('./seal').seal;   // chat/core/seal.js, configured as the app configures it
 const crypto = require('crypto');
 
 const hex = (b) => Buffer.from(b).toString('hex');
@@ -123,12 +123,13 @@ test.describe('chat v3.51', () => {
         await a.page.evaluate((i) => SkateApp.Actions.openConversation('group', i), gen);
         await expect(a.page.locator('#chats-convo-mode')).toBeVisible();
         await a.page.waitForFunction(() => SkateStickers.state === 'ready');
+        await a.page.click('#btn-chat-plus');                  // v4.0: the picker opens from "+" beside the message box, then Sticker
         await a.page.click('#btn-chat-sticker');
-        await expect(a.page.locator('#popover .sticker-pick').first()).toBeVisible();
-        const packs = await a.page.locator('#popover .sticker-pack').evaluateAll(els => els.map(e => e.getAttribute('aria-label')));
+        await expect(a.page.locator('#sc-popover .sticker-pick').first()).toBeVisible();
+        const packs = await a.page.locator('#sc-popover .sticker-pack').evaluateAll(els => els.map(e => e.getAttribute('aria-label')));
         expect(packs.length).toBeGreaterThanOrEqual(4);
         const look = () => a.page.evaluate(() => {
-            const p = document.getElementById('popover'), g = p.querySelector('.sticker-grid'), b = document.getElementById('btn-chat-sticker').getBoundingClientRect();
+            const p = document.getElementById('sc-popover'), g = p.querySelector('.sticker-grid'), b = document.getElementById('btn-chat-plus').getBoundingClientRect();   // (v4.0: it hangs from "+", which stays put; the Sticker choice has been put away again)
             const on = p.querySelector('.sticker-pack.on'), bar = getComputedStyle(on, '::after');
             const blue = getComputedStyle(document.body).getPropertyValue('--primary').trim();
             const probe = document.createElement('i'); probe.style.color = blue; document.body.appendChild(probe);
@@ -143,7 +144,7 @@ test.describe('chat v3.51', () => {
         });
         const seen = [];
         for (const label of packs) {
-            await a.page.locator(`#popover .sticker-pack[aria-label="${label}"]`).click();
+            await a.page.locator(`#sc-popover .sticker-pack[aria-label="${label}"]`).click();
             await expect.poll(async () => (await look()).pack).toBe(label);
             seen.push(await look());
         }
@@ -159,12 +160,12 @@ test.describe('chat v3.51', () => {
             expect(s.gap).toBeLessThanOrEqual(12);
         }
         // the keyboard: → to the next pack (the last wraps to the first), ← back
-        await a.page.locator('#popover .sticker-pack.on').focus();
+        await a.page.locator('#sc-popover .sticker-pack.on').focus();
         await a.page.keyboard.press('ArrowRight');
-        await expect(a.page.locator('#popover .sticker-pack.on')).toHaveAttribute('aria-label', packs[0]);
-        await expect(a.page.locator('#popover .sticker-pack.on')).toBeFocused();
+        await expect(a.page.locator('#sc-popover .sticker-pack.on')).toHaveAttribute('aria-label', packs[0]);
+        await expect(a.page.locator('#sc-popover .sticker-pack.on')).toBeFocused();
         await a.page.keyboard.press('ArrowLeft');
-        await expect(a.page.locator('#popover .sticker-pack.on')).toHaveAttribute('aria-label', packs[packs.length - 1]);
+        await expect(a.page.locator('#sc-popover .sticker-pack.on')).toHaveAttribute('aria-label', packs[packs.length - 1]);
         await a.app.noErrors();
     });
 

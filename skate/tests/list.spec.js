@@ -20,6 +20,9 @@ test.describe('a rink typed in the search box', () => {
             await page.locator('#conversation-list .conv-item', { hasText: 'General Chat' }).click();
             await expect(page.locator('#chats-convo-mode')).toBeVisible();
             await page.waitForTimeout(200);          // (a chat just opened takes the keyboard for its own box a moment later)
+            // v4.0: on a phone an open conversation has the whole screen (no tabs): the schedule comes to the front as it
+            // does from a shared session's "Open in the schedule", and the conversation stays open behind it
+            if (await page.locator('.top-bar').isHidden()) { await page.evaluate(() => SkateApp.Actions.switchView('programs')); await expect(page.locator('.top-bar')).toBeVisible(); }
             await app.view('programs');
             await search(page, 'alpha');
             await expect(cards(page).first()).toContainText('Alpha Arena');
@@ -44,12 +47,13 @@ test.describe('a rink typed in the search box', () => {
             await search(page, 'beta');
             await app.view('chats');
             await page.locator('#conversation-list .conv-item', { hasText: 'General Chat' }).click();
-            await page.fill('#chat-input', 'who is at the outdoor rink'); await page.keyboard.press('Enter');
+            await page.fill('#chat-input', 'who is at the outdoor rink'); await page.click('#btn-send');      // (v4.0: Enter makes a new line on a phone)
             await expect(page.locator('.chat-msg.mine', { hasText: 'outdoor rink' })).toBeVisible();
             await page.evaluate(() => SkateApp.Actions.openSearch());
             await page.fill('#chat-search-input', 'outdoor');
             await expect(page.locator('#chat-messages .search-match, #chat-messages .search-hit').first()).toBeVisible();
             await page.click('#btn-search-close');
+            if (await page.locator('.top-bar').isHidden()) await page.click('#btn-back');      // (v4.0: a phone: the conversation has the whole screen, and its back arrow leads out to the tabs)
             await app.view('programs');
             await expect(page.locator('#search-input')).toHaveValue('beta');
             expect(await page.evaluate(() => [SkateApp.S.search, SkateApp.S.filtered.every(p => p.LocationName === 'Beta Park Rink')])).toEqual(['beta', true]);

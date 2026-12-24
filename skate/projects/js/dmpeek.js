@@ -22,6 +22,11 @@
  *     something to try); a box that is not ours is remembered as such, and what
  *     ours said is remembered as a line (who, when, a message or not), so the
  *     next look only fetches the last few days. Nothing decrypted is shown: just numbers.
+ *   - v4.0: the relay sends at most 500 events for a question. When that many came back there may be more below
+ *     them, and a message among those would be missed while a number is shown: the look goes on from the oldest one
+ *     (a page at a time, on the same socket) until an answer comes back short. If that cannot be done, there is no
+ *     number. The question goes out under the name the chat itself asks under, so a relay cannot tell this look
+ *     from an open chat by it; and after the first look its `since` is a whole hour, not the second of the last look.
  *
  * count() → { total, chats, dev, from: [pubkey, …] }   (dev = from the dev inbox key: replies to feedback)
  *         → null when the relay could not be asked (no number is better than a wrong one).
@@ -34,6 +39,9 @@ window.SkateDmPeek = (() => {
     const MAILBOX = 'aa6d5f74f41ae1b62ec9a51c24217cb772b39379550903b1738c6d3fcb66b217';                // sealed.js MAILBOX
     const WRAP = 1059, DM_KIND = 4, WINDOW_S = 30 * 86400, REREAD_S = 2 * 86400 + 3600, WAIT_MS = 7000;
     const HEX64 = /^[0-9a-f]{64}$/;
+    const SUB = 'skate-main';        // v4.0: the name of the chat's own main question (chat-host.js ns: 'skate'), not one of this check's own
+    const FULL = 500, PAGES = 12;    // v4.0: an answer of this many may have been cut short; at most this many pages a look
+    const hourDown = (s) => s - (s % 3600), hourUp = (s) => (s % 3600 ? s - (s % 3600) + 3600 : s);
 
     /** The chat key on this device, or null. */
     function identity() {
@@ -84,34 +92,71 @@ window.SkateDmPeek = (() => {
         try { localStorage.setItem(PEEK_KEY, JSON.stringify(m)); } catch { /* full: next look starts over */ }
     }
 
-    /** One question, one answer: the events matching `filters`. null = the relay could not be asked. */
-    function ask(relay, filters) {
-        return new Promise((resolve) => {
-            const SUB = 'dm-peek';
-            const events = new Map();
-            let ws = null, done = false, answered = false;
-            const finish = (ok) => {
-                if (done) return;
-                done = true;
-                clearTimeout(timer);
-                try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(['CLOSE', SUB])); } catch { /* closing anyway */ }
-                try { if (ws) ws.close(); } catch { /* closed */ }
-                resolve(ok ? [...events.values()] : null);
-            };
-            const timer = setTimeout(() => finish(answered), WAIT_MS);
-            try { ws = new WebSocket(relay); } catch { finish(false); return; }
-            ws.onopen = () => { try { ws.send(JSON.stringify(['REQ', SUB, ...filters])); } catch { finish(false); } };
+    /**
+     * One socket to the relay, for the questions of one look, one after the other.
+     * → { ask(filters) → a promise of the events it sent for them, or null when it could not be asked; close() }
+     */
+    function line(relay) {
+        let ws = null, dead = false, turn = null;            // turn: the question being answered { events, done }
+        const end = (ok) => { const t = turn; turn = null; if (t) { clearTimeout(t.timer); t.done(ok ? [...t.events.values()] : null); } };
+        const opened = new Promise((resolve) => {
+            try { ws = new WebSocket(relay); } catch { dead = true; resolve(false); return; }
+            ws.onopen = () => resolve(true);
             ws.onmessage = (m) => {
                 let d;
                 try { d = JSON.parse(m.data); } catch { return; }
-                if (!Array.isArray(d) || d[1] !== SUB) return;
-                if (d[0] === 'EVENT' && d[2] && typeof d[2].id === 'string') events.set(d[2].id, d[2]);
-                else if (d[0] === 'EOSE') { answered = true; finish(true); }
-                else if (d[0] === 'CLOSED') finish(answered);
+                if (!Array.isArray(d) || d[1] !== SUB || !turn) return;
+                if (d[0] === 'EVENT' && d[2] && typeof d[2].id === 'string') turn.events.set(d[2].id, d[2]);
+                else if (d[0] === 'EOSE') end(true);
+                else if (d[0] === 'CLOSED') end(false);
             };
-            ws.onerror = () => finish(answered);
-            ws.onclose = () => finish(answered);
+            ws.onerror = ws.onclose = () => { dead = true; resolve(false); end(false); };
         });
+        return {
+            async ask(filters) {
+                // (the socket has the same time to open as a question has to be answered)
+                const up = await Promise.race([opened, new Promise(r => setTimeout(() => r(false), WAIT_MS))]);
+                if (!up || dead) return null;
+                return new Promise((done) => {
+                    turn = { events: new Map(), done, timer: setTimeout(() => end(false), WAIT_MS) };
+                    try { ws.send(JSON.stringify(['REQ', SUB, ...filters])); } catch { end(false); }
+                });
+            },
+            close() {
+                try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(['CLOSE', SUB])); } catch { /* closing anyway */ }
+                try { if (ws) ws.close(); } catch { /* closed */ }
+            }
+        };
+    }
+    /**
+     * Everything the relay holds for these filters, each paged down while its answers come back full (v4.0).
+     * → the events, or null: it could not be asked, or not to the end (then nothing is known, and no number is shown).
+     */
+    async function ask(relay, filters) {
+        const l = line(relay), all = new Map();
+        try {
+            const first = await l.ask(filters);
+            if (!first) return null;
+            first.forEach(e => all.set(e.id, e));
+            for (const f of filters) {
+                let got = first.filter(e => (f.kinds || []).includes(e.kind));
+                let until = null, exact = false;                   // how far down this filter has been read
+                for (let page = 0; got.length >= FULL; page++) {
+                    if (page >= PAGES) return null;                 // more than a look is given: no number rather than a wrong one
+                    const floor = Math.min(...got.map(e => Number(e.created_at)).filter(Number.isFinite));
+                    if (!Number.isFinite(floor)) return null;
+                    // the next page: from the oldest one of this page on, itself included (boxes share seconds), asked
+                    // from the hour above it. A page that brought nothing older is asked to the second, then past it.
+                    if (until === null || floor < until) { until = floor; exact = false; }
+                    else if (exact || floor === until) { until -= 1; exact = true; }
+                    else exact = true;
+                    got = await l.ask([{ ...f, until: exact ? until : hourUp(until) }]);
+                    if (!got) return null;
+                    got.forEach(e => all.set(e.id, e));
+                }
+            }
+            return [...all.values()];
+        } finally { l.close(); }
     }
 
     const hexToBytes = (hex) => { const b = new Uint8Array(hex.length / 2); for (let i = 0; i < b.length; i++) b[i] = parseInt(hex.substr(i * 2, 2), 16); return b; };
@@ -128,9 +173,11 @@ window.SkateDmPeek = (() => {
         const nowS = Math.floor(now / 1000);
         const { lastRead, muted, accepted } = known(id.pk);
         const mem = memory(id.pk);
-        const since = mem.at ? Math.max(nowS - WINDOW_S, mem.at - REREAD_S) : nowS - WINDOW_S;
-        const filters = [{ kinds: [WRAP], '#p': [MAILBOX], since, limit: 500 }];
-        if (opts.legacy !== false) filters.push({ kinds: [DM_KIND], since: mem.at ? Math.max(nowS - WINDOW_S, mem.at - 3600) : nowS - WINDOW_S, limit: 500 });
+        // (v4.0: the first look asks from the second, as it always has; a later one from a whole hour: its `since` was
+        // the second of the look before, less a fixed span, which named this device to the relay look after look)
+        const since = mem.at ? hourDown(Math.max(nowS - WINDOW_S, mem.at - REREAD_S)) : nowS - WINDOW_S;
+        const filters = [{ kinds: [WRAP], '#p': [MAILBOX], since, limit: FULL }];
+        if (opts.legacy !== false) filters.push({ kinds: [DM_KIND], since: mem.at ? hourDown(Math.max(nowS - WINDOW_S, mem.at - 3600)) : nowS - WINDOW_S, limit: FULL });
         const events = await ask(opts.relay, filters);
         if (!events) return null;
 
@@ -172,7 +219,10 @@ window.SkateDmPeek = (() => {
                 }
                 note(e.id, e.pubkey, e.created_at, c);
             };
+            let turn = performance.now();
             for (const e of fresh) {
+                // v4.0: a look can be several pages now: the page gets a turn every few boxes (each is a key agreement)
+                if (performance.now() - turn > 10) { await new Promise(r => setTimeout(r, 0)); turn = performance.now(); }
                 mem.seen[short(e.id)] = 1;
                 if (e.kind === DM_KIND) { legacyEvent(e); continue; }
                 const hit = S.trialDm(e, sk);

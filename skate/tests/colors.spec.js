@@ -15,14 +15,34 @@ const RATIO = (el) => {
 
 // v3.54: "Join group", "Join" (by link) and "Export with password" were white words on near-white in the light theme: the
 // rule for buttons in such a row took the main button's background and left its colour
+const mainButtons = (page) => page.evaluate((fn) => {
+    const ratio = new Function(`return (${fn})`)();
+    return [...document.querySelectorAll('.settings-inline .btn-primary')].map(b => [b.id, Math.round(ratio(b) * 10) / 10]);
+}, RATIO.toString());
 test('the main button of every window is readable in both themes', async ({ page, app }) => {
     await app.open();
-    const all = await page.evaluate((fn) => {
-        const ratio = new Function(`return (${fn})`)();
-        return [...document.querySelectorAll('.settings-inline .btn-primary')].map(b => [b.id, Math.round(ratio(b) * 10) / 10]);
-    }, RATIO.toString());
+    const all = await mainButtons(page);
+    expect(all.map(x => x[0])).toEqual(expect.arrayContaining(['btn-backup-pw-ok']));
+    expect(all.filter(x => x[1] < 4.5)).toEqual([]);
+});
+// v4.0: the chat's windows (New conversation, a group's invite, the question about a private link) are in the page once
+// the chat is: its view puts them there, and its own sheet styles them (chat/ui). The same buttons, looked at then.
+test('the main button of every window of the chat is readable in both themes', async ({ page, app }) => {
+    await page.addInitScript(() => { const s = JSON.parse(localStorage.getItem('skate_settings_v1') || '{}'); localStorage.setItem('skate_settings_v1', JSON.stringify({ ...s, showChats: true })); });
+    await app.open();
+    await page.waitForFunction(() => window.SkateChat && SkateChat.booted, null, { timeout: 25000 });
+    const all = await mainButtons(page);
     expect(all.map(x => x[0])).toEqual(expect.arrayContaining(['btn-join-link', 'btn-backup-pw-ok', 'btn-invite-join', 'btn-linkwarn-no']));
     expect(all.filter(x => x[1] < 4.5)).toEqual([]);
+    // The chat's sheet stands after the site's three: its rules were written as layers over them, and a rule of the same
+    // weight wins by coming later. (One rule of the site's used to come later and win, `.modal p` over the hint under
+    // "Create a group": that hint keeps its 16px.) Added by the app, it is no part of the release's identity.
+    const sheets = await page.evaluate(() => [...document.querySelectorAll('link[rel=stylesheet]')].map(l => [l.getAttribute('href').split('?')[0].split('/').pop(), l.dataset.lazy || '']));
+    const at = (name) => sheets.findIndex(x => x[0] === name);
+    expect(at('chat.css')).toBeGreaterThan(Math.max(at('style.css'), at('style-additions.css'), at('style-v3.css')));
+    expect(Math.min(at('style.css'), at('style-additions.css'), at('style-v3.css'))).toBeGreaterThanOrEqual(0);
+    expect(sheets[at('chat.css')][1]).toBe('1');
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById('group-vis-hint')).marginBottom)).toBe('16px');
 });
 
 // v3.55: not one button or link with words that are hard to read, in either theme (each project runs one): the schedule, the
@@ -78,6 +98,14 @@ test('every button and link reads at 4.5:1 or better', async ({ page, app }) => 
         look('banners');
         A.switchView('chats'); await wait(400); look('chats');
         const g = Object.values(SkateChat.getState().publicRooms).find(r => r.roomKey === 'general'), me = SkateChat.getState().myPublicKey, other = 'ab'.repeat(32), now = Date.now();
+        // v4.0: the list with something in it (a friend with a two-figure number of new messages, a request waiting: the
+        // Pending row), then the list of what waits, with its answers
+        const friend = 'cd'.repeat(32), stranger = 'ef'.repeat(32), threads = SkateChat.getState().dmThreads;
+        threads[friend] = { name: 'Ben Okafor', lastReadTs: 0, accepted: true, messages: Array.from({ length: 12 }, (_, i) => ({ id: 'u' + i, type: 'chat', text: 'see you at ' + i, from: 'Ben Okafor', fromPubkey: friend, mine: false, ts: now - 1000 + i, status: 'sent' })) };
+        threads[stranger] = { name: 'Eve', lastReadTs: 0, request: true, messages: [{ id: 'r1', type: 'chat', text: 'hello there', from: 'Eve', fromPubkey: stranger, mine: false, ts: now, status: 'sent' }] };
+        SkateApp.Render.chatUI(SkateChat.getState()); await wait(200); look('chats, with a friend and a request');
+        $('cf-pending').click(); await wait(200); look('pending');
+        document.querySelector('#chat-filters [data-cf="all"]').click(); await wait(100);
         const say = (id, x, mine) => g.messages.push({ id, type: 'chat', text: '', from: mine ? 'Me' : 'Ben', fromPubkey: mine ? me : other, mine, ts: now, status: 'sent', ...x });
         for (const mine of [true, false]) {
             say('link' + mine, { text: `come by ${location.href.split('#')[0]}#i=${'a1'.repeat(32)}.${btoa('Night Crew')} or see https://example.com` }, mine);
@@ -85,10 +113,25 @@ test('every button and link reads at 4.5:1 or better', async ({ page, app }) => 
             say('share' + mine, { type: 'share', data: { activity: 'Leisure Skate', location: 'Rink One', date: 'Sat', time: '18:00', endTime: '22:00', official: 'https://www.toronto.ca/x', programId: 'x' }, reacts: { '❤️': [me, other], [SkateChat.GOING]: [me] } }, mine);
         }
         A.openConversation('group', g.id); await wait(500); look('conversation');
-        return { seen, bad: [...bad].sort((a, b) => a[1] - b[1]).map(([k, r]) => `${r} ${k}`) };
+        // v4.0: the chat's own layers, each while it is up: a message's menu, the conversation's menu, an Undo notice,
+        // the question sheet and the question with a field (a phone draws the menus as sheets: each project checks its own)
+        const K = SealedChat.kit;
+        document.querySelector('.chat-msg[data-mid="pollfalse"] .poll-q').click(); await wait(200); look('message menu'); K.Popover.close();
+        $('btn-chat-menu').click(); await wait(200); look('conversation menu'); K.Popover.close();
+        K.undoable('Message unsent', () => {}, { ms: 60000 }); K.toast('The photo did not go out. Try again.', 'error', 60000); await wait(150); look('notices'); K.flushUndo();
+        K.confirm({ title: 'Leave Rink crew?', text: 'To come back, someone has to invite you again.', ok: 'Leave group', cancel: 'Stay' }); await wait(150); look('question'); K.handleEscape();
+        K.confirm({ title: 'Take it off the public list?', ok: 'Take it off', cancel: 'Keep it listed', danger: false }); await wait(150); look('question, not a dangerous one'); K.handleEscape();
+        K.prompt({ title: 'Rename group', value: 'Rink crew', ok: 'Save' }); await wait(150); look('question with a field'); K.handleEscape();
+        // (U3: a photo opened large, with its Save and Close on the dark stage)
+        const pic = document.createElement('canvas'); pic.width = 40; pic.height = 30; pic.getContext('2d').fillRect(0, 0, 40, 30);
+        K.viewer.open(pic.toDataURL('image/png')); await wait(150); look('photo, large'); const stage = !!document.querySelector('#sc-viewer:not(.hidden) #sc-viewer-save'); K.handleEscape();
+        const layers = [...bad.keys()].filter(k => /menu|notices|question/.test(k)).length;
+        return { seen, layers, stage, menus: document.querySelectorAll('#sc-popover, #sc-confirm, #sc-prompt, #sc-toasts').length, bad: [...bad].sort((a, b) => a[1] - b[1]).map(([k, r]) => `${r} ${k}`) };
     });
     expect(weak.bad).toEqual([]);
     expect(weak.seen).toBeGreaterThan(300);
+    expect(weak.menus).toBe(4);             // (the chat's menu, its two question sheets and its notices were really drawn and looked at)
+    expect(weak.stage).toBe(true);          // (and so was a photo's stage)
 });
 
 test.describe('colours', () => {

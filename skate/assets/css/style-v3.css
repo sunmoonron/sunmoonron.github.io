@@ -291,7 +291,6 @@ body.dark-mode .cal-tag { color: #1a1a1a; }
 
 /* Safe areas for installed/home-screen use (notch + home indicator) */
 .top-bar { padding-top: calc(10px + env(safe-area-inset-top, 0px)); }
-.chat-input-bar { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
 .view-panel { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
 
 /* ============================================================
@@ -333,7 +332,7 @@ body.dark-mode {
 }
 
 /* --- depth: raised cards get a top hairline of "sheen" + soft drop --- */
-body.dark-mode :is(.program-item, .guide-card, .room-card, .saved-next, .toast) {
+body.dark-mode :is(.program-item, .guide-card, .saved-next, .toast) {
     background: linear-gradient(180deg, #1c2632, #18212b);
     border-color: #26323f;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 2px 6px rgba(0, 0, 0, 0.35);
@@ -389,7 +388,6 @@ body.dark-mode .cal-today-btn, body.dark-mode .btn-small { background: #1b2530; 
 body.dark-mode .btn-primary,
 body.dark-mode .seg-control button.active,
 body.dark-mode .view-tab .badge,
-body.dark-mode .chat-input-bar button,
 body.dark-mode .comment-input-row button,
 body.dark-mode .btn-guide-vote.voted,
 body.dark-mode .btn-cvote.voted { color: #0d141b; }
@@ -408,12 +406,6 @@ body.dark-mode .tag.other    { background: #3d2f1a; color: #ffd08a; }
 /* age badges: calm slate chips */
 body.dark-mode .age-badge { background: #303a5e; color: #cad4ff; }
 body.dark-mode .age-badge.all-ages { background: #1c3d35; color: #96e7c8; }
-
-/* leftover hardcoded light surfaces from the base sheet */
-body.dark-mode .members-bar { background: #16202a; }
-body.dark-mode .room-card:hover { background: #1e3230; }
-body.dark-mode .room-card.joined { background: #1b2e2a; border-color: #2b4a44; }
-body.dark-mode .chat-msg.dm .bubble { background: #33291b; border-color: #55432a; }
 
 /* scrollbars: thin, cold, quiet (WebKit; Firefox gets color-scheme) */
 body.dark-mode ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -436,43 +428,6 @@ body.dark-mode ::selection { background: rgba(70, 198, 234, 0.35); }
 @media (max-width: 767px) {
     input, select, textarea { font-size: 16px; }
 }
-
-/* Chat header: title on its own line, status UNDER it — the status spans
-   had no layout rules and sat in the same flex row as the title, so
-   "#95E63B • connected" and "5 here now" overlapped the group name. */
-.chat-header-info { flex-direction: column; align-items: flex-start; gap: 1px; }
-.chat-status {
-    display: flex; align-items: center; gap: 5px;
-    font-size: 11px; color: var(--text-muted);
-    min-width: 0; max-width: 100%;
-}
-.chat-status #chat-status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.chat-online { flex-shrink: 0; white-space: nowrap; margin-left: 0; }
-
-/* Jump-to-latest pill: clear the input bar, which grew with the 16px
-   mobile fields (was kissing/overlapping its top edge) */
-.jump-pill { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
-
-/* Sender name is BLOCK-level so the bubble always drops below it —
-   as inline-flex, a short bubble ("ok", "see you") fit on the same
-   line and rendered beside the name instead of under it like longer
-   messages. fit-content keeps the tap/click target hugging the name. */
-.chat-msg .sender { display: flex; width: fit-content; max-width: 100%; }
-.chat-msg .sender .hue-dot { flex-shrink: 0; }
-
-/* Members bar: show a couple, tuck the crowd behind "+N more" */
-#members-list { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
-#members-list.expanded { max-height: 96px; overflow-y: auto; }
-.members-more-btn {
-    background: var(--bg-white);
-    border: 1px solid color-mix(in srgb, var(--acc-chats) 45%, var(--border));
-    color: var(--tap-chats);
-    border-radius: 14px; padding: 3px 9px;
-    font-size: 12px; font-weight: 600;
-    cursor: pointer; white-space: nowrap;
-}
-.members-more-btn:hover { border-color: var(--acc-chats); }
-.members-bar { display: flex; align-items: flex-start; gap: 6px; }
 
 /* ========== v2.4: Nostr community box (Settings) ========== */
 
@@ -523,9 +478,6 @@ body.hide-chats #chats-panel { display: none !important; }
     }
     body.hide-guides.hide-chats .main-content { grid-template-columns: 1fr; }
     body.hide-guides.hide-chats .view-panel.panel-programs { border-right: none; }
-
-    /* keep message lines readable even now that the column can widen */
-    .chat-messages { padding-left: 14px; padding-right: 14px; }
 
     /* the REAL right-gap culprit: base CSS caps the chat panel itself at
        380px (a relic of the old flex layout), so it stopped short inside
@@ -704,18 +656,6 @@ body.dark-mode .tour-card { background: #1a2430; border-color: #26323f; }
 /* keep the pull inside the panel — no chained rubber-banding of the page */
 .view-panel { overscroll-behavior-y: contain; }
 
-/* ---- chat: who can read this, right above the composer ---- */
-.chat-privacy-hint {
-    flex-shrink: 0;
-    padding: 5px 12px;
-    font-size: 11px; line-height: 1.35;
-    border-top: 1px solid var(--border);
-    color: var(--text-muted);
-    background: var(--bg-white);
-}
-.chat-privacy-hint.public { border-left: 3px solid var(--acc-chats); }
-.chat-privacy-hint.private { border-left: 3px solid var(--live); }
-
 /* ---- settings: tour + guide buttons ---- */
 
 /* ---- auto-playing guide: progress bar + pause ---- */
@@ -733,7 +673,6 @@ body.dark-mode .tour-card { background: #1a2430; border-color: #26323f; }
 .tour-pause:hover, .tour-back:hover { border-color: var(--border-dark); }
 
 /* ---- dark mode ---- */
-body.dark-mode .chat-privacy-hint { background: #16202a; border-top-color: #26323f; }
 body.dark-mode .ptr.armed { color: var(--acc-programs); }
 body.dark-mode .tour-pause, body.dark-mode .tour-back { background: #1b2530; color: var(--text); border-color: #38485a; }
 body.dark-mode .spots-badge.full { background: var(--alert-red-bg); }
@@ -1440,7 +1379,7 @@ body.dark-mode .install-btns .btn-primary { color: #fff; border-color: transpare
 .devchat-msg.mine { align-self: flex-end; background: color-mix(in srgb, var(--acc-programs) 16%, var(--bg-white)); border-color: color-mix(in srgb, var(--acc-programs) 40%, var(--border)); border-radius: 12px 12px 4px 12px; }
 .devchat-msg.failed { border-color: var(--alert-red); }
 .devchat-text { white-space: pre-wrap; word-break: break-word; }
-.devchat-img, .msg-img { display: block; max-width: 100%; max-height: 320px; border-radius: 8px; }
+.devchat-img { display: block; max-width: 100%; max-height: 320px; border-radius: 8px; }
 .devchat-ctx { margin-top: 6px; font-size: 11px; color: var(--text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-word; }
 .devchat-when { margin-top: 4px; font-size: 10.5px; color: var(--text-muted); }
 .devchat-preview { position: relative; display: inline-block; margin: 4px 0; }
@@ -1513,7 +1452,7 @@ body.dark-mode .top-feedback:hover { background: color-mix(in srgb, var(--acc-pr
    their own size later in the cascade, so they are pinned here. ---- */
 @media (max-width: 767px), (pointer: coarse) {
     #map-ask-input, .fage input, .devchat-compose textarea, #settings-name, #locator-input,
-    .search-row .search-box input, .chat-input-bar input, .chat-input-bar textarea { font-size: 16px; }
+    .search-row .search-box input { font-size: 16px; }
     .fage input { width: 80px; }
 }
 
@@ -1548,46 +1487,8 @@ body.dark-mode .facts-badge.yes { border-color: var(--live, #4cc27a); }
 .you-label { position: absolute; left: 0; top: 12px; transform: translateX(-50%); background: #1673c4; color: #fff; font: 700 11px/1 system-ui, -apple-system, sans-serif; padding: 4px 8px; border-radius: 10px; white-space: nowrap; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
 @media (prefers-reduced-motion: reduce) { .you-ring { animation: none; transform: scale(.6); } }
 
-/* ---------- v3.8: chat (day separators, grouping, reactions, unsend, paging, offline, mentions) ---------- */
-.chat-day { display: flex; align-items: center; gap: 10px; margin: 10px 0 8px; color: var(--text-muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
-.chat-day::before, .chat-day::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
-.chat-msg.cont { margin-top: -4px; }
-.chat-msg.deleted .bubble { font-style: italic; color: var(--text-muted); background: transparent; border-style: dashed; }
-.chat-msg.mentions-me .bubble { box-shadow: inset 3px 0 0 var(--acc-chats); }
-.mention { color: var(--tap-chats); font-weight: 600; }
-mark.mention.me { background: color-mix(in srgb, var(--acc-chats) 24%, transparent); color: inherit; border-radius: 4px; padding: 0 2px; }
-.reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
-.chat-msg.mine .reacts { justify-content: flex-end; }
-.react-chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 10px; font-size: 12px; line-height: 1.3; background: var(--bg); border: 1px solid var(--border); color: var(--text); cursor: pointer; }
-.react-chip.mine { border-color: var(--acc-chats); background: color-mix(in srgb, var(--acc-chats) 14%, var(--bg)); }
-.popover-reacts { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; padding: 6px 6px; border-bottom: 1px solid var(--border); }
-/* v3.45: six equal columns: the sixth reaction was cut off at the menu's right edge */
-.react-pick { font-size: 20px; line-height: 1; padding: 4px 0; text-align: center; border-radius: 8px; background: transparent; border: 1px solid transparent; cursor: pointer; }
-.react-pick:hover, .react-pick.active { background: var(--bg); border-color: var(--border); }
-.react-pick.active { border-color: var(--acc-chats); }
-.load-earlier-wrap { text-align: center; margin: 2px 0 10px; }
-.load-earlier { font-size: 12px; padding: 5px 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--border); color: var(--text-muted); cursor: pointer; }
-.load-earlier:hover:not([disabled]) { color: var(--tap-chats); border-color: var(--acc-chats); }
-.load-earlier[disabled] { opacity: .6; cursor: default; }
-.chat-netbar { padding: 6px 12px; font-size: 12px; background: color-mix(in srgb, var(--alert-amber, #d98a00) 18%, var(--bg)); color: var(--text); border-bottom: 1px solid var(--border); }
-.chat-input-bar textarea { flex: 1; resize: none; border-radius: 20px; padding: 10px 16px; max-height: 120px; line-height: 1.35; font: inherit; font-size: 16px; }
-.dm-unread-badge.mention { background: var(--acc-chats); }
+/* (v4.0: the row of reactions in a message's menu left this sheet too: the chat's menus are its own now, in chat/ui/chat.css) */
 .community-loading p { margin: 0 0 8px; }
-body.dark-mode .react-chip, body.dark-mode .load-earlier { background: #1b2530; border-color: #38485a; }
-/* v3.45: who reacted (hover card / held chip), edited messages, links, the unread line, the DM photo button */
-.react-chip { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
-.react-tip { position: fixed; z-index: 3000; max-width: min(320px, calc(100vw - 16px)); padding: 6px 10px; border-radius: 10px; background: #1f2a36; color: #fff; font-size: 12px; line-height: 1.35; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); pointer-events: none; }
-body.dark-mode .react-tip { background: #e8eef4; color: #0d141b; }
-.popover-who { padding: 6px 12px 8px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--text); display: grid; gap: 4px; }
-.popover-who-row { display: flex; gap: 8px; align-items: baseline; }
-.popover-who-emoji { flex: none; }
-.msg-edited { font-style: italic; }
-.msg-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
-.chat-unread { display: flex; align-items: center; gap: 10px; margin: 10px 0 8px; color: var(--tap-chats); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
-.chat-unread::before, .chat-unread::after { content: ''; flex: 1; border-top: 1px solid var(--acc-chats); }
-.chat-input-bar #btn-chat-photo { background: transparent; color: var(--text); border: 1px solid var(--border); font-size: 18px; flex: none; }
-body.dark-mode .chat-input-bar #btn-chat-photo { background: transparent; color: var(--text); border-color: #38485a; }
-body.dark-mode .react-chip.mine { border-color: var(--acc-chats); }
 /* Tablets and small desktops (768–1099px): the chat used to sit in a 380px column (a relic of the
    old three-pane flex layout) with the rest of the window empty; it now fills the panel like the others. */
 @media (min-width: 768px) and (max-width: 1099px) {
@@ -2517,6 +2418,18 @@ body.dark-mode .cal-tabs .cal-tab.active { color: var(--ink-on); }
     body.map-tight .app { padding-top: env(safe-area-inset-top, 0px); }
     body.map-mode .panel-programs.map-on > .day-bar { display: none; }
 }
+/* v4.0: a conversation on a phone has the whole screen. The page header and the tabs step aside while one is open and
+   Chats is the section in front (the chat says when: body.chat-immersive, set by its host adapter in app.js); with them,
+   under 300 px were left for the messages. The conversation's own back arrow leads out, and they are back the moment
+   another section comes to the front (a shared session opened in the schedule). The header is moved off the top, not
+   taken out, like on the map: the bird keeps its perch. An installed iPhone copy keeps clear of the system's band at
+   the top, as its header does. Not on a wide window, where the chat is a column beside the schedule. */
+@media (max-width: 767px), (max-width: 1099px) and (max-height: 520px) {
+    body.chat-immersive:has(#chats-panel.active) .top-bar { position: absolute; left: 0; right: 0; top: 0; transform: translateY(-110%); visibility: hidden; }
+    body.chat-immersive:has(#chats-panel.active) .view-tabs { display: none; }
+    body.chat-immersive:has(#chats-panel.active) .app { padding-top: env(safe-area-inset-top, 0px); background: var(--bg-white); }
+    html.ios-standalone body.chat-immersive:has(#chats-panel.active) .app { padding-top: calc(44px + env(safe-area-inset-top, 0px)); }
+}
 /* Pins from far away: small dots, so a city's rinks read as a spread and not one blob. Full size from zoom 13. */
 .map-canvas[data-zoom="far"] .rink-pin { width: 10px; height: 10px; border-width: 1.5px; box-shadow: 0 0 3px rgba(0, 0, 0, .45); }
 .map-canvas[data-zoom="far"] .rink-pin.off { width: 8px; height: 8px; border-width: 2px; }
@@ -2593,152 +2506,14 @@ body.dark-mode .to-top .tt-ice::before {
 /* ---------- v3.46: dark mode "+ New" and every small primary button: dark text sat on a dark fill (.btn-small's dark background won) ---------- */
 body.dark-mode .btn-primary.btn-small { background: var(--primary); border: none; color: #0d141b; }
 body.dark-mode .btn-primary.btn-small:hover { filter: brightness(1.08); }
-
-/* ---------- v3.46: Pending, requests, invites, public groups, group photos ---------- */
-#cf-pending.has-pending { border-color: var(--acc-chats); color: var(--tap-chats); font-weight: 700; }
-.pending-item { align-items: flex-start; cursor: pointer; }
-.pending-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.pending-btn, .chat-request-bar .btn-small { min-height: 32px; padding: 5px 12px; font-weight: 600; }
 .btn-small.danger { color: var(--danger, #c62828); border-color: color-mix(in srgb, var(--danger, #c62828) 45%, var(--border)); }
 body.dark-mode .btn-small.danger { color: #ff8a80; border-color: #6b3a3a; }
-.chat-request-bar { padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: color-mix(in srgb, var(--acc-chats) 10%, var(--bg-white)); }
-.chat-request-bar p { margin: 0; font-size: 13px; color: var(--text); }
-body.dark-mode .chat-request-bar { background: #1f2a33; }
-.msg-hidden-photo { font-style: italic; color: var(--text-muted); }
-.invite-pick-list { list-style: none; margin: 10px 0; padding: 0; max-height: min(50vh, 360px); overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
-.invite-pick-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-.invite-pick-row:last-child { border-bottom: 0; }
-.invite-pick-row input { width: 20px; height: 20px; flex: none; margin: 0; }
-.invite-pick-row label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1; cursor: pointer; font-size: 14px; }
-.invite-where { flex-basis: 100%; font-size: 12px; color: var(--text-muted); padding-left: 18px; }
-#invite-pick-search { width: 100%; box-sizing: border-box; font-size: 16px; }
-.group-vis { margin: 8px 0; }
-.group-vis button { flex: 1; }
-.public-disclaimer { margin-top: 0; }
-.public-group-card { gap: 10px; }
-body.dark-mode .invite-pick-list, body.dark-mode .invite-pick-row { border-color: #38485a; }
-/* v3.46: the ✕ on a room or public-group card is its own item at the end of the row: floating over the corner, it covered
-   "Open →" on the room cards and the whole Join button on a public group's card */
-.room-card .room-leave { position: static; flex: none; align-self: center; }
-.public-group-card .btn-small { flex: none; }
 
 /* v3.47: one reply, several messages. The list above the box looks like the quotes it becomes in the bubble
    (the same left bar), not a row of pills; each line has its own ✕. */
 .reply-bar { flex-wrap: wrap; }
-.reply-bar .reply-chips { flex: 1 0 100%; display: flex; flex-direction: column; gap: 3px; max-height: 106px; overflow-y: auto; }
-.reply-bar .reply-chip {
-    flex: none; display: flex; align-items: center; gap: 4px; min-width: 0;
-    padding: 0 0 0 7px; border-left: 3px solid var(--acc-chats); border-radius: 4px;
-    background: color-mix(in srgb, var(--acc-chats) 8%, transparent); color: var(--text); font-size: 12px;
-}
-.reply-bar .reply-chip-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.reply-bar .reply-chip-x { flex: none; min-width: 28px; min-height: 26px; border: 0; background: none; color: var(--text-muted); font-size: 11px; cursor: pointer; border-radius: 4px; }
-.reply-bar .reply-chip-x:hover, .reply-bar .reply-chip-x:focus-visible { color: var(--text); background: color-mix(in srgb, var(--acc-chats) 16%, transparent); }
-.reply-refs { margin-bottom: 5px; }
-.reply-refs .reply-ref { margin-bottom: 2px; }
-.reply-ref.gone { cursor: default; }
 
 /* v3.47.2: with a side unticked under Who, the ages are of the sides left: the rule beside them and their heading say so */
 .fsubs.who-on { border-left-color: #9b5fc0; }
 .fsubs-head.who { color: #7a3aa0; }
 body.dark-mode .fsubs-head.who { color: #d7b4f0; }
-
-/* v3.48: stickers: no bubble, the jay at a good size; the picker a grid of them */
-.chat-msg.sticker-msg .bubble { background: none !important; border: 0 !important; box-shadow: none !important; padding: 0 2px 2px; }
-.chat-msg.sticker-msg .msg-time { display: block; text-align: right; }
-img.sticker { width: 136px; height: 136px; display: block; -webkit-user-drag: none; -webkit-touch-callout: none; user-select: none; }
-.sticker-words { font-size: 1.05em; }
-.sticker-grid { display: grid; grid-template-columns: repeat(3, 68px); gap: 4px; padding: 2px; max-height: min(52vh, 300px); overflow-y: auto; overscroll-behavior: contain; }
-/* v3.49.1: the picker fits its popover: the head and the pack tabs stay put and only the stickers scroll. The grid had
-   its own height inside a popover that also scrolled (and could not pass the scroll on), so on a short window the last
-   row never came into view. */
-#popover:has(.sticker-picker) { display: flex; flex-direction: column; overflow: hidden; }
-.sticker-picker { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
-/* v3.51: one box for every pack: the grid has a set height (three rows and a peek at the fourth, so a longer pack
-   shows it scrolls), whatever the pack holds; it gives way only on a window too short for it. Switching packs moves
-   nothing, and the popover, held by its bottom edge over the button, stays on it. */
-.sticker-picker .sticker-grid { flex: 0 1 auto; height: 246px; min-height: 0; grid-auto-rows: 68px; align-content: start; scrollbar-width: thin; scrollbar-gutter: stable; }   /* (room for the scrollbar kept, or a pack that scrolls is wider) */
-/* v3.49: a tab per pack, its own sticker as the tab. v3.51: the chosen one underlined in the app's blue (it had a
-   brownish fill), the others dimmed; hover and keyboard focus in the same blue as everywhere else */
-.sticker-packs { display: flex; gap: 4px; padding: 0 2px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; }
-.sticker-pack { position: relative; flex: none; width: 48px; height: 48px; padding: 3px; border: 0; border-radius: 12px; background: none; cursor: pointer; opacity: .5; filter: saturate(.6); transition: opacity .15s, filter .15s; }
-.sticker-pack img { width: 100%; height: 100%; display: block; }
-.sticker-pack.on { opacity: 1; filter: none; }
-.sticker-pack.on::after { content: ''; position: absolute; left: 9px; right: 9px; bottom: -5px; height: 3px; border-radius: 2px; background: var(--primary); }
-.sticker-pack:hover { opacity: .85; filter: none; }
-.sticker-pack:focus-visible, .sticker-pick:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; opacity: 1; filter: none; }
-.sticker-pick { width: 68px; height: 68px; padding: 3px; border: 0; border-radius: 12px; background: none; cursor: pointer; }
-.sticker-pick img { width: 100%; height: 100%; display: block; }
-.sticker-pick:hover, .sticker-pick:focus-visible { background: color-mix(in srgb, var(--primary) 14%, transparent); }
-/* v3.48.1: the sticker button like the photo button (no fill), the jay centred in it (it sat in the top left corner) */
-.chat-input-bar #btn-chat-sticker { display: inline-flex; align-items: center; justify-content: center; flex: none; overflow: hidden; background: transparent; color: var(--text); border: 1px solid var(--border); }
-body.dark-mode .chat-input-bar #btn-chat-sticker { background: transparent; color: var(--text); border-color: #38485a; }
-#btn-chat-sticker img { width: 36px; height: 36px; display: block; flex: none; }
-/* v3.48: polls */
-.poll { min-width: 220px; max-width: 320px; }
-.poll-q { font-weight: 700; margin-bottom: 6px; }
-.poll-opt { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; margin: 4px 0; padding: 7px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-white); color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow: hidden; }
-.poll-opt:disabled { cursor: default; opacity: .85; }
-.poll-bar { position: absolute; top: 0; bottom: 0; left: 0; background: color-mix(in srgb, var(--primary) 20%, transparent); pointer-events: none; transition: width .25s; }
-.poll-label { position: relative; flex: 1; min-width: 0; }
-.poll-n { position: relative; font-weight: 700; font-size: 12px; color: var(--text-muted); }
-.poll-opt.mine { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
-.poll-foot { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
-/* v3.48: I'm going (on a shared session) */
-.going-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.going-btn { padding: 5px 12px; border: 1.5px solid var(--primary); border-radius: 999px; background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
-.going-btn.on { background: var(--primary); color: #0d141b; }
-.going-who { font-size: 12px; color: var(--text-muted); }
-/* v3.50: the optional time: a quiet button once you are going, a picker cut from the session, a strip of who is there when */
-.going-time { padding: 4px 10px; border: 1px dashed var(--border); border-radius: 999px; background: none; color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; }
-.going-time.set { border-style: solid; border-color: var(--primary); color: var(--text); font-weight: 600; }
-.going-strip { display: flex; align-items: flex-end; gap: 2px; height: 22px; margin-top: 8px; max-width: 260px; }
-.going-strip i { flex: 1; min-width: 4px; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--primary) 22%, transparent); }
-.going-strip i.n { background: color-mix(in srgb, var(--primary) 60%, transparent); }
-.going-strip i.top { background: var(--primary); }
-.going-best { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
-.going-pick { display: grid; gap: 8px; padding: 4px 6px 8px; }
-.going-hint, .going-note { font-size: 12px; color: var(--text-muted); line-height: 1.35; }
-.going-note { border-top: 1px solid var(--border); padding-top: 6px; }
-.going-slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
-.going-slot { padding: 7px 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
-.going-slot.on { background: var(--primary); border-color: var(--primary); color: #0d141b; font-weight: 700; }
-.going-go, .going-all, .going-clear { padding: 8px 10px; border-radius: 10px; font: inherit; font-size: 13px; cursor: pointer; text-align: center; }
-.going-go { border: 0; background: var(--primary); color: #0d141b; font-weight: 700; }
-.going-go:disabled { opacity: .5; cursor: default; }
-.going-all { border: 1px solid var(--primary); background: none; color: var(--text); }
-.going-clear { border: 1px solid var(--border); background: none; color: var(--text-muted); }
-/* v3.48: the pinned message and the search, under the chat's header */
-.chat-pin-bar, .chat-search-bar { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--acc-chats) 8%, var(--bg-white)); font-size: 13px; }
-.chat-pin-bar.hidden, .chat-search-bar.hidden { display: none; }
-.chat-pin-main { flex: 1; min-width: 0; text-align: left; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-pin-until { color: var(--text-muted); font-size: 11.5px; }
-.chat-search-bar input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-white); color: var(--text); font: inherit; }
-.chat-search-count { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
-.chat-msg.search-match .bubble { box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 40%, transparent); }
-.chat-msg.search-hit .bubble { box-shadow: 0 0 0 3px var(--primary); }
-/* v3.48: the poll maker */
-.poll-opts-edit { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
-#poll-q, .poll-opt-in { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-white); color: var(--text); font: inherit; box-sizing: border-box; }
-#poll-modal .fcheck { margin: 6px 0 10px; }
-/* v3.48: chat text size (Settings → Display) */
-body.chat-text-l .chat-msg .bubble, body.chat-text-l #chat-input { font-size: 16.5px; }
-body.chat-text-l .reply-ref, body.chat-text-l .msg-time { font-size: 12.5px; }
-body.chat-text-l .chat-msg.system .bubble { font-size: 13.5px; }
-body.chat-text-xl .chat-msg .bubble, body.chat-text-xl #chat-input { font-size: 19px; }
-body.chat-text-xl .reply-ref, body.chat-text-xl .msg-time { font-size: 14px; }
-body.chat-text-xl .chat-msg.system .bubble { font-size: 15px; }
-
-/* v3.53: a group's link in a message, as a card of that group: its name and the way in (app.js: Render.groupCard) */
-.gcard { box-sizing: border-box; width: 260px; max-width: 100%; margin: 3px 0 4px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-white); color: var(--text); font-size: 14px; text-align: left; cursor: default; }
-.gcard-words { margin-bottom: 6px; }
-.gcard-top { display: flex; align-items: center; gap: 10px; }
-.gcard-mark { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: hsl(var(--hue) 50% 34%); color: #fff; font-size: 15px; font-weight: 700; letter-spacing: .02em; }
-.gcard-who { display: grid; min-width: 0; line-height: 1.3; }
-.gcard-name { font-size: 15px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.gcard-kind { font-size: 12px; color: var(--text-muted); }
-.gcard-go { width: 100%; margin-top: 12px; padding: 9px 12px; border: 1.5px solid var(--primary); border-radius: 10px; background: var(--primary); color: #0d141b; font: inherit; font-weight: 700; cursor: pointer; }
-.gcard-go.in { background: none; color: var(--text); }
-.gcard-go:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-#linkwarn-modal { z-index: 300; }   /* over the poll maker (200), under menus (400) */
-#linkwarn-text { margin: 4px 0 16px; line-height: 1.5; overflow-wrap: anywhere; }

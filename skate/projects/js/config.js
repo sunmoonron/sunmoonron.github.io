@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '3.58',
+    version: '4.0',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,19 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '4.0', date: '2026-12-23', items: [
+                'Chats have a new look. Your own conversations come first and the rooms below them, people have faces and colours, and dark mode is properly dark.',
+                'On a phone, a tap on a message opens its menu from the bottom of the screen. Swipe a message to the right to answer it, and tap a photo to see it large or save it.',
+                'You can write more than one line, look at a photo before it goes, and send it with a note.',
+                'Unsending a message or leaving a room happens at once, with Undo for five seconds, in place of a question every time.',
+                'A message or a photo that could not go out says so, with Try again and Delete under it, and goes out by itself when you are back online.',
+                'Back after a long break? Everything that waited for you is there now. Before, anything older than a month could be missed.',
+                'Fixed: starting over with a new chat identity before opening Chats could lose your groups.',
+                'Fixed: ordinary messages such as "Meet at 455 King" are no longer stopped by the word filter.',
+                'Nobody can pass as the person who made your group, or date a message ahead to keep it on top.'
+            ]
+        },
         {
             v: '3.58', date: '2026-12-23', items: [
                 'Filters opens faster on phones, and every tap in it answers sooner.',

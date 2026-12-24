@@ -16,17 +16,23 @@ test.describe('community', () => {
         await expect(page.locator('#chats-convo-mode')).toBeVisible();
         await expect(page.locator('#chat-title')).toContainText('General Chat');
         await page.fill('#chat-input', 'hello from the smoke suite');
-        await page.keyboard.press('Enter');
+        await page.click('#btn-send');                         // (v4.0: Enter sends with a keyboard under the hands, and makes a new line on a phone: chat-composer.spec.js)
         const mine = page.locator('.chat-msg.mine', { hasText: 'hello from the smoke suite' });
         await expect(mine).toBeVisible();
         await expect(mine.locator('.msg-tick:not(.pending):not(.failed)')).toBeVisible({ timeout: 20000 });   // a relay said OK
         await mine.locator('.bubble').click();
-        await expect(page.locator('#popover .react-pick').first()).toBeVisible();
-        await page.locator('#popover .react-pick').first().click();
+        await expect(page.locator('#sc-popover .react-pick').first()).toBeVisible();
+        await page.locator('#sc-popover .react-pick').first().click();
         await expect(mine.locator('.react-chip.mine')).toContainText('1');
-        page.once('dialog', (d) => d.accept());
+        // v4.0: unsending asks nothing (it was a browser's own question box): it shows as unsent at once, a notice inside
+        // the chat offers Undo for five seconds, and the chat is told when that notice ends
         await mine.locator('.bubble').click();
-        await page.locator('#popover .popover-item', { hasText: 'Unsend' }).click();
+        await page.locator('#sc-popover .popover-item', { hasText: 'Unsend' }).click();
+        await expect(page.locator('.chat-msg.deleted')).toHaveCount(1);
+        await expect(page.locator('#sc-toasts .sc-toast')).toHaveText('Message unsentUndo');
+        expect(await page.evaluate(() => Object.values(SkateChat.getState().publicRooms).find(r => r.roomKey === 'general').messages.filter(m => m.deleted).length)).toBe(0);
+        await page.evaluate(() => SealedChat.kit.flushUndo());      // (as when the five seconds are up)
+        await expect.poll(() => page.evaluate(() => Object.values(SkateChat.getState().publicRooms).find(r => r.roomKey === 'general').messages.filter(m => m.deleted).length)).toBe(1);
         await expect(page.locator('.chat-msg.deleted')).toHaveCount(1);
         await app.noErrors();
     });
@@ -41,9 +47,11 @@ test.describe('community', () => {
         await expect(page.locator('#chat-title')).toContainText('Smoke group');
         expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('#i=');
         await expect(page.locator('#chats-list-mode')).toBeHidden();                 // conversation mode hides the list
-        page.once('dialog', (d) => d.accept());
+        // v4.0: leaving a group of your own cannot be undone (someone has to invite you again): asked in the chat's own sheet
         await page.click('#btn-chat-menu');
-        await page.locator('#popover .popover-item', { hasText: 'Leave group' }).click();
+        await page.locator('#sc-popover .popover-item', { hasText: 'Leave group' }).click();
+        await expect(page.locator('#sc-confirm-title')).toHaveText('Leave Smoke group?');
+        await page.click('#sc-confirm-ok');
         await expect(page.locator('#chats-list-mode')).toBeVisible();
         await expect(page.locator('#conversation-list .conv-item')).toHaveCount(5);
         await app.noErrors();

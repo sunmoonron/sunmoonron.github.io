@@ -6,7 +6,8 @@
  *   (named intents)  →  module APIs (SkateChat / SkateGuides / SkateAPI)
  *
  * - `S` is the single app-state object (filters, paging, UI flags, pending
- *   deep-links, composer reply state). Module state lives in the modules.
+ *   deep-links). Module state lives in the modules; the chat's own (the open
+ *   conversation, replies, drafts) in its view, chat/ui/view.js (v4.0).
  * - Every repeated structure (tabs, chips, options, rooms, categories,
  *   menu labels, routes) renders by iterating SkateConfig — replace that
  *   object with an API payload and the UI follows.
@@ -18,7 +19,7 @@
 window.SkateApp = (() => {
     'use strict';
 
-    const { $, $$, escapeHtml, parseLocalDate, mapsUrl, hueOf, hueDot, shortPk,
+    const { $, $$, escapeHtml, parseLocalDate, mapsUrl, hueDot, shortPk,
             el, copyText, flash, chips, fillSelect, Popover, Modal, delegate } = SkateUI;
     const CFG = window.SkateConfig;
 
@@ -58,15 +59,11 @@ window.SkateApp = (() => {
     }
 
     const S = {
-        drafts: new Map(), boxFor: null, stickerPack: null,   // v3.49: the sticker pack last opened in the picker (this page load only)
-        chatAtBottom: null,  // v3.49.1: is the reader at the bottom of the thread (null: not scrolled yet)
-        followNext: false,   // v3.49.1: the next paint goes to the bottom (you just sent something)
         programs: [], filtered: [], limit: 30, paidMatching: 0,
         flow: false,                   // v3.57: "Show all" was tapped: more cards are made as the end of the list comes near (flowMore)
         facts: null,   // v3.7 venue-facts.json (rentals / admission / helmets per rink key)
         lending: null, // v3.11 lending.json (free skates: the City's lending van + other confirmed options)
         search: '', showPast: false, age: null, savedOnly: false,
-        chatFind: null,                // the search inside a conversation ({ conv, q, hits, at }): its own key, never S.search
         // v3.2 filters. Persisted: types {cat: 'all' | [subtype…]} ({} = every
         // type), cities ([] = everywhere), paidVisible, rinkScope, sort.
         // Session-only: day, age, savedOnly, showPast, nearRink.
@@ -98,15 +95,10 @@ window.SkateApp = (() => {
         nearRink: null,                // {key, name} — "Sessions" from the Rinks view
         expandedCats: {},              // Filters sheet: which categories show their age groups
         activeGuideId: null, guideCat: '',
-        chatOpen: false, chatFilter: 'all',
-        replyTos: [],                  // v3.47: what the reply being written answers ({id, who, what}, up to 5)
         guideReply: null,              // guide comment reply {id, name}
-        shareCtx: null,                // {type:'program'|'guide', payload}
-        pendingInvite: null,
         pendingGuideOpen: null,
-        pendingProgramFocus: null,
-        lastRenderedConv: null,        // autofocus + jump-pill reset key
-        jumpBase: 0, lastVisibleCount: 0
+        pendingProgramFocus: null
+        // (v4.0: what the chat keeps, from the open conversation to its replies and drafts, is its view's own: chat/ui/view.js)
     };
 
     const identity = () => SkateChat.getIdentity();
@@ -533,13 +525,7 @@ window.SkateApp = (() => {
 
         // v3.17.3: no dot for an unseen release: the update banner already says when a new version arrives
 
-
-        // Chat filter chips (muted chip starts hidden, like before)
-        chips($('chat-filters'), CFG.chatFilters, {
-            attr: 'cf', active: 'all',
-            onPick: id => { S.chatFilter = id; if (chatBooted) Render.conversations(SkateChat.getState()); },
-            extra: (btn, it) => { if (it.dynamic) btn.classList.add('hidden'); }
-        });
+        // (v4.0: the chat's filter chips are made by its view when it mounts: chat/ui/view.js)
 
         // Guide category chips + write-form select
         const cats = CFG.guideCategories;
@@ -2000,708 +1986,7 @@ window.SkateApp = (() => {
             </li>`;
     };
 
-    Render.chatUI = function (chatState) {
-        const totalUnread = (chatState.totalGroupUnread || 0) + (chatState.totalDmUnread || 0);
-        $('chats-badge').textContent = totalUnread;
-        $('chats-badge').classList.toggle('hidden', !totalUnread);
-        Render.dmBadges();              // v3.32: the same count where there is no Chats tab to carry it
-        Render.conversations(chatState);
-        Render.activeChat(chatState);
-        Render.discoverRooms(chatState);
-    };
-
-    Render.convRow = function (c) {
-        const li = el('li', {
-            class: 'conv-item' + (c.unread ? ' unread' : '') + (c.muted ? ' is-muted' : ''),
-            dataset: { kind: c.kind, id: c.id }
-        });
-        const icon = el('span', { class: 'conv-icon' });
-        if (c.kind === 'dm') icon.innerHTML = hueDot(c.id);
-        else icon.textContent = c.emoji || '👥';
-
-        const info = el('div', { class: 'conv-info' }, [
-            el('strong', {}, [c.name + (c.muted ? ' (muted)' : '')]),
-            el('span', { class: 'conv-preview' }, [c.preview || ''])
-        ]);
-
-        const meta = el('div', { class: 'conv-meta' }, [
-            el('span', { class: 'conv-time' }, [c.lastTs ? SkateSettings.formatWhen(c.lastTs) : ''])
-        ]);
-        if (c.unread) meta.appendChild(el('span', { class: 'dm-unread-badge' + (c.mentions ? ' mention' : ''), title: c.mentions ? `${c.mentions} mention${c.mentions === 1 ? '' : 's'} of you` : '' }, [c.mentions ? `@ ${c.unread}` : String(c.unread)]));
-        li.append(icon, info, meta);
-        return li;
-    };
-
-    /** v3.46: what waits in Pending: group invites first, then conversations started by people you have not talked to. */
-    function renderPending(list) {
-        const req = SkateChat.getRequests();
-        if (!req.count) {
-            list.appendChild(el('li', { class: 'conv-empty' }, ['Nothing waiting. New conversations from people you have not talked to, and invites to groups, wait here until you say yes.']));
-            return;
-        }
-        const btn = (label, data, cls = '') => el('button', { class: 'btn-small pending-btn' + (cls ? ' ' + cls : ''), type: 'button', dataset: data }, [label]);
-        req.invites.forEach(i => {
-            list.appendChild(el('li', { class: 'conv-item pending-item', dataset: { invite: i.gid } }, [
-                el('span', { class: 'conv-icon' }, [i.listed ? '🌐' : '📨']),
-                el('div', { class: 'conv-info' }, [
-                    el('strong', {}, [i.name]),
-                    el('span', { class: 'conv-preview' }, [`Invite from ${i.fromName} · ${i.listed ? 'public group' : 'private group'} · ${SkateSettings.formatWhen(i.ts)}`]),
-                    el('div', { class: 'pending-actions' }, [btn('Join', { inviteJoin: i.gid }, 'btn-primary'), btn('Decline', { inviteNo: i.gid }), btn('Block', { block: i.from, name: i.fromName }, 'danger')])
-                ])
-            ]));
-        });
-        req.dms.forEach(d => {
-            list.appendChild(el('li', { class: 'conv-item pending-item', dataset: { kind: 'dm', id: d.pk } }, [
-                el('span', { class: 'conv-icon', html: hueDot(d.pk) }),
-                el('div', { class: 'conv-info' }, [
-                    el('strong', {}, [`${d.name} `, el('span', { class: 'pk-tag' }, [shortPk(d.pk)])]),
-                    el('span', { class: 'conv-preview' }, [`${d.count} message${d.count === 1 ? '' : 's'} · tap to read`]),
-                    el('div', { class: 'pending-actions' }, [btn('Accept', { reqYes: d.pk }, 'btn-primary'), btn('Delete', { reqNo: d.pk }), btn('Block', { block: d.pk, name: d.name }, 'danger')])
-                ])
-            ]));
-        });
-    }
-
-    /**
-     * v3.50.2: put these rows in a list, keeping each old row whose key and markup are unchanged. The lists were emptied and
-     * rebuilt on every chat update (a busy room updates all the time): the row under a resting pointer was a new element
-     * each time and lost its hover for a moment, so General flashed under the mouse. Clicks are delegated (by data-*),
-     * so a kept row behaves exactly like a new one.
-     */
-    function keepRows(box, fresh, keyOf) {
-        fresh.forEach((n, i) => { n.__key = keyOf(n, i); n.__html = n.outerHTML; });
-        const old = new Map();
-        for (const n of box.children) if (n.__key != null) old.set(n.__key, n);
-        const nodes = fresh.map(n => { const was = old.get(n.__key); return was && was.__html === n.__html ? was : n; });
-        nodes.forEach((node, i) => { const cur = box.children[i]; if (cur !== node) box.insertBefore(node, cur || null); });
-        while (box.children.length > nodes.length) box.lastElementChild.remove();
-    }
-
-    Render.conversations = function (chatState) {
-        const all = SkateChat.getConversations();
-        // v3.46: the last thing in Pending was handled: back to everything (an empty Pending tab says nothing)
-        if (S.chatFilter === 'pending' && !(chatState.requestCount || 0)) {
-            S.chatFilter = 'all';
-            $$('#chat-filters .filter-chip').forEach(c => c.classList.toggle('active', c.dataset.cf === 'all'));
-        }
-        const f = S.chatFilter;
-        const shown = all.filter(c => {
-            if (f === 'groups') return c.kind === 'group';
-            if (f === 'dms') return c.kind === 'dm' && !c.muted;
-            if (f === 'muted') return c.muted;
-            return !c.muted; // 'all' keeps muted threads tucked away
-        });
-
-        const list = $('conversation-list');
-        const pendingN = chatState.requestCount || 0;
-        const frag = document.createDocumentFragment();   // v3.50.2: built aside, then only what changed goes in
-        if (f === 'pending') renderPending(frag);
-        else if (!shown.length) {
-            const li = el('li', { class: 'conv-empty' });
-            if (f === 'muted') li.textContent = 'Nothing muted.';
-            else if (f === 'dms') li.textContent = 'No DMs yet. Tap someone\'s name in any chat to message them.';
-            else {
-                li.append(
-                    el('p', {}, ['No conversations yet.']),
-                    el('button', { class: 'btn-primary btn-small', onclick: () => Modal.open('discover-modal') }, ['Browse rooms'])
-                );
-            }
-            frag.appendChild(li);
-        } else {
-            shown.forEach(c => frag.appendChild(Render.convRow(c)));
-        }
-        keepRows(list, [...frag.children], (n, i) => (n.dataset.kind ? `${f}|${n.dataset.kind}:${n.dataset.id}` : n.dataset.invite ? `${f}|i:${n.dataset.invite}` : `${f}|${i}`));
-
-        const sum = kind => all.filter(c => c.kind === kind).reduce((s, c) => s + c.unread, 0);
-        const gUnread = sum('group'), dUnread = sum('dm');
-        $('cf-groups-badge').textContent = gUnread; $('cf-groups-badge').classList.toggle('hidden', !gUnread);
-        $('cf-dms-badge').textContent = dUnread; $('cf-dms-badge').classList.toggle('hidden', !dUnread);
-        const mutedThreads = all.filter(c => c.muted).length;
-        $('cf-muted').classList.toggle('hidden', !mutedThreads && f !== 'muted');
-        $('cf-muted').textContent = `Muted${mutedThreads ? ` (${mutedThreads})` : ''}`;
-        // v3.46: the Pending tab shows up when something waits there
-        $('cf-pending').classList.toggle('hidden', !pendingN && f !== 'pending');
-        $('cf-pending').textContent = `Pending${pendingN ? ` (${pendingN})` : ''}`;
-        $('cf-pending').classList.toggle('has-pending', !!pendingN);
-
-        $('chats-list-mode').classList.toggle('hidden', S.chatOpen);
-        $('chats-convo-mode').classList.toggle('hidden', !S.chatOpen);
-    };
-
-    /**
-     * v3.48: a poll: each answer a button with its bar (share of the voters) and count, yours ticked; who picked what
-     * in each answer's title. A poll waiting in Pending, or in a closed group, cannot be voted on.
-     */
-    Render.poll = function (m, opts) {
-        const p = m.data, votes = m.votes || {}, me = opts.me;
-        const counts = p.opts.map(() => 0), who = p.opts.map(() => []);
-        Object.entries(votes).forEach(([pk, v]) => (v.picks || []).forEach(i => { if (i < counts.length) { counts[i]++; who[i].push(pk); } }));
-        const voters = Object.values(votes).filter(v => v.picks?.length).length, mine = new Set(votes[me]?.picks || []);
-        const nameOf = (pk) => (pk === me ? 'You' : (opts.nameOf ? opts.nameOf(pk) : 'Skater'));
-        const off = !!(opts.request || m.localId || opts.closed);
-        const rows = p.opts.map((o, i) => {
-            const pct = voters ? Math.round(counts[i] / voters * 100) : 0;
-            return `<button class="poll-opt${mine.has(i) ? ' mine' : ''}" type="button" data-vote="${i}"${off ? ' disabled' : ''} aria-pressed="${mine.has(i)}" title="${escapeHtml(who[i].map(nameOf).join(', ') || 'No votes yet')}"><span class="poll-bar" style="width:${pct}%"></span><span class="poll-label">${mine.has(i) ? '✓ ' : ''}${escapeHtml(o)}</span><span class="poll-n">${counts[i]}</span></button>`;
-        }).join('');
-        return `<div class="poll"><div class="poll-q">${escapeHtml(p.q)}</div>${rows}<div class="poll-foot">${voters} ${voters === 1 ? 'vote' : 'votes'}${p.multi ? ' · pick any' : ' · pick one'}</div></div>`;
-    };
-    /** v3.50: minutes after midnight on the reader's clock: 6 PM, 6:30 PM (or 6 with suffix off), 18:00. */
-    const minClock = (v, suffix = true) => {
-        const h = Math.floor(v / 60) % 24, mm = v % 60;
-        if (SkateSettings.get('timeFormat') === '24h') return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-        const h12 = h % 12 === 0 ? 12 : h % 12;
-        return `${h12}${mm ? ':' + String(mm).padStart(2, '0') : ''}${suffix ? (h >= 12 ? ' PM' : ' AM') : ''}`;
-    };
-    /** v3.50: a span: 6–8 PM, 11 AM–1 PM, 18:00–20:00. */
-    const minSpan = ([f, t]) => {
-        if (SkateSettings.get('timeFormat') === '24h') return `${minClock(f)}–${minClock(t)}`;
-        const pm = (v) => Math.floor(v / 60) % 24 >= 12;
-        return `${minClock(f, pm(f) !== pm(t))}–${minClock(t)}`;
-    };
-    /**
-     * v3.48: "I'm going" under a shared session, and who is. v3.50: with when, if they said: their hours next to their
-     * name, and a strip of the session's times showing how many will be there in each (the busiest named).
-     */
-    Render.going = function (m, opts) {
-        if (m.localId || opts.request) return '';
-        const pks = (m.reacts && m.reacts[SkateChat.GOING]) || [], me = opts.me, mine = pks.includes(me);
-        const at = (pk) => m.goingAt?.[pk]?.at || null;
-        const nameOf = (pk) => (pk === me ? 'You' : (opts.nameOf ? opts.nameOf(pk) : 'Skater'));
-        const who = (pk) => nameOf(pk) + (at(pk) ? ' ' + minSpan(at(pk)) : '');
-        const order = [...pks].sort((x, y) => (x === me ? -1 : y === me ? 1 : (at(x)?.[0] ?? 9999) - (at(y)?.[0] ?? 9999)));
-        const names = order.slice(0, 4).map(who).join(', ') + (pks.length > 4 ? ` and ${pks.length - 4} more` : '');
-        const myAt = mine ? at(me) : null;
-        const slots = SkateChat.goingSlots ? SkateChat.goingSlots(m.data) : null;
-        // the time is never asked for: going is one tap, and a time can be added after (or never)
-        const timeBtn = mine && slots && !opts.closed ? `<button class="going-time${myAt ? ' set' : ''}" type="button" data-going-time="1" aria-label="${myAt ? escapeHtml(`Your time: ${minSpan(myAt)}. Change it`) : 'Add the time you will be there (optional)'}">${escapeHtml(myAt ? minSpan(myAt) : 'Add your time')}</button>` : '';
-        let strip = '';
-        if (slots && pks.some(at)) {
-            const counts = slots.slots.map(([f, t]) => pks.filter(pk => { const a = at(pk); return !!a && a[0] < t && a[1] > f; }).length);
-            // the busiest stretch is named only when people overlap (two or more at once), as the whole run of it
-            const most = Math.max(...counts);
-            let r0 = -1, r1 = -1;
-            if (most >= 2) { r0 = counts.indexOf(most); r1 = r0; while (r1 + 1 < counts.length && counts[r1 + 1] === most) r1++; }
-            const peak = r0 >= 0 ? minSpan([slots.slots[r0][0], slots.slots[r1][1]]) : null;
-            strip = `<div class="going-strip" role="img" aria-label="${escapeHtml(peak ? `Busiest ${peak}: ${most} there` : 'Who will be there when')}">${counts.map((n, i) => `<i class="${n ? 'n' : ''}${most >= 2 && n === most ? ' top' : ''}" style="height:${n ? Math.round(35 + 65 * n / most) : 14}%" title="${escapeHtml(`${minSpan(slots.slots[i])}: ${n} going`)}"></i>`).join('')}</div>${peak ? `<div class="going-best">Busiest ${escapeHtml(peak)}: ${most} there</div>` : ''}`;
-        }
-        return `<div class="going-row"><button class="going-btn${mine ? ' on' : ''}" type="button" data-going="${mine ? 0 : 1}"${opts.closed ? ' disabled' : ''} aria-pressed="${mine}">${mine ? '✓ Going' : "I'm going"}</button>${timeBtn}${pks.length ? `<span class="going-who">${pks.length} going: ${escapeHtml(names)}</span>` : ''}</div>${strip}`;
-    };
-    /**
-     * v3.53: a group's link in a message, as a card: what it is called and the way in. No numbers and no "last active"
-     * (v3.54): see chat-v2.js groupLinks.
-     */
-    Render.groupCard = function (inv, i) {
-        const g = SkateChat.groupOf(inv);
-        if (!g) return '';
-        const mark = g.name.split(/\s+/).map(w => Array.from(w)[0] || '').filter(ch => /[\p{L}\p{N}]/u.test(ch)).slice(0, 2).join('').toUpperCase() || '#';
-        const kind = (g.room ? 'Main room' : 'Group chat') + (g.joined ? ' · you are in it' : g.locked ? ' · needs a password' : '');
-        return `<div class="gcard" role="group" aria-label="${escapeHtml(`${g.name}. ${kind}`)}"><div class="gcard-top"><span class="gcard-mark" style="--hue:${hueOf(g.gid)}" aria-hidden="true">${escapeHtml(mark)}</span><span class="gcard-who"><strong class="gcard-name">${escapeHtml(g.name)}</strong><span class="gcard-kind">${kind}</span></span></div><button class="gcard-go${g.joined ? ' in' : ''}" type="button" data-gcard="${i}">${g.joined ? 'Open' : 'Join'}</button></div>`;
-    };
-    /** What a message says in one short line (a reply chip, a quote). */
-    function gistOf(m) {
-        if (m.sticker && window.SkateStickers && SkateStickers.has(m.sticker)) return `${SkateStickers.words(m.sticker)} sticker`;
-        if (m.type === 'poll' && m.data?.q) return `Poll: ${m.data.q}`.slice(0, 120);
-        const t = m.type === 'image' ? '📷 Photo' : m.type === 'share' ? `📍 ${m.data?.activity || 'A session'}` : m.type === 'guide' ? `📘 ${m.data?.title || 'A guide'}` : SkateChat.plainWords(m.text);   // (v3.53: a group's link by its name)
-        return t.replace(/\s+/g, ' ').slice(0, 120);
-    }
-    /**
-     * v3.47: what a reply answers, drawn from this device's own copy of each message and never from words the
-     * replier sent (older apps sent a few): a quote cannot be made up, an unsent or expired message stays gone,
-     * an edit shows as edited. Whatever is not here reads "Earlier message".
-     */
-    Render.replyRefs = function (m, pool) {
-        const ids = Array.isArray(m.re) && m.re.length ? m.re : (m.replyTo ? [m.replyTo.id || ''] : []);
-        if (!ids.length) return '';
-        const lines = ids.slice(0, 5).map(id => {
-            const t = id && pool && pool.get(id);
-            if (!t) return '<div class="reply-ref gone">↩ <em>Earlier message</em></div>';
-            if (t.deleted) return '<div class="reply-ref gone">↩ <em>Message unsent</em></div>';
-            if (!t.mine && t.fromPubkey && SkateChat.Mutes.has(t.fromPubkey)) return '<div class="reply-ref gone">↩ <em>From someone you muted</em></div>';
-            return `<div class="reply-ref" data-ref="${escapeHtml(t.id)}">↩ <strong>${escapeHtml(t.mine ? 'You' : (t.from || 'Skater'))}</strong> ${escapeHtml(gistOf(t))}</div>`;
-        });
-        return lines.length > 1 ? `<div class="reply-refs">${lines.join('')}</div>` : lines.join('');
-    };
-
-    /** @name tokens: yours glows, everyone else's is tinted (text is already escaped). */
-    function highlightMentions(html, myName) {
-        const mine = (myName || '').toLowerCase();
-        return html.replace(/@([\w.-]{2,24})/g, (tok, n) => n.toLowerCase() === mine ? `<mark class="mention me">${tok}</mark>` : `<span class="mention">${tok}</span>`);
-    }
-
-    /**
-     * v3.45: message text as HTML: escaped, @mentions marked, and http(s) addresses made
-     * tappable. A link always shows its whole address (no hidden target), opens in a new
-     * tab, and tells the site nothing about where it came from.
-     */
-    function richText(text, myName, cards = null) {
-        const src = String(text || '');
-        const out = [];
-        const re = /\bhttps?:\/\/[^\s<>"'`]+/gi;
-        let last = 0, m;
-        while ((m = re.exec(src))) {
-            const url = m[0].replace(/[),.;:!?\]}]+$/, '');   // closing punctuation stays text
-            let ok = false;
-            try { const u = new URL(url); ok = u.protocol === 'https:' || u.protocol === 'http:'; } catch { /* not an address */ }
-            if (!ok) continue;
-            out.push(highlightMentions(escapeHtml(src.slice(last, m.index)), myName));
-            if (cards && cards.has(url)) { last = m.index + url.length; re.lastIndex = last; continue; }   // v3.53: it is shown as a card below
-            out.push(`<a class="msg-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer nofollow ugc">${escapeHtml(url)}</a>`);
-            last = m.index + url.length;
-            re.lastIndex = last;
-        }
-        out.push(highlightMentions(escapeHtml(src.slice(last)), myName));
-        return out.join('');
-    }
-
-    /**
-     * v3.45: the card that says who reacted. It hangs from a chip; when the thread redraws under it (a new
-     * message, a reaction), it moves to the redrawn chip with the new names, or goes if the chip is gone.
-     */
-    const ReactTip = {
-        el: null, at: null,
-        node() {
-            if (!this.el) {
-                this.el = document.createElement('div');
-                this.el.className = 'react-tip hidden';
-                this.el.id = 'react-tip';
-                this.el.setAttribute('role', 'tooltip');
-                document.body.appendChild(this.el);
-            }
-            return this.el;
-        },
-        show(chip) {
-            const who = chip.dataset.who, tip = this.node();
-            if (!who) return;
-            this.at = { mid: chip.closest('.chat-msg')?.dataset.mid, emoji: chip.dataset.react };
-            tip.textContent = `${chip.dataset.react} ${who}`;
-            tip.classList.remove('hidden');
-            const r = chip.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
-            tip.style.left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8) + 'px';
-            tip.style.top = (r.top - h - 6 >= 8 ? r.top - h - 6 : r.bottom + 6) + 'px';
-        },
-        hide() { if (this.el) this.el.classList.add('hidden'); this.at = null; },
-        refresh() {
-            if (!this.el || this.el.classList.contains('hidden') || !this.at) return;
-            const chip = this.at.mid && [...document.querySelectorAll(`.chat-msg[data-mid="${CSS.escape(this.at.mid)}"] .react-chip`)].find(c => c.dataset.react === this.at.emoji);
-            if (chip) this.show(chip); else this.hide();
-        }
-    };
-
-    const ttlLabel = (s) => ({ 3600: '1 hour', 86400: '1 day', 604800: '1 week' }[s] || 'off');
-
-    /** "You, Ann and Ben" (at most eight names, then "and N more"). */
-    function namesList(names) {
-        const shown = names.slice(0, 8), more = names.length - shown.length;
-        if (more > 0) return `${shown.join(', ')} and ${more} more`;
-        return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : (shown[0] || '');
-    }
-    /** Who reacted, by name: you first, then everyone else in the order they reacted. */
-    function reactorNames(pks, me, nameOf) {
-        const mine = pks.includes(me);
-        const others = pks.filter(pk => pk !== me).map(pk => nameOf(pk));
-        return (mine ? ['You'] : []).concat(others);
-    }
-
-    Render.msg = function (m, isDm, opts = {}) {
-        let cls = 'chat-msg';
-        if (m.mine) cls += ' mine';
-        if (m.system) cls += ' system';
-        if (m.type === 'share') cls += ' share';
-        if (m.type === 'guide') cls += ' share guide-share';
-        if (opts.cont) cls += ' cont';
-        if (m.mention) cls += ' mentions-me';
-        if (m.deleted) {
-            return `<div class="${cls} deleted" data-mid="${escapeHtml(m.id)}"><div class="bubble">Message unsent</div></div>`;
-        }
-        // v3.48: a sticker (only its name travelled) is a picture from this app's own copy, with no bubble; a name this
-        // copy does not list (yet) shows the words it came with
-        const stkUrl = m.sticker && window.SkateStickers ? SkateStickers.url(m.sticker) : null;
-        if (stkUrl) cls += ' sticker-msg';
-
-        // v3.46: in a request (someone you have not accepted), links stay text and photos stay hidden
-        // v3.53: a link to a group of this app shows as a card of that group (two at most), and its long address goes
-        const links = m.type === 'chat' && !m.system && !stkUrl && !opts.request ? SkateChat.groupLinks(m.text).slice(0, 2) : [];
-        const cards = links.map((l, i) => ({ url: l.url, html: Render.groupCard(l.inv, i) })).filter(c => c.html);
-        let content = opts.request ? highlightMentions(escapeHtml(m.text || ''), opts.myName) : richText(m.system ? sysWords(m) : m.text || '', opts.myName, cards.length ? new Set(cards.map(c => c.url)) : null);
-        if (cards.length) { cls += ' has-gcard'; content = `${content.trim() ? `<div class="gcard-words">${content.trim()}</div>` : ''}${cards.map(c => c.html).join('')}`; }
-        if (m.type === 'share' && m.data) {
-            const loc = m.data.location;
-            const town = String(m.data.city || 'Toronto').slice(0, 40);   // rode the wire — clamp it
-            const locLink = loc ? `<a href="${mapsUrl(loc, town)}" target="_blank" rel="noopener" title="Directions in Google Maps">${escapeHtml(loc)} ↗</a>` : '';
-            const from = escapeHtml(fmtClock(m.data.time)), to = escapeHtml(fmtClock(m.data.endTime));   // v3.51: escaped like the rest (a "time" sent by anyone was put into the page as it was)
-            content = `<strong>${escapeHtml(m.data.activity)}</strong><br>${locLink}<br>${escapeHtml(m.data.date || '')}${from ? ' · ' + from : ''}${to ? '–' + to : ''}`;
-            // Paid heads-up on shared cards (price sanitized — it rode the wire)
-            if (m.data.paid) {
-                const p = Number(m.data.price);
-                const priceTxt = Number.isFinite(p) && p > 0 && p < 1000 ? `$${p % 1 ? p.toFixed(2) : p}` : 'fee applies';
-                content += `<br><span class="share-paid-badge" title="This venue charges. Check their site for exact rates by age.">Paid session · ${priceTxt}</span>`;
-            }
-            if (m.data.note) content += `<br><span class="share-note">${escapeHtml(String(m.data.note).slice(0, 120))}</span>`;
-            const offUrl = httpOnly(m.data.official);
-            // v3.51: the link names where it really goes (the sender's own words used to name it)
-            if (offUrl) content += `<br><a class="share-official" href="${escapeHtml(offUrl)}" target="_blank" rel="noopener">Verify on ${escapeHtml(hostOf(offUrl))} ↗</a>`;
-            if (m.data.programId) content += `<br><span class="share-open" data-open-program="${escapeHtml(m.data.programId)}">Open in Programs →</span>`;
-        } else if (m.type === 'image' && opts.request) {
-            content = '<span class="msg-hidden-photo">📷 Photo hidden until you accept</span>';
-        } else if (m.type === 'image' && m.data && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(m.data.src || '')) {
-            content = `<img class="msg-img" src="${m.data.src}" alt="photo" loading="lazy">`;
-        } else if (m.type === 'guide' && m.data) {
-            const cat = CFG.guideCategories[m.data.category];
-            content = `<strong>${escapeHtml(m.data.title)}</strong>` +
-                (cat ? `<br><span class="guide-cat">${cat.emoji} ${escapeHtml(cat.name)}</span>` : '') +
-                (m.data.excerpt ? `<br><em>“${escapeHtml(m.data.excerpt)}”</em>` : '') +
-                `<br><span class="share-open" data-open-guide="${escapeHtml(m.data.guideId || '')}">Read the guide →</span>`;
-        }
-        if (stkUrl) content = `<img class="sticker" src="${stkUrl}" alt="${escapeHtml(SkateStickers.label(m.sticker))} sticker" data-words="${escapeHtml(m.text || '')}" width="160" height="160" decoding="async" draggable="false">`;
-        else if (m.type === 'poll' && m.data?.opts) content = Render.poll(m, opts);
-        if (m.type === 'share' && m.data) content += Render.going(m, opts);
-
-        const tick = !m.mine ? '' :
-            m.status === 'pending' ? '<span class="msg-tick pending" title="Sending…">⏳</span>' :
-            m.status === 'failed' ? (m.payload ? '<span class="msg-tick failed" title="Not delivered. Tap the message to retry.">⚠ retry</span>' : '<span class="msg-tick failed" title="Not delivered. Send the photo again.">⚠ not sent</span>') :
-            '<span class="msg-tick" title="Delivered to relays">✓</span>';
-
-        const sender = (!m.mine && !m.system && !opts.cont)
-            ? `<div class="sender" ${m.fromPubkey ? `data-pk="${m.fromPubkey}"` : ''} data-name="${escapeHtml(m.from || 'Skater')}" title="Tap for message / mute">${!isDm ? hueDot(m.fromPubkey) : ''}${escapeHtml(m.from || 'Skater')}</div>`
-            : '';
-        // v3.8: reaction chips under the bubble; yours are outlined, tap to toggle
-        const reacts = Object.entries(m.reacts || {}).filter(([e, pks]) => pks && pks.length && !String(e).startsWith('__'));   // (__going is not a reaction)
-        const reactsHtml = reacts.length
-            ? `<div class="reacts">${reacts.map(([emoji, pks]) => {
-                const mine = opts.me && pks.includes(opts.me);
-                // v3.45: who reacted, for the hover card and screen readers (hold the chip on a phone)
-                const who = namesList(reactorNames(pks, opts.me, opts.nameOf || ((pk) => 'Skater ' + pk.slice(0, 4))));
-                return `<button class="react-chip${mine ? ' mine' : ''}" type="button" data-react="${escapeHtml(emoji)}" data-who="${escapeHtml(who)}" aria-label="${escapeHtml(`${emoji} from ${who}. ${mine ? 'Tap to take yours back.' : 'Tap to add yours.'}`)}">${emoji} ${pks.length}</button>`;
-            }).join('')}</div>`
-            : '';
-
-        return `
-            <div class="${cls}" data-mid="${escapeHtml(m.id)}"${m.localId ? ` data-local="${m.localId}"` : ''}>
-                ${sender}
-                <div class="bubble">${Render.replyRefs(m, opts.pool)}${content}${m.system ? '' : `<span class="msg-time">${SkateSettings.formatWhen(m.ts)}${m.edited ? '<span class="msg-edited"> · edited</span>' : ''}${tick}</span>`}</div>
-                ${reactsHtml}
-            </div>`;
-    };
-
-    /** Today / Yesterday / Tue, Oct 7 (with the year once it differs). */
-    function dayLabel(ts) {
-        const d = new Date(ts), today = new Date(), yest = new Date();
-        yest.setDate(today.getDate() - 1);
-        if (d.toDateString() === today.toDateString()) return 'Today';
-        if (d.toDateString() === yest.toDateString()) return 'Yesterday';
-        return d.toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
-    }
-
-    /**
-     * A thread as HTML: a "Load earlier" button, a separator per day, and
-     * consecutive messages from one person within five minutes grouped
-     * under one name.
-     */
-    /**
-     * v3.47.3: paint the thread without remaking what did not change. A piece whose HTML is the same keeps its very
-     * element, and a photo keeps its element even when its message changes (the ⏳ becoming ✓): a remade <img> is
-     * empty until it is decoded again (slow on a phone), so every update while a photo went out made the thread jump.
-     * A new photo grows as it decodes; if the reader was at the bottom, the thread stays there.
-     */
-    /** v3.48: change a node only when its words (or markup) differ: an update that rewrites the same thing still repaints. */
-    const setText = (node, text) => { if (node.textContent !== text || node.__html !== undefined) { node.textContent = text; node.__html = undefined; } };
-    const setHtml = (node, html) => { if (node.__html !== html) { node.innerHTML = html; node.__html = html; } };
-    function paintThread(box, items, stick) {
-        const old = new Map();
-        for (const node of box.children) if (node.__key) old.set(node.__key, node);
-        const keep = new Set(items.filter(it => old.get(it.key)?.__html === it.html).map(it => old.get(it.key)));
-        const imgs = new Map();
-        for (const node of box.children) if (!keep.has(node)) node.querySelectorAll('img.msg-img, img.sticker').forEach(im => imgs.set(im.getAttribute('src'), im));
-        const nodes = items.map(({ key, html }) => {
-            const was = old.get(key);
-            if (was && keep.has(was)) return was;
-            const t = document.createElement('template');
-            t.innerHTML = html;
-            const node = t.content.firstElementChild;
-            node.__key = key; node.__html = html;
-            // v3.49.1: a sticker keeps its <img> too (yours went ⏳ to ✓ and its picture flashed while it was decoded again)
-            node.querySelectorAll('img.msg-img, img.sticker').forEach(im => {
-                const src = im.getAttribute('src'), had = imgs.get(src);
-                if (had) { im.replaceWith(had); imgs.delete(src); }
-                else if (stick && im.classList.contains('msg-img')) im.addEventListener('load', () => { if (S.chatAtBottom !== false) box.scrollTop = box.scrollHeight; }, { once: true });
-            });
-            return node;
-        });
-        nodes.forEach((node, i) => { const cur = box.children[i]; if (cur !== node) box.insertBefore(node, cur || null); });
-        while (box.children.length > nodes.length) box.lastElementChild.remove();
-    }
-
-    function renderThread(visible, isDm, conv, chatState, unreadFrom = 0) {
-        const parts = [];
-        const me = chatState.myPublicKey;
-        const pool = { get: (id) => SkateChat.msgById(conv?.messages, id) };   // v3.47: what replies quote, by id (v3.51: the chat's own index, no map built per draw)
-        // a reactor's name: the room's roster, the DM thread's name, any name known elsewhere, else a short tag
-        const nameOf = (pk) => (conv?.roster?.[pk]?.name) || (isDm && pk === chatState.activeDmRecipient ? conv?.name : null) || SkateChat.nameOf(pk) || `Skater ${pk.slice(0, 4)}`;
-        // v3.45: a "New messages" line above the first one that arrived since this conversation was last read
-        // (none when everything here is new: the line would only say what the top of the thread already does)
-        let lineAt = -1;
-        if (unreadFrom > 0) {
-            lineAt = visible.findIndex(m => !m.mine && !m.system && !m.deleted && m.ts > unreadFrom);
-            if (lineAt <= 0) lineAt = -1;
-        }
-        if (visible.length && conv && !conv.historyDone) {
-            parts.push({ key: 'le', html: `<div class="load-earlier-wrap"><button class="load-earlier" type="button" data-load-earlier${conv.loadingOlder ? ' disabled' : ''}>${conv.loadingOlder ? 'Loading…' : CFG.actions.loadEarlier.label}</button></div>` });
-        }
-        let prevDay = null, prevKey = null, prevTs = 0;
-        for (let i = 0; i < visible.length; i++) {
-            const m = visible[i];
-            const day = new Date(m.ts).toDateString();
-            if (day !== prevDay) { parts.push({ key: 'd:' + day, html: `<div class="chat-day"><span>${escapeHtml(dayLabel(m.ts))}</span></div>` }); prevDay = day; prevKey = null; }
-            const key = m.system ? null : (m.mine ? 'me' : (m.fromPubkey || m.from || 'them'));
-            if (i === lineAt) { parts.push({ key: 'u', html: '<div class="chat-unread" id="chat-unread-line"><span>New messages</span></div>' }); prevKey = null; }
-            // v3.48: people joining or leaving in a row read as one line ("Ann, Ben and 3 others joined")
-            if (isJoinLine(m)) {
-                let j = i;
-                while (j + 1 < visible.length && j + 1 !== lineAt && isJoinLine(visible[j + 1]) && new Date(visible[j + 1].ts).toDateString() === day) j++;
-                if (j > i) { parts.push({ key: 'j:' + m.id, html: Render.joinRun(visible.slice(i, j + 1)) }); prevKey = null; prevTs = visible[j].ts; i = j; continue; }
-            }
-            const cont = !!key && key === prevKey && (m.ts - prevTs) < 5 * 60000;
-            // (a photo is keyed by its photo id, the same while it goes out and once it is sent)
-            parts.push({ key: m.attachId ? 'a:' + m.attachId : 'm:' + m.id, html: Render.msg(m, isDm, { cont, me, myName: chatState.myName, nameOf, pool, request: isDm && chatState.activeIsRequest, closed: !isDm && !!conv?.closed }) });
-            prevKey = key; prevTs = m.ts;
-        }
-        return parts;
-    }
-    const JOIN_LINE = / (joined|left) the group$/;
-    const isJoinLine = (m) => !!(m && m.system && !m.deleted && JOIN_LINE.test(m.text || ''));
-    /** The app's own lines as this reader would say them: mine are "You joined the group" (v3.56). */
-    const sysWords = (m) => (m.mine ? String(m.text || '').replace(/^.* (joined|left|created) the group$/, 'You $1 the group') : String(m.text || ''));
-    /** Who, in a few words: "Ann", "Ann and Ben", "Ann, Ben and Cal", "Ann, Ben and 3 others". */
-    function fewNames(list) {
-        const u = [...new Set(list)];
-        if (u.length < 2) return u[0] || 'Someone';
-        if (u.length <= 3) return `${u.slice(0, -1).join(', ')} and ${u[u.length - 1]}`;
-        return `${u.slice(0, 2).join(', ')} and ${u.length - 2} others`;
-    }
-    /** v3.48: a run of "joined" / "left" lines as one ("Ann, Ben and 3 others joined · Cal left"); every line is in its title. */
-    Render.joinRun = function (run) {
-        // v3.56: person by person, in the order it happened, and what is said is where they stand at the end. It was everyone
-        // who joined, then everyone who left: someone who left and came back read "Cal joined · Cal left", as if gone
-        const who = new Map();
-        run.forEach(m => {
-            const x = JOIN_LINE.exec(m.text), name = m.text.slice(0, x.index), pk = m.fromPubkey || name;
-            const p = who.get(pk) || { first: x[1] };
-            p.name = m.mine ? 'You' : name; p.last = x[1];
-            who.set(pk, p);
-        });
-        const bits = [];
-        for (const [first, last, words] of [['joined', 'joined', 'joined'], ['left', 'joined', 'left and came back'], ['joined', 'left', 'joined and left'], ['left', 'left', 'left']]) {
-            const names = [...who.values()].filter(p => p.first === first && p.last === last).map(p => p.name);
-            if (names.length) bits.push(`${fewNames(names)} ${words}`);
-        }
-        return `<div class="chat-msg system join-run" data-mid="${escapeHtml(run[0].id)}" title="${escapeHtml(run.map(m => m.text).join('\n'))}"><div class="bubble">${escapeHtml(bits.join(' · '))}</div></div>`;
-    };
-
-    Render.activeChat = function (chatState) {
-        if (!S.chatOpen) return;
-        const { activeGroup, viewMode, activeDmThread, activeDmRecipient } = chatState;
-        const msgs = $('chat-messages');
-        // v3.49.1: follow new messages only while the reader is right at the bottom. "Near" (80 px) pulled anyone who had
-        // scrolled up a little straight back down at the next update; the scroll handler now says where the reader is.
-        const gap = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight;
-        // v3.49.1: and not under an open menu: a message's menu closes when what it hangs from moves, so a new message
-        // arriving while you reacted pulled the thread and shut the menu (the pill says what came instead)
-        const menuOnThread = Popover.isOpen() && !!Popover.anchor && msgs.contains(Popover.anchor);
-        const nearBottom = !menuOnThread && (S.followNext || (S.chatAtBottom === false ? gap < 2 : gap < 80));
-        S.followNext = false;                // (set when you send something: your own message always shows)
-
-        let convKey = null, visible = [];
-
-        const hint = $('chat-privacy-hint');
-        const cloud = SkateSettings.get('remoteModeration') !== false;
-        // v3.48: write only what changed (every update used to rewrite the header, the hint and the member chips)
-        const hintAs = (text, cls) => { if (text !== null && hint.textContent !== text) hint.textContent = text; if (hint.className !== cls) hint.className = cls; };
-        if (viewMode === 'dm' && activeDmThread) {
-            hintAs('Private message. Sealed: no relay can see who it is from or to, or read it. Never sent to any third party (on-device word filter only).', 'chat-privacy-hint private');
-        } else if (activeGroup && activeGroup.listed) {
-            hintAs('Public group: anyone can find it in New, join and read everything here. Nobody moderates it.' + (cloud ? ' Messages are checked by a third-party profanity filter before sending.' : ''), 'chat-privacy-hint public');
-        } else if (activeGroup && !activeGroup.isPublic) {
-            hintAs('Private group. Never sent to any third party (on-device word filter only).', 'chat-privacy-hint private');
-        } else if (activeGroup) {
-            hintAs(cloud
-                ? 'Public room. Messages are checked by a third-party profanity filter before sending (switch it off in Settings).'
-                : 'Public room. On-device word filter only (the cloud check is off in Settings).', 'chat-privacy-hint public');
-        } else {
-            hintAs(null, 'chat-privacy-hint hidden');
-        }
-        if (viewMode === 'dm' && activeDmThread) {
-            convKey = 'dm:' + activeDmRecipient;
-            setHtml($('chat-title'), `${hueDot(activeDmRecipient)}${escapeHtml(activeDmThread.name)} <span class="pk-tag" title="Identity tag: the same tag is the same person, whatever they rename themselves">${shortPk(activeDmRecipient)}</span>`);
-            const dttl = SkateChat.ttlOf('dm', activeDmRecipient);
-            setText($('chat-status-text'), (chatState.activeIsRequest ? 'Waiting in Pending' : SkateChat.Mutes.has(activeDmRecipient) ? 'Muted. You will not be pinged.' : 'Private message') + (dttl ? ` · disappears after ${ttlLabel(dttl)}` : ''));
-            $('members-bar').classList.add('hidden');
-            visible = activeDmThread.messages || [];
-            paintThread(msgs, visible.length
-                ? renderThread(visible, true, activeDmThread, chatState, S.unreadMark?.key === convKey ? S.unreadMark.ts : 0)
-                : [{ key: 'empty', html: '<div class="chat-empty"><p>Start a private conversation. It reaches them even if they are offline now.</p></div>' }], nearBottom || convKey !== S.lastRenderedConv);
-            $('chat-input').placeholder = `Message ${activeDmThread.name}…`;
-            $('btn-chat-photo').classList.toggle('hidden', !!chatState.activeIsRequest);
-        } else if (activeGroup) {
-            convKey = 'g:' + activeGroup.id;
-            setText($('chat-title'), `${activeGroup.emoji || (activeGroup.hasPassword ? '🔐' : activeGroup.isPublic ? '🌐' : '🔒')} ${activeGroup.name || 'Skating Group'}`);
-            const status = SkateChat.getConnectionStatus();
-            const shut = !activeGroup.isPublic && !!activeGroup.closed;   // v3.47: removed, or moved on without this device
-            const gttl = activeGroup.isPublic || shut ? 0 : SkateChat.ttlOf('group', activeGroup.id);
-            setText($('chat-status-text'), `#${activeGroup.id.slice(0, 6).toUpperCase()} • ${shut ? 'closed' : status}${gttl ? ` · disappears after ${ttlLabel(gttl)}` : ''}`);
-
-            visible = (activeGroup.messages || []).filter(m => m.mine || !SkateChat.Mutes.has(m.fromPubkey));
-            paintThread(msgs, visible.length
-                ? renderThread(visible, false, activeGroup, chatState, S.unreadMark?.key === convKey ? S.unreadMark.ts : 0)
-                : [{ key: 'empty', html: '<div class="chat-empty"><p>No messages yet. Say hi.</p></div>' }], nearBottom || convKey !== S.lastRenderedConv);
-
-            if (shut) $('members-bar').classList.add('hidden'); else Render.members(activeGroup.id);
-            $('chat-input').placeholder = 'Type a message…';
-            $('btn-chat-photo').classList.toggle('hidden', !!activeGroup.isPublic);   // v3.46: photos in DMs and custom groups, never the default rooms
-        } else {
-            // conversation vanished (left the group elsewhere) — back to list
-            S.chatOpen = false;
-            Render.conversations(chatState);
-            return;
-        }
-
-        ReactTip.refresh();
-        // v3.46: a conversation waiting in Pending: read it, then accept, block or delete before you can answer
-        const reqBar = $('chat-request-bar');
-        const isReq = viewMode === 'dm' && !!chatState.activeIsRequest;
-        reqBar.classList.toggle('hidden', !isReq);
-        // v3.47: a group I was removed from (or that moved on without this device): read only, with a way to delete it
-        const closed = viewMode !== 'dm' && activeGroup && !activeGroup.isPublic ? activeGroup.closed : null;
-        $('chat-closed-bar').classList.toggle('hidden', !closed);
-        if (closed) $('chat-closed-text').textContent = closed === 'removed'
-            ? `${activeGroup.closedBy || 'Someone'} removed you from this group. What was said before stays here; nothing new reaches you.`
-            : `This group has a new key and this device was not given it. Ask ${activeGroup.closedBy || 'the person who made it'} to invite you again.`;
-        if (closed && (S.replyTos.length || S.editing)) Actions.clearReply();
-        $('chat-input-bar').classList.toggle('hidden', isReq || !!closed);
-        // v3.48: the pinned message (DMs and your own groups), stickers anywhere you can write, search kept across updates
-        const pk_ = viewMode === 'dm' ? activeDmRecipient : activeGroup?.id, kind_ = viewMode === 'dm' ? 'dm' : 'group';
-        Render.pinBar(kind_, pk_, viewMode === 'dm' ? activeDmThread : activeGroup);
-        $('btn-chat-sticker').classList.toggle('hidden', !!isReq || !!closed || !window.SkateStickers);
-        if (window.SkateStickers && !$('btn-chat-sticker').dataset.drawn && SkateStickers.has('love')) {
-            $('btn-chat-sticker').innerHTML = `<img src="${SkateStickers.url('love')}" alt="" width="28" height="28" draggable="false">`;
-            $('btn-chat-sticker').dataset.drawn = '1';
-        }
-        if (S.chatFind && S.chatFind.conv === convKey) Actions.searchMark(false); else if (S.chatFind) Actions.closeSearch();
-        if (isReq) $('chat-request-text').textContent = `${activeDmThread.name || 'Someone'} wants to message you. Photos and links stay off until you accept.`;
-        // scroll position + jump-to-latest pill
-        S.lastVisibleCount = visible.length;
-        if (convKey !== S.lastRenderedConv) {
-            boxFor(convKey);           // v3.56 (however this conversation came to be open)
-            S.lastRenderedConv = convKey;
-            S.chatAtBottom = null;     // v3.49.1: where the reader is in this one is not known until they scroll
-            membersExpanded = false;   // fresh conversation → collapsed member bar
-            S.jumpBase = visible.length;
-            msgs.scrollTop = msgs.scrollHeight;
-            // v3.45: with a "New messages" line, start from it (a little of what came before shows above it)
-            const line = $('chat-unread-line');
-            if (line && line.offsetTop > msgs.clientHeight * 0.6) msgs.scrollTop = Math.max(0, line.offsetTop - 48);
-            $('jump-pill').classList.add('hidden');
-        } else if (nearBottom) {
-            msgs.scrollTop = msgs.scrollHeight;
-            S.jumpBase = visible.length;
-            $('jump-pill').classList.add('hidden');
-        } else {
-            const fresh = visible.length - S.jumpBase;
-            if (fresh > 0) {
-                $('jump-pill').textContent = `↓ ${fresh} new message${fresh > 1 ? 's' : ''}`;
-                $('jump-pill').classList.remove('hidden');
-            }
-        }
-    };
-
-    // Busy rooms were flooding the bar (and phones) with chips — show a
-    // couple, tuck the rest behind "+N more". Collapses again per convo.
-    let membersExpanded = false;
-    const MEMBERS_CAP = 2;
-
-    Render.members = function (groupId) {
-        const roster = SkateChat.getRoster(groupId);
-        $('members-bar').classList.remove('hidden');
-        const ml = $('members-list');
-        // v3.48: remade only when what it shows changed. It was remade on every update, and in v3.47 every "here" or
-        // "bye" from anyone reordered it (online first, the latest first) or took a chip away and put it back: on a phone
-        // the two names in the bar kept flickering.
-        const sig = JSON.stringify([groupId, membersExpanded, roster.map(r => [r.pubkey, r.name, r.muted])]);
-        if (ml.__sig === sig) return;
-        ml.__sig = sig;
-        ml.classList.toggle('expanded', membersExpanded);
-        ml.innerHTML = '';
-        if (!roster.length) {
-            ml.appendChild(el('span', { class: 'members-solo' }, ['Just you so far. Messages wait here for whoever joins.']));
-            return;
-        }
-        const shown = membersExpanded ? roster : roster.slice(0, MEMBERS_CAP);
-        shown.forEach(r => {
-            const chip = el('button', {
-                class: 'member-chip' + (r.muted ? ' is-muted' : ''),
-                dataset: { pk: r.pubkey, name: r.name },
-                title: `${r.name}: message or mute`
-            });
-            chip.innerHTML = `${hueDot(r.pubkey)}${escapeHtml(r.name)}${r.muted ? ' 🔇' : ''}`;
-            ml.appendChild(chip);
-        });
-        if (roster.length > MEMBERS_CAP) {
-            const more = el('button', {
-                class: 'members-more-btn',
-                title: membersExpanded ? 'Collapse the member list' : 'Show every member'
-            }, [membersExpanded ? 'Show less' : `+${roster.length - MEMBERS_CAP} more`]);
-            more.onclick = (e) => {
-                e.stopPropagation();
-                membersExpanded = !membersExpanded;
-                Render.members(groupId);
-            };
-            ml.appendChild(more);
-        }
-    };
-
-    Render.discoverRooms = function (chatState) {
-        const rooms = SkateChat.getPublicRooms();
-        const joinedIds = Object.keys(chatState.publicRooms || {});
-        const wrap = $('discover-rooms');
-        const cards = [];                                  // v3.50.2: kept when unchanged (see keepRows)
-        Object.entries(rooms).forEach(([key, room]) => {
-            const secret = chatState.publicRoomSecrets?.[key];
-            const roomId = secret ? SkateChat.Crypto.deriveGroupId(secret) : null;
-            const isJoined = roomId && joinedIds.includes(roomId);
-
-            const card = el('div', { class: 'room-card' + (isJoined ? ' joined' : ''), dataset: { room: key } });
-            card.innerHTML = `
-                <span class="room-emoji">${room.emoji}</span>
-                <div class="room-info">
-                    <div class="room-name">${escapeHtml(room.name)}</div>
-                    <div class="room-desc">${escapeHtml(room.desc)}</div>
-                    ${isJoined ? '<div class="room-members">✓ Joined</div>' : ''}
-                </div>
-                <span class="room-cta">${isJoined ? 'Open →' : 'Join →'}</span>`;
-            if (isJoined && roomId) {
-                card.appendChild(el('button', {
-                    class: 'btn-icon room-leave', title: `Leave ${room.name}`,
-                    dataset: { leave: roomId, roomName: room.name }
-                }, ['✕']));
-            }
-            cards.push(card);
-        });
-        keepRows(wrap, cards, (n) => n.dataset.room);
-    };
-
-    Render.sharePicker = function (ctx) {
-        $('share-title').textContent = ctx.type === 'guide' ? 'Share the guide to…' : 'Share the session to…';
-        const list = $('share-dest-list');
-        list.innerHTML = '';
-        const convs = SkateChat.getConversations().filter(c => !(c.kind === 'dm' && c.muted));
-        $('share-empty').classList.toggle('hidden', !!convs.length);
-        convs.forEach(c => {
-            const li = el('li', { class: 'conv-item share-dest', dataset: { kind: c.kind, id: c.id, name: c.name } });
-            const icon = el('span', { class: 'conv-icon' });
-            if (c.kind === 'dm') icon.innerHTML = hueDot(c.id); else icon.textContent = c.emoji || '👥';
-            li.append(icon, el('div', { class: 'conv-info' }, [el('strong', {}, [c.name])]));
-            list.appendChild(li);
-        });
-    };
+    // (v4.0: the chat's drawing, Render.chatUI to Render.sharePicker, is in chat/ui/view.js; its names are kept under "Chats" below)
 
     Render.settings = function () {
         const fmt = SkateSettings.get('timeFormat');
@@ -3142,108 +2427,7 @@ window.SkateApp = (() => {
     }
 
     const Menus = {
-        user(pubkey, name) {
-            const items = [];
-            if (pubkey && pubkey !== SkateChat.getState().myPublicKey) {
-                items.push({ ...A('message', { name }), onClick: () => Actions.startDm(pubkey, name) });
-                const muted = SkateChat.Mutes.has(pubkey);
-                items.push({ ...A(muted ? 'unmute' : 'mute', { name }), onClick: () => SkateChat.Mutes.toggle(pubkey, name) });
-            }
-            return items;
-        },
-
-        message(m, chatState) {
-            const items = [];
-            const isDm = chatState.viewMode === 'dm';
-            const convId = isDm ? chatState.activeDmRecipient : chatState.activeGroup?.id;
-            const kind = isDm ? 'dm' : 'group';
-            if (m.deleted) return items;
-            const open = !(isDm && chatState.activeIsRequest) && !(!isDm && chatState.activeGroup?.closed);   // v3.51: a conversation that takes something new
-            if (!m.system && !m.localId && open) {
-                items.push({ reactions: SkateChat.REACTIONS, active: Object.keys(m.reacts || {}).filter(e => (m.reacts[e] || []).includes(chatState.myPublicKey)), onPick: (emoji) => SkateChat.react(kind, convId, m.id, emoji) });
-            }
-            // v3.45: who reacted with what (on a phone this is where the names are; a computer also shows them on hover)
-            const reacted = Object.entries(m.reacts || {}).filter(([e, pks]) => pks && pks.length && !String(e).startsWith('__'));
-            if (reacted.length) {
-                const conv = isDm ? chatState.activeDmThread : chatState.activeGroup;
-                const nameOf = (pk) => (conv?.roster?.[pk]?.name) || (isDm && pk === convId ? conv?.name : null) || SkateChat.nameOf(pk) || `Skater ${pk.slice(0, 4)}`;
-                items.push({ node: el('div', { class: 'popover-who' }, reacted.map(([emoji, pks]) =>
-                    el('div', { class: 'popover-who-row' }, [el('span', { class: 'popover-who-emoji' }, [emoji]), el('span', {}, [namesList(reactorNames(pks, chatState.myPublicKey, nameOf))])]))) });
-            }
-            if (!m.system && !m.localId && !(isDm && chatState.activeIsRequest) && !(!isDm && chatState.activeGroup?.closed)) {
-                const inReply = S.replyTos.some(r => r.id === m.id);   // v3.47: one reply, up to 5 messages
-                items.push({ ...A(inReply ? 'replyOut' : S.replyTos.length ? 'replyAdd' : 'reply'), onClick: () => Actions.setReply(m) });
-            }
-            // v3.48: pin it at the top (DMs and your own groups, never the default rooms)
-            if (!m.system && !m.localId && !(isDm && chatState.activeIsRequest) && !(!isDm && (chatState.activeGroup?.isPublic || chatState.activeGroup?.closed))) {
-                const cur = SkateChat.pinOf(kind, convId);
-                if (cur && cur.to === m.id) items.push({ ...A('unpin'), onClick: () => SkateChat.unpin(kind, convId) });
-                else items.push({ ...A('pin'), onClick: () => Actions.pickPin(kind, convId, m.id) });
-            }
-            if (m.text) items.push({ ...A('copyText'), onClick: () => copyText(m.text) });
-            if (m.type === 'share' && m.data?.programId) items.push({ ...A('openProgram'), onClick: () => { Actions.switchView('programs'); Actions.focusProgram(m.data.programId); } });
-            if (m.type === 'guide' && m.data?.guideId) items.push({ ...A('openGuide'), onClick: () => Actions.openGuide(m.data.guideId) });
-            if (m.mine && m.status === 'failed' && m.localId && m.payload) {
-                items.push({ ...A('retry'), onClick: () => SkateChat.retryMessage(isDm ? 'dm' : 'group', convId, m.localId) });
-            }
-            if (m.mine && m.status === 'failed' && m.localId) items.push({ ...A('discard'), onClick: () => SkateChat.discard(kind, convId, m.localId) });   // v3.56
-            if (m.mine && !m.localId && !m.system && m.type === 'chat' && !m.sticker && open) items.push({ ...A('edit'), onClick: () => Actions.startEdit(m, kind, convId) });
-            if (m.mine && !m.localId && !m.system) {
-                items.push({ ...A('unsend'), onClick: () => { if (confirm('Unsend this message for everyone?')) SkateChat.unsend(kind, convId, m.id); } });
-            }
-            if (!m.mine && !m.system && !isDm) items.push(...Menus.user(m.fromPubkey, m.from || 'Skater'));
-            if (!m.mine && isDm) {
-                const muted = SkateChat.Mutes.has(convId);
-                items.push({ ...A(muted ? 'unmute' : 'mute', { name: '' }), label: muted ? '🔊 Unmute' : '🔇 Mute', danger: !muted,
-                    onClick: () => SkateChat.Mutes.toggle(convId, chatState.activeDmThread?.name) });
-            }
-            return items;
-        },
-
-        conversation() {
-            const s = SkateChat.getState();
-            const items = [];
-            if (s.viewMode === 'dm' && s.activeDmRecipient) {
-                const pk = s.activeDmRecipient, name = s.activeDmThread?.name || 'Skater';
-                const muted = SkateChat.Mutes.has(pk);
-                if (!s.activeIsRequest) items.push({ ...A('disappearing', { when: ttlLabel(SkateChat.ttlOf('dm', pk)) }), onClick: () => Actions.pickTimer('dm', pk) });
-                items.push({ ...A('notifs', { when: notifLabel('dm', pk) }), onClick: () => Actions.pickNotif('dm', pk) });   // v3.48
-                if (!s.activeIsRequest) items.push({ ...A('makePoll'), onClick: () => Actions.openPoll('dm', pk) });
-                items.push({ ...A('searchChat'), onClick: () => Actions.openSearch() });
-                items.push({ ...A(muted ? 'unmute' : 'mute', { name }), danger: false, onClick: () => SkateChat.Mutes.toggle(pk, name) });
-                items.push({ ...A('clearHistory'), onClick: () => { if (confirm('Clear this conversation on this device?')) SkateChat.clearHistory('dm', pk); } });
-                items.push({ ...A('deleteThread'), onClick: () => { if (confirm('Delete this DM thread from this device?')) { SkateChat.deleteDmThread(pk); Actions.backToList(); } } });
-            } else if (s.activeGroup) {
-                const g = s.activeGroup;
-                items.push({ ...A('notifs', { when: notifLabel('group', g.id) }), onClick: () => Actions.pickNotif('group', g.id) });   // v3.48
-                if (!g.closed) items.push({ ...A('makePoll'), onClick: () => Actions.openPoll('group', g.id) });
-                items.push({ ...A('searchChat'), onClick: () => Actions.openSearch() });
-                if (!g.isPublic && !g.closed) {
-                    items.push({ ...A('invitePeople'), onClick: () => Actions.openInvitePicker(g.id) });
-                    if (SkateChat.canRemove(g.id)) items.push({ ...A('removePeople'), onClick: () => Actions.openRemovePicker(g.id) });   // v3.47: the one who made it
-                    items.push({ ...A('disappearing', { when: ttlLabel(SkateChat.ttlOf('group', g.id)) }), onClick: () => Actions.pickTimer('group', g.id) });
-                    if (g.listed && g.listedBy) items.push({ ...A('unlist'), onClick: async () => {
-                        if (!confirm('Take this group off the public list? People already in it stay; new people can only join with the link or an invite.')) return;
-                        SkateUI.toast(await SkateChat.unlistGroup(g.id) ? 'Taken off the public list.' : 'The relays did not confirm. Try again.', 'info', 3000);
-                    } });
-                    items.push({ ...A('copyInvite'), onClick: () => {
-                        const inv = SkateChat.getInviteInfo(g.id);
-                        if (inv) copyText(inv.url, inv.hasPassword ? 'Invite copied. They will also need the password.' : 'Invite link copied');
-                    } });
-                    items.push({ ...A('rename'), onClick: async () => {
-                        const name = prompt('New group name:', g.name);
-                        if (name === null) return;
-                        try { await SkateChat.renameGroup(g.id, name); } catch (e) { SkateUI.toast(e.message, 'error'); }
-                    } });
-                }
-                items.push({ ...A('clearHistory'), onClick: () => { if (confirm('Clear messages on this device? Others keep theirs.')) SkateChat.clearHistory('group', g.id); } });
-                items.push({ ...A(g.isPublic ? 'leaveRoom' : 'leaveGroup'), onClick: () => {
-                    if (confirm(`Leave ${g.name}?`)) { SkateChat.leaveGroup(g.id); Actions.backToList(); }
-                } });
-            }
-            return items;
-        },
-
+        // (v4.0: the chat's own menus, for a person, a message and a conversation, are in chat/ui/view.js)
         programCopy(p, anchor = null) {
             const items = [
                 { ...A('copyDetails'), onClick: () => copyText(programText(p)) },
@@ -4413,12 +3597,20 @@ window.SkateApp = (() => {
      * order), the service worker keeps every versioned file cache-first, so
      * the first enable downloads once and every later load is instant and
      * always the version index.html names. */
+    // v4.0: the chat engine is a core of its own (chat/core, beside this app's folder) that the page hosting it
+    // configures: chat-host.js says what this app is to it, and comes before the core, which reads that as it loads.
+    // (moderation.js, nostr-core.js, sealed.js and chat-v2.js stay in projects/js, frozen, for tabs opened before v4.0.)
+    // Not in this list, and versioned all the same: the proof-of-work miner, a worker the chat starts when it first has
+    // work (chat-host.js names projects/js/chat-miner.js?v=…, which loads ../chat/core/pow-worker.js?v=…).
     const COMMUNITY_SCRIPTS = [
         '../assets/js/nostr.bundle.js?v=1',
-        'projects/js/moderation.js?v=10',
-        'projects/js/nostr-core.js?v=8',
-        'projects/js/sealed.js?v=2',
-        'projects/js/chat-v2.js?v=33',
+        'projects/js/chat-host.js?v=1',
+        '../chat/core/guard.js?v=1',
+        '../chat/core/pool.js?v=1',
+        '../chat/core/seal.js?v=1',
+        '../chat/core/store.js?v=1',     // v4.0: the tables kept beside the saved chat (what the own relay is still owed, what was looked at)
+        '../chat/core/sync.js?v=1',      // v4.0: "which boxes do I lack?" (catching up)
+        '../chat/core/engine.js?v=1',
         'projects/js/stickers.js?v=4',
         'projects/js/devchat.js?v=11',
         'projects/js/guides.js?v=7',
@@ -4440,7 +3632,8 @@ window.SkateApp = (() => {
         loadedScripts.set(src, p);
         return p;
     }
-    const communityLoaded = () => !!(window.NostrTools && window.SkateMod && window.SkateNostr && window.SkateSeal && window.SkateChat && window.SkateGuides && window.SkateDev);   // each module attaches itself to window
+    const communityLoaded = () => !!(window.NostrTools && window.SkateMod && window.SkateNostr && window.SkateSeal && window.SkateChat && window.SkateGuides && window.SkateDev   // each module attaches itself to window
+        && window.SealedChat.store && window.SealedChat.sync);   // v4.0: the two parts of the chat's core that have no name of the app's (a lost one is fetched again like the rest)
     let communityCodePromise = null;
     function loadCommunityCode() {
         if (communityLoaded()) return Promise.resolve();
@@ -4476,10 +3669,17 @@ window.SkateApp = (() => {
      * view (projects/js/dmpeek.js: fetched only then). Allow DMs off, or no key: no connection at all, as before.
      * With the chat itself up (a section is on) the same count comes from the chat's own state and nothing is asked.
      */
-    const DM_PEEK_SCRIPT = 'projects/js/dmpeek.js?v=3';
-    const SEAL_SCRIPT = COMMUNITY_SCRIPTS.find(s => s.includes('/sealed.js'));
-    /** v3.43: the peek opens sealed boxes: the nostr bundle and sealed.js, fetched only when there is a box to try. */
-    const ensureSealTools = async () => { await ensureNostrTools(); if (!window.SkateSeal) await loadScript(SEAL_SCRIPT); };
+    const DM_PEEK_SCRIPT = 'projects/js/dmpeek.js?v=4';
+    const HOST_SCRIPT = COMMUNITY_SCRIPTS.find(s => s.includes('/chat-host.js'));
+    const SEAL_SCRIPT = COMMUNITY_SCRIPTS.find(s => s.includes('/seal.js'));
+    /**
+     * v3.43: the peek opens sealed boxes: the nostr bundle and seal.js, fetched only when there is a box to try.
+     * v4.0: and chat-host.js with it, both asked for at once (one wait after the bundle, as before) and run in this
+     * order, like every lazily loaded file: seal.js takes this app's labels and mailbox keys from chat-host.js as it
+     * loads. A lost chat-host.js stops the look (seal.js then ran under its own generic names: there is no SkateSeal
+     * to open a box with); the next look fetches it again, and it hands itself to the seal that is already here.
+     */
+    const ensureSealTools = async () => { await ensureNostrTools(); if (!window.SkateSeal) await Promise.all([loadScript(HOST_SCRIPT), loadScript(SEAL_SCRIPT)]); };
     let dmPeeked = null, dmPeekAt = 0, dmPeekBusy = false;
     const devInboxKey = () => CFG.devPubkey || CFG.ownerPubkey || '';
     /** The chat key on this device, if any: one read of localStorage. */
@@ -4572,22 +3772,22 @@ window.SkateApp = (() => {
         return window.SkateGate.open({ quiet });
     };
 
-    /** Loading / failed / connecting placeholder in the Chats list until the stack is up. */
+    /** Loading / failed / connecting placeholder in the Chats list until the stack is up (v4.0: and its view is in the page). */
     Render.chatLoading = function () {
-        if (chatBooted) return;
-        const list = $('conversation-list');
-        if (!list) return;
-        list.innerHTML = '';
+        if (chatBooted && chatView) return;
         const li = el('li', { class: 'conv-empty community-loading' });
         if (S.communityState === 'failed') {
             li.append(
                 el('p', {}, [`Chat could not load${S.communityError ? ` (${S.communityError})` : ''}. Check your connection.`]),
-                el('button', { class: 'btn-primary btn-small', onclick: () => Actions.bootCommunity().catch(() => {}) }, ['Try again'])
+                el('button', { class: 'btn-primary btn-small', onclick: retryChat }, ['Try again'])
             );
         } else {
             li.append(el('p', {}, [S.communityState === 'loading' ? 'Loading chat… the first time takes a moment; after that it is instant.' : 'Connecting…']));
         }
-        list.appendChild(li);
+        // v4.0: in the chat's own list once the chat is mounted (where it always stood); until then on the line the page keeps for it
+        if (chatView) return chatView.Render.notice(li);
+        const wait = $('chat-wait');
+        if (wait) wait.replaceChildren(li);
     };
 
     /**
@@ -4598,12 +3798,16 @@ window.SkateApp = (() => {
      * Allow DMs on: one read-only question to the site's own relay, see dmPeekRun).
      */
     let communityBootPromise = null, guidesHooked = false;
-    const chatsViewOnScreen = () => S.chatOpen && document.querySelector('.view-panel.active')?.id === 'chats-panel';
+    const chatsViewOnScreen = () => !!chatView && chatView.state.chatOpen && document.querySelector('.view-panel.active')?.id === 'chats-panel';
     Actions.bootCommunity = function () {
         if (communityBootPromise) return communityBootPromise;
         communityBootPromise = (async () => {
             try {
                 await loadCommunityCode();
+                // v4.0: the chat's sheet and view (chat/ui), mounted into the Chats panel once. The chat starts without them
+                // too: until v4.0 there was no such file to lose, and guides, the feedback sheet and a name need no view.
+                // The Chats panel then says the chat could not load, with "Try again" (mountChat, retryChat).
+                await mountChat().catch(e => console.warn('[community] the chat view did not load:', e.message));
                 SkateMod.resetLocal();     // un-latch, in case anything checked before the word list arrived
                 await SkateChat.init();    // identity, state, relays, subscriptions
                 chatBooted = true;
@@ -4630,14 +3834,14 @@ window.SkateApp = (() => {
     /** Offline banner in the conversation view: no relay reachable right now. */
     let netbarHooked = false;
     Render.netbar = function (connected) {
-        const bar = $('chat-netbar');
-        if (bar) bar.classList.toggle('hidden', !(chatBooted && connected === 0));
+        if (chatView) chatView.Render.netbar(chatBooted && connected === 0);
     };
 
     /** A notification or deep link lands in a conversation: section on, Chats view, thread open. */
     Actions.jumpToConversation = async function (kind, id) {
         Actions.ensureSectionVisible('showChats');
         try { await Actions.bootCommunity(); } catch { return; }
+        if (!chatView) await mountChat().catch(() => {});   // v4.0: a chat that had to start without its view asks for it once more; without it the panel says why
         Actions.switchView('chats');
         Actions.openConversation(kind, id);
     };
@@ -4664,6 +3868,7 @@ window.SkateApp = (() => {
     /** Both sections off (and nothing else needs the relays): goodbye, sockets closed, badge cleared. */
     Actions.shutdownCommunity = function () {
         if (!chatBooted) { communityBootPromise = null; return; }
+        if (chatView) chatView.flushUndo();   // v4.0: what was unsent or left a moment ago, with Undo still on offer, is done before the relays go
         try { SkateGuides.stop(); } catch {}
         try { SkateChat.shutdown(); } catch {}
         chatBooted = false;
@@ -4990,510 +4195,224 @@ window.SkateApp = (() => {
         Actions.openSharePicker({ type: 'guide', payload: { guideId: g.id, title: g.title, category: g.category, excerpt } });
     };
 
-    /* ---------- Chats ---------- */
-    Actions.focusChatInput = () => setTimeout(() => $('chat-input').focus(), 60);
+    /* ---------- Chats (v4.0: the chat's interface is chat/ui/view.js, mounted here) ----------
+     * Everything the chat draws and does left this file for chat/ui/view.js, its rules went to chat/ui/chat.css and its
+     * markup left index.html with them. What stays is the page's side: fetching its files the first time the chat is
+     * wanted (a plain visit fetches none), mounting the view into the Chats panel once, handing it the skating app's
+     * own things (the engine, the settings, the stickers, the cards of a shared session and a shared guide, the way to
+     * the schedule and the guides, this app's notices), and the names by which the rest of the app, the engine and the
+     * tests have always called the chat.
+     * The chat draws its own menus, sheets, questions and Undo notices (chat/ui/kit.js, the third file): this app's
+     * SkateUI is not handed over any more. What the page still does for it: say which theme and text size are on
+     * (applyTheme, applyChatText), ask it first when Escape is pressed (bind), and step aside on a phone while a
+     * conversation is open (host.immersive: the page header and the tabs go, see body.chat-immersive in style-v3.css).
+     */
+    const CHAT_SHEET = '../chat/ui/chat.css?v=1', CHAT_KIT = '../chat/ui/kit.js?v=1', CHAT_VIEW = '../chat/ui/view.js?v=1';
+    let chatView = null, chatViewPromise = null;
 
-    /** v3.45: where reading stopped in a conversation, kept for its "New messages" line while it stays open. */
-    function markUnread(kind, id) {
-        const st = SkateChat.getState();
-        const conv = kind === 'dm' ? st.dmThreads[id] : st.groups[id];
-        S.unreadMark = { key: (kind === 'dm' ? 'dm:' : 'g:') + id, ts: conv ? (conv.lastReadTs || 0) : 0 };
+    /** A stylesheet the app adds later (the twin of loadScript): kept once it applies; two callers share one <link>, a failure can be tried again. */
+    const loadedStyles = new Map();
+    function loadStyle(href) {
+        let p = loadedStyles.get(href);
+        if (p) return p;
+        p = new Promise((resolve, reject) => {
+            const tag = document.createElement('link');
+            tag.rel = 'stylesheet';
+            tag.href = href;
+            tag.dataset.lazy = '1';   // added by the app, not by index.html: not part of the release identity (signatureOf)
+            tag.onload = () => resolve();
+            tag.onerror = () => { tag.remove(); loadedStyles.delete(href); reject(new Error(`could not load ${href.split('/').pop().split('?')[0]}`)); };
+            document.head.appendChild(tag);   // after the site's three sheets, so the chat's rules stand where they stood in them: last
+        });
+        loadedStyles.set(href, p);
+        return p;
+    }
+
+    /** The chat's unread total where the page shows it: on the Chats tab and (v3.32) where there is no tab to carry it. */
+    function chatBadge(totalUnread) {
+        $('chats-badge').textContent = totalUnread;
+        $('chats-badge').classList.toggle('hidden', !totalUnread);
+        Render.dmBadges();
+    }
+
+    /** A shared session as its card in a message. It rode the wire: every field is escaped or clamped here. */
+    function shareCardHtml(m) {
+        const loc = m.data.location;
+        const town = String(m.data.city || 'Toronto').slice(0, 40);   // rode the wire — clamp it
+        const locLink = loc ? `<a href="${mapsUrl(loc, town)}" target="_blank" rel="noopener" title="Directions in Google Maps">${escapeHtml(loc)} ↗</a>` : '';
+        const from = escapeHtml(fmtClock(m.data.time)), to = escapeHtml(fmtClock(m.data.endTime));   // v3.51: escaped like the rest (a "time" sent by anyone was put into the page as it was)
+        let content = `<strong>${escapeHtml(m.data.activity)}</strong><br>${locLink}<br>${escapeHtml(m.data.date || '')}${from ? ' · ' + from : ''}${to ? '–' + to : ''}`;
+        // Paid heads-up on shared cards (price sanitized — it rode the wire)
+        if (m.data.paid) {
+            const p = Number(m.data.price);
+            const priceTxt = Number.isFinite(p) && p > 0 && p < 1000 ? `$${p % 1 ? p.toFixed(2) : p}` : 'fee applies';
+            content += `<br><span class="share-paid-badge" title="This venue charges. Check their site for exact rates by age.">Paid session · ${priceTxt}</span>`;
+        }
+        if (m.data.note) content += `<br><span class="share-note">${escapeHtml(String(m.data.note).slice(0, 120))}</span>`;
+        const offUrl = httpOnly(m.data.official);
+        // v3.51: the link names where it really goes (the sender's own words used to name it)
+        if (offUrl) content += `<br><a class="share-official" href="${escapeHtml(offUrl)}" target="_blank" rel="noopener">Verify on ${escapeHtml(hostOf(offUrl))} ↗</a>`;
+        if (m.data.programId) content += `<br><span class="share-open" data-open-program="${escapeHtml(m.data.programId)}">Open in Programs →</span>`;
+        return content;
+    }
+    /** A shared guide as its card in a message. */
+    function guideCardHtml(m) {
+        const cat = CFG.guideCategories[m.data.category];
+        return `<strong>${escapeHtml(m.data.title)}</strong>` +
+            (cat ? `<br><span class="guide-cat">${cat.emoji} ${escapeHtml(cat.name)}</span>` : '') +
+            (m.data.excerpt ? `<br><em>“${escapeHtml(m.data.excerpt)}”</em>` : '') +
+            `<br><span class="share-open" data-open-guide="${escapeHtml(m.data.guideId || '')}">Read the guide →</span>`;
+    }
+    const openShared = (programId) => { Actions.switchView('programs'); Actions.focusProgram(programId); };
+
+    /** What the view is handed (chat/ui/view.js lists it): nothing in the view reaches for the skating app by itself. */
+    function chatOptions() {
+        return {
+            engine: SkateChat,
+            settings: {
+                get: (key) => SkateSettings.get(key),
+                // (the text size picked in the chat's own settings sheet is this app's Chat text setting: the page's side of it too)
+                set: (key, value) => { SkateSettings.set(key, value); if (key === 'chatText') Actions.applyChatText(); },
+                note: (key, value) => SkateSettings.note(key, value),
+                onChange: (fn) => SkateSettings.onChange(fn),
+                formatWhen: (ts) => SkateSettings.formatWhen(ts),
+                formatTime: (ts) => SkateSettings.formatTime(ts)
+            },
+            stickers: () => window.SkateStickers || null,
+            // one stack of notices on the page: the chat's plain ones stand with this app's (its Undo notices are its own, inside it)
+            toast: (message, type, ms, onClick) => SkateUI.toast(message, type, ms, onClick),
+            theme: document.body.classList.contains('dark-mode') ? 'dark' : 'light',
+            textSize: SkateSettings.get('chatText') || 'm',
+            // 'Skater' also travels (a reply's "from", a thread's name) and is what the engine calls the nameless: it stays as it is
+            labels: { actions: CFG.actions, filters: CFG.chatFilters, person: 'Skater', group: 'Skating Group' },
+            cards: {
+                share: {
+                    cls: 'share', rsvp: true,
+                    render: shareCardHtml,
+                    gist: (m) => `📍 ${m.data?.activity || 'A session'}`,
+                    words: (m) => m.data?.activity || '',
+                    menu: (m) => (m.data?.programId ? [{ ...A('openProgram'), onClick: () => openShared(m.data.programId) }] : []),
+                    links: [['[data-open-program]', (n) => openShared(n.dataset.openProgram)]]
+                },
+                guide: {
+                    cls: 'share guide-share',
+                    render: guideCardHtml,
+                    gist: (m) => `📘 ${m.data?.title || 'A guide'}`,
+                    menu: (m) => (m.data?.guideId ? [{ ...A('openGuide'), onClick: () => Actions.openGuide(m.data.guideId) }] : []),
+                    links: [['[data-open-guide]', (n) => Actions.openGuide(n.dataset.openGuide)]]
+                }
+            },
+            host: {
+                boot: () => Actions.bootCommunity(),
+                booted: () => chatBooted,
+                reveal: () => Actions.ensureSectionVisible('showChats'),
+                open: () => Actions.switchView('chats'),
+                onScreen: () => document.querySelector('.view-panel.active')?.id === 'chats-panel',
+                unread: chatBadge,
+                clearHash: () => Actions.clearHash(),
+                // v4.0: a conversation is open, or was left. On a phone the app's own top bar and tabs go away while one is
+                // open and Chats is the screen in front (the rule is in style-v3.css: body.chat-immersive): with them,
+                // under 300 px were left for the messages. The conversation's own back arrow leads out.
+                immersive: (on) => document.body.classList.toggle('chat-immersive', !!on)
+            }
+        };
+    }
+
+    /**
+     * The chat's sheet, its kit and its view, fetched once and mounted into the Chats panel. The community code is here by then
+     * (the view is handed the engine). Until it is mounted the panel holds one line (#chat-wait: "Loading chat…", or
+     * why it could not load); that line moves into the chat's own list, where it stood before v4.0, and stays until the
+     * first draw. A try after one that failed first says "Loading chat…" again, as a retry always did: the line that
+     * moves is then never the one about the failure. If the two files cannot be had the chat starts all the same
+     * (bootCommunity); its view, when it comes, is drawn at once.
+     */
+    function mountChat() {
+        if (chatView) return Promise.resolve(chatView);
+        if (chatViewPromise) return chatViewPromise;
+        if (S.communityState === 'failed') { S.communityState = 'loading'; Render.chatLoading(); }
+        chatViewPromise = Promise.all([loadStyle(CHAT_SHEET), loadScript(CHAT_KIT), loadScript(CHAT_VIEW)]).then(() => {
+            if (chatView) return chatView;
+            const wait = $('chat-wait'), line = wait && wait.firstElementChild;
+            chatView = window.SealedChat.view.mount($('chats-panel'), chatOptions());
+            if (line) chatView.Render.notice(line);
+            if (wait) wait.remove();
+            S.communityState = 'ready';
+            // mounted into a chat that is already running: what its start would have drawn, and the offline line as it stands
+            if (chatBooted) { Render.chatUI(SkateChat.getState()); Render.netbar(SkateNostr.connectedCount()); }
+            return chatView;
+        }).catch(e => {
+            chatViewPromise = null;
+            S.communityState = 'failed';
+            S.communityError = e.message;
+            Render.chatLoading();
+            throw e;
+        });
+        return chatViewPromise;
     }
     /**
-     * v3.56: the box belongs to the conversation it was typed in: going to another one keeps the words for when you come
-     * back, and brings back what was begun there. They used to stay in the box, so half a private message could end up
-     * in General. Kept in memory only.
+     * "Try again" on the line that says the chat could not load: whatever is missing is asked for again. The chat's
+     * code and its start, as before v4.0; and the view by itself when the chat is starting, or running, without it
+     * (bootCommunity then hands back the start it already has).
      */
-    function boxFor(key) {
-        if (!key || S.boxFor === key) return;
-        if (S.editing) Actions.clearReply();
-        const input = $('chat-input');
-        if (S.boxFor) { if (input.value.trim()) S.drafts.set(S.boxFor, input.value); else S.drafts.delete(S.boxFor); }
-        S.boxFor = key;
-        input.value = S.drafts.get(key) || '';
-        S.drafts.delete(key);
-        input.dispatchEvent(new Event('input'));              // (its height follows its words)
-    }
-    /** Words that did not go out, back where they were written: in the box if it is still open and empty, else kept for it. */
-    function giveBack(key, text, replies = []) {
-        const input = $('chat-input');
-        if (S.boxFor !== key) { if (!S.drafts.get(key)) S.drafts.set(key, text); return; }
-        if (input.value.trim() || S.editing) return;
-        input.value = text;
-        input.dispatchEvent(new Event('input'));
-        if (replies.length && !S.replyTos.length) { S.replyTos = replies; Render.replyBar(); }
-    }
-    Actions.openConversation = function (kind, id) {
-        S.chatOpen = true;
-        Actions.clearReply();
-        markUnread(kind, id);
-        SkateChat.openConversation(kind, id);
-        boxFor(`${kind === 'dm' ? 'dm' : 'g'}:${id}`);
-        SkateChat.setViewOpen(chatsViewOnScreen());
-        Actions.focusChatInput();
+    const retryChat = () => {
+        if (communityLoaded() && !chatView) mountChat().catch(() => {});
+        Actions.bootCommunity().catch(() => {});
     };
 
+    // ---- The chat's drawing, by the names it always had here ----
+    // Straight through once the chat is mounted. Before that there is nothing of it to draw; the badges still count
+    // (the chat's code can be here without its view: the feedback sheet loads it, a backup is made with it, and the
+    // chat itself runs without one while the view's files cannot be fetched).
+    Render.chatUI = function (chatState) {
+        if (chatView) return chatView.Render.chatUI(chatState);
+        chatBadge((chatState.totalGroupUnread || 0) + (chatState.totalDmUnread || 0));
+    };
+    ['conversations', 'activeChat', 'msg', 'members', 'discoverRooms', 'sharePicker', 'pinBar', 'replyBar', 'invitePicker', 'joinRun', 'convRow', 'poll', 'going', 'groupCard', 'replyRefs']
+        .forEach(name => { Render[name] = (...args) => (chatView ? chatView.Render[name](...args) : undefined); });
+
+    // ---- The chat's actions, by the names they always had here ----
+    // Most are only ever called from inside a mounted chat: they pass straight through, and do nothing before it.
+    ['openConversation', 'backToList', 'focusChatInput', 'setReply', 'unReply', 'clearReply', 'startEdit', 'cancelEdit', 'sendCurrent',
+        'openSearch', 'closeSearch', 'searchRun', 'searchStep', 'searchMark', 'openPoll', 'pollAdd', 'pollCheck', 'sendPoll',
+        'pickPin', 'pickNotif', 'pickTimer', 'pickGoing', 'openStickers', 'sendSticker', 'openInvitePicker', 'openRemovePicker',
+        'setGroupVis', 'loadPublicGroups', 'scrollToMsg', 'doShare', 'dismissInvite', 'openGroupCard']
+        .forEach(name => { Actions[name] = (...args) => (chatView ? chatView.Actions[name](...args) : undefined); });
+    // These are called from outside the chat, possibly before any of it is loaded ("Share to chat" on a session or a
+    // guide, an invite link, a guide about to be posted): they wait for what they need first, as they did. A chat that
+    // had to start without its view (mountChat) asks for the view again here; if it still cannot be had they end as
+    // they do when the chat cannot start.
     Actions.startDm = async function (pubkey, name) {
         await Actions.bootCommunity();
-        Actions.clearReply();                    // a reply or an edit in progress belongs to the conversation being left
-        markUnread('dm', pubkey);
-        if (SkateChat.startDm(pubkey, name)) {
-            boxFor('dm:' + pubkey);
-            Actions.ensureSectionVisible('showChats');
-            S.chatOpen = true;
-            Actions.switchView('chats');
-            Actions.focusChatInput();
-        }
+        return (chatView || await mountChat()).Actions.startDm(pubkey, name);
     };
-
-    Actions.backToList = function () {
-        const s = SkateChat.getState();
-        if (s.viewMode === 'dm') SkateChat.closeDm();
-        S.chatOpen = false;
-        SkateChat.setViewOpen(false);
-        S.lastRenderedConv = null;
-        Actions.clearReply();
-        Render.chatUI(SkateChat.getState());
+    Actions.openSharePicker = async function (ctx) {
+        try { await Actions.bootCommunity(); if (!chatView) await mountChat(); } catch { return; }
+        return chatView.Actions.openSharePicker(ctx);
     };
-
+    /** With the view once it is there; before that, after the chat's code and the view have been fetched (no relay is asked). */
+    const whenMounted = (name) => (...args) => (chatView ? chatView.Actions[name](...args) : loadCommunityCode().then(mountChat).then(view => view.Actions[name](...args)));
+    Actions.showInvite = whenMounted('showInvite');
+    Actions.confirmInvite = whenMounted('confirmInvite');
     /**
-     * v3.47: one reply can answer up to 5 messages. Reply on a message starts it; on more ("Add to reply") adds
-     * them; ✕ on a chip, or the menu on one already in, takes it out. Only ids go out (chat-v2.js sanitizeRe).
+     * v3.54's question about a private group's link (the view asks it, in its own window). Words with no such link are
+     * fine at once, with or without a view, as they were before v4.0: a guide or a comment needs no chat interface to
+     * go out. Only the question needs the view; if that cannot be had the words stay where they are, and it says why.
      */
-    /** v3.48: the pinned message's bar: who said it and what (from this device's copy); hidden when it is not here or ran out. */
-    Render.pinBar = function (kind, id, conv) {
-        const bar = $('chat-pin-bar');
-        const p = id && conv && !conv.isPublic ? SkateChat.pinOf(kind, id) : null;
-        const hit = p && SkateChat.msgById(conv.messages, p.to), t = hit && hit.id === p.to && !hit.deleted ? hit : null;
-        bar.classList.toggle('hidden', !t);
-        if (!t) return;
-        bar.dataset.mid = t.id;
-        setText($('chat-pin-text'), `${t.mine ? 'You' : (t.from || 'Skater')}: ${gistOf(t)}`);
-        setText($('chat-pin-until'), p.until ? `until ${new Date(p.until * 1000).toLocaleString('en-CA', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : '');
-    };
-    /** v3.48: pin a message for a day, a week, or until someone unpins it. */
-    Actions.pickPin = function (kind, convId, mid) {
-        const node = document.querySelector(`.chat-msg[data-mid="${CSS.escape(mid)}"] .bubble`) || $('btn-chat-menu');
-        const now = Math.floor(Date.now() / 1000);
-        const go = async (until) => { if (!await SkateChat.pin(kind, convId, mid, until)) SkateUI.toast('The relays did not confirm. Try again.', 'error', 3000); };
-        Popover.open(node, [
-            { label: 'Pin for 24 hours', onClick: () => go(now + 86400) },
-            { label: 'Pin for 7 days', onClick: () => go(now + 7 * 86400) },
-            { label: 'Pin until unpinned', onClick: () => go(0) }
-        ], 'Pin to the top');
-    };
-    /** v3.48: notifications for this conversation (on this device only). */
-    const notifLabel = (kind, id) => {
-        const n = SkateChat.notifOf(kind, id);
-        if (n.mode === 'off') return n.until ? `off until ${new Date(n.until).toLocaleString('en-CA', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : 'off';
-        return n.mode === 'all' ? 'every message' : 'mentions and replies';
-    };
-    Actions.pickNotif = function (kind, id) {
-        const n = SkateChat.notifOf(kind, id), tick = (on) => (on ? '✓ ' : '\u2007\u2007 ');
-        const set = (mode, until = 0) => SkateChat.setNotif(kind, id, mode, until);
-        const items = [{ label: `${tick(n.mode === 'all')}Every message`, onClick: () => set('all') }];
-        if (kind !== 'dm') items.push({ label: `${tick(n.mode === 'mentions')}Mentions and replies to you`, onClick: () => set('mentions') });
-        items.push(
-            { label: `${tick(n.mode === 'off' && !!n.until)}Off for 8 hours`, onClick: () => set('off', Date.now() + 8 * 3600000) },
-            { label: `${tick(false)}Off for 1 week`, onClick: () => set('off', Date.now() + 7 * 86400000) },
-            { label: `${tick(n.mode === 'off' && !n.until)}Off`, onClick: () => set('off') }
+    Actions.okToPost = function (text, place) {
+        if (chatView) return chatView.Actions.okToPost(text, place);
+        if (window.SkateChat && !SkateChat.privateLinks(text).length) return true;
+        return loadCommunityCode().then(mountChat).then(
+            view => view.Actions.okToPost(text, place),
+            () => { SkateUI.toast('Could not load the chat code. Try again online.', 'error', 3000); return false; }
         );
-        Popover.open($('btn-chat-menu'), items, 'Notifications');
     };
-    /** v3.48: make a poll: a question and 2 to 6 answers (one pick each, unless it allows more). */
-    let pollFor = null;
-    Actions.openPoll = function (kind, id) {
-        pollFor = { kind, id };
-        $('poll-q').value = '';
-        $('poll-multi').checked = false;
-        const box = $('poll-opts');
-        box.innerHTML = '';
-        Actions.pollAdd(); Actions.pollAdd();
-        Actions.pollCheck();
-        Modal.open('poll-modal');
-        setTimeout(() => $('poll-q').focus(), 60);
-    };
-    Actions.pollAdd = function () {
-        const box = $('poll-opts'), n = box.children.length;
-        if (n >= 6) return;
-        box.appendChild(el('input', { type: 'text', class: 'poll-opt-in', maxlength: '60', placeholder: `Answer ${n + 1}`, 'aria-label': `Answer ${n + 1}`, autocomplete: 'off' }));
-        $('btn-poll-add').classList.toggle('hidden', box.children.length >= 6);
-    };
-    Actions.pollCheck = function () {
-        const opts = [...$$('#poll-opts input')].map(i => i.value.trim()).filter(Boolean);
-        $('btn-poll-send').disabled = !$('poll-q').value.trim() || new Set(opts).size < 2;
-    };
-    Actions.sendPoll = async function () {
-        if (!pollFor) return;
-        const q = $('poll-q').value.trim(), opts = [...$$('#poll-opts input')].map(i => i.value.trim()).filter(Boolean);
-        const ok = pollFor.kind === 'dm' || okInChat([q, ...opts].join(' '), SkateChat.getState().groups[pollFor.id]);   // v3.54
-        if (ok !== true && !await ok) return;
-        const re = S.replyTos.map(r => r.id);
-        Modal.close('poll-modal');
-        if (re.length) Actions.clearReply();
-        S.followNext = true;
-        if (!await SkateChat.sendPoll(pollFor.kind, pollFor.id, q, opts, $('poll-multi').checked, re.length ? re : null)) SkateUI.toast('The poll did not reach the relays. Try again.', 'error', 3000);
-    };
-    /**
-     * v3.48: search this conversation, on this device: every match marked, one at a time in view (↑ earlier, ↓ later).
-     * v3.57: its state is S.chatFind. It used to be S.search, which is the schedule's search box: the first redraw of a
-     * chat after a rink had been typed there "closed" the search it took for its own and set the box's text to null.
-     * From then on every filter threw before it did anything: results stood still and Filters did not open.
-     */
-    Actions.openSearch = function () {
-        const st = SkateChat.getState();
-        S.chatFind = { conv: st.viewMode === 'dm' ? 'dm:' + st.activeDmRecipient : 'g:' + st.activeGroup?.id, q: '', hits: [], at: -1 };
-        $('chat-search-bar').classList.remove('hidden');
-        $('chat-search-input').value = '';
-        $('chat-search-count').textContent = '';
-        setTimeout(() => $('chat-search-input').focus(), 30);
-    };
-    Actions.closeSearch = function () {
-        S.chatFind = null;
-        $('chat-search-bar').classList.add('hidden');
-        $$('#chat-messages .search-match, #chat-messages .search-hit').forEach(n => n.classList.remove('search-match', 'search-hit'));
-    };
-    Actions.searchRun = function () {
-        if (!S.chatFind) return;
-        const q = $('chat-search-input').value.trim().toLowerCase();
-        S.chatFind.q = q;
-        const st = SkateChat.getState();
-        const list = (st.viewMode === 'dm' ? st.activeDmThread?.messages : st.activeGroup?.messages) || [];
-        S.chatFind.hits = q.length < 2 ? [] : list.filter(m => !m.deleted && !m.system && `${m.text || ''} ${gistOf(m)} ${m.data?.activity || ''} ${(m.data?.opts || []).join(' ')}`.toLowerCase().includes(q)).map(m => m.id);
-        S.chatFind.at = S.chatFind.hits.length - 1;          // the latest first
-        Actions.searchMark(true);
-    };
-    Actions.searchStep = function (d) {
-        if (!S.chatFind || !S.chatFind.hits.length) return;
-        S.chatFind.at = Math.min(S.chatFind.hits.length - 1, Math.max(0, S.chatFind.at + d));
-        Actions.searchMark(true);
-    };
-    Actions.searchMark = function (scroll) {
-        const sr = S.chatFind;
-        if (!sr) return;
-        $$('#chat-messages .search-match, #chat-messages .search-hit').forEach(n => n.classList.remove('search-match', 'search-hit'));
-        const n = sr.hits.length;
-        $('chat-search-count').textContent = sr.q.length < 2 ? '' : n ? `${sr.at + 1} of ${n}` : 'None here';
-        sr.hits.forEach((id, i) => {
-            const node = document.querySelector(`#chat-messages .chat-msg[data-mid="${CSS.escape(id)}"]`);
-            if (!node) return;
-            node.classList.add(i === sr.at ? 'search-hit' : 'search-match');
-            if (i === sr.at && scroll) node.scrollIntoView({ block: 'center' });
-        });
-    };
-    /**
-     * v3.50: when you'll be there, for someone already going, and only if they want to say. The choices are cut from the
-     * session itself (SkateChat.goingSlots): tap when you'll get there, then when you'll leave (one tap is that hour
-     * alone); or the whole session; or, unsure after all, clear it. Spans of any length add up in the strip under the card.
-     */
-    Actions.pickGoing = function (btn) {
-        const st = SkateChat.getState(), mid = btn.closest('.chat-msg')?.dataset.mid;
-        const kind = st.viewMode === 'dm' ? 'dm' : 'group', convId = kind === 'dm' ? st.activeDmRecipient : st.activeGroup?.id;
-        const m = findMessage(st, mid), slots = m && SkateChat.goingSlots(m.data);
-        if (!m || !slots) return;
-        const me = st.myPublicKey, mineAt = m.goingAt?.[me]?.at || null;
-        const pub = kind === 'group' && !!(st.activeGroup?.isPublic || st.activeGroup?.listed);
-        const set = (at) => { Popover.close(); SkateChat.setGoing(kind, convId, mid, true, at); };
-        let lo = -1, hi = -1;
-        if (mineAt) slots.slots.forEach(([f, t], i) => { if (f >= mineAt[0] && t <= mineAt[1]) { if (lo < 0) lo = i; hi = i; } });
-        const grid = el('div', { class: 'going-slots', role: 'group', 'aria-label': 'Times' });
-        const go = el('button', { class: 'going-go', type: 'button' });
-        const paint = () => {
-            [...grid.children].forEach((b, i) => { const on = lo >= 0 && i >= lo && i <= hi; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
-            const r = lo >= 0 ? [slots.slots[lo][0], slots.slots[hi][1]] : null;
-            go.textContent = r ? `Save: ${minSpan(r)}` : 'Tap when you get there';
-            go.disabled = !r;
-        };
-        slots.slots.forEach((sl, i) => {
-            const b = el('button', { class: 'going-slot', type: 'button', title: minSpan(sl) }, [minClock(sl[0])]);
-            b.onclick = (e) => {
-                e.stopPropagation();
-                if (lo < 0) { lo = hi = i; }                       // the first tap: that time
-                else if (i === lo && i === hi) { lo = hi = -1; }   // the same again: none
-                else if (i < lo) lo = i;                           // earlier: you come sooner
-                else if (i > hi) hi = i;                           // later: you stay longer
-                else if (i === lo) lo++;                           // an end of it: a step shorter
-                else if (i === hi) hi--;
-                else { lo = hi = i; }                              // inside it: start over from there
-                paint();
-            };
-            grid.appendChild(b);
-        });
-        go.onclick = (e) => { e.stopPropagation(); if (lo >= 0) set([slots.slots[lo][0], slots.slots[hi][1]]); };
-        const all = el('button', { class: 'going-all', type: 'button' }, [`The whole time · ${minSpan([slots.start, slots.end])}`]);
-        all.onclick = (e) => { e.stopPropagation(); set([slots.start, slots.end]); };
-        const wrap = el('div', { class: 'going-pick' }, [
-            el('div', { class: 'going-hint' }, ['Optional. Tap when you get there, then when you leave.']),
-            grid, go, all
-        ]);
-        if (mineAt) {
-            const clear = el('button', { class: 'going-clear', type: 'button' }, ['Not sure when (clear my time)']);
-            clear.onclick = (e) => { e.stopPropagation(); set(null); };
-            wrap.appendChild(clear);
-        }
-        if (pub) wrap.appendChild(el('div', { class: 'going-note' }, ['A public room: everyone here sees when you will be there.']));
-        paint();
-        Popover.open(btn, [{ node: wrap }], 'When will you be there?');
-    };
-    /**
-     * v3.48: the sticker picker, from assets/stickers/stickers.json. v3.49: a tab per pack along the top (its own sticker as
-     * the tab), the pack's stickers below; the pack last opened comes up first until the page is reloaded.
-     */
-    Actions.openStickers = function () {
-        if (SkateStickers.state === 'loading') { SkateUI.toast('The stickers are on their way. Try again in a moment.', 'info', 2500); return; }
-        const packs = SkateStickers.packs;
-        if (!packs.length) { SkateUI.toast('The stickers could not load. Try again online.', 'error', 3000); return; }
-        if (!packs.some(p => p.id === S.stickerPack)) S.stickerPack = packs[0].id;
-        const tabs = el('div', { class: 'sticker-packs', role: 'tablist', 'aria-label': 'Sticker packs' });
-        const grid = el('div', { class: 'sticker-grid', role: 'tabpanel', id: 'sticker-grid' });
-        const titleOf = (pack) => (packs.length > 1 ? `${pack.name} stickers` : 'Stickers');
-        // v3.51: every pack shows in the same box (CSS gives the grid one height), so switching packs moves nothing;
-        // the pack's name heads the picker and its tab is underlined, as tabs are elsewhere in the app
-        const show = (pid, focus = false) => {
-            S.stickerPack = pid;
-            const pack = packs.find(p => p.id === pid) || packs[0];
-            [...tabs.children].forEach(t => {
-                const on = t.dataset.pack === pack.id;
-                t.classList.toggle('on', on); t.setAttribute('aria-selected', on ? 'true' : 'false'); t.tabIndex = on ? 0 : -1;
-                if (on && focus) t.focus();
-            });
-            grid.setAttribute('aria-label', `${pack.name} stickers`);
-            const head = $('popover').querySelector('.sticker-picker') && $('popover').querySelector('.popover-title');
-            if (head) { head.textContent = titleOf(pack); head.title = titleOf(pack); }
-            grid.replaceChildren(...pack.stickers.map(st => {
-                const b = el('button', { class: 'sticker-pick', type: 'button', title: st.label, 'aria-label': `Send the ${st.label} sticker`, html: `<img src="${SkateStickers.url(st.id)}" alt="" width="68" height="68" decoding="async" draggable="false">` });
-                b.onclick = (e) => { e.stopPropagation(); Popover.close(); Actions.sendSticker(st.id); };
-                return b;
-            }));
-            grid.scrollTop = 0;
-        };
-        if (packs.length > 1) packs.forEach(p => {
-            const icon = p.icon && SkateStickers.packOf(p.icon) === p.id ? p.icon : p.stickers[0].id;
-            const t = el('button', { class: 'sticker-pack', type: 'button', role: 'tab', title: p.name, 'aria-label': `${p.name} stickers`, 'aria-controls': 'sticker-grid', dataset: { pack: p.id }, html: `<img src="${SkateStickers.url(icon)}" alt="" width="40" height="40" decoding="async" draggable="false">` });
-            t.onclick = (e) => { e.stopPropagation(); show(p.id); };
-            tabs.appendChild(t);
-        });
-        // ← and → step through the packs, as in any row of tabs
-        tabs.addEventListener('keydown', (e) => {
-            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-            e.preventDefault();
-            const i = packs.findIndex(p => p.id === S.stickerPack), n = packs.length;
-            show(packs[(i + (e.key === 'ArrowRight' ? 1 : n - 1)) % n].id, true);
-        });
-        const wrap = el('div', { class: 'sticker-picker' });
-        if (tabs.children.length) wrap.appendChild(tabs);
-        wrap.appendChild(grid);
-        show(S.stickerPack);
-        Popover.open($('btn-chat-sticker'), [{ node: wrap }], titleOf(packs.find(p => p.id === S.stickerPack) || packs[0]));
-    };
-    Actions.sendSticker = async function (id) {
-        const st = SkateChat.getState(), re = S.replyTos.map(r => r.id);
-        if (re.length) Actions.clearReply();
-        const fallback = SkateStickers.words(id);   // "[LOL]": what an app shows where it cannot draw the sticker (v3.48.1)
-        S.followNext = true;
-        if (st.viewMode === 'dm') await SkateChat.sendDm(fallback, re.length ? re : null, { sticker: id });
-        else await SkateChat.sendMessage(fallback, re.length ? re : null, { sticker: id });
-    };
+
     /** v3.48: chat text size (Settings → Display). */
     Actions.applyChatText = function () {
         const v = SkateSettings.get('chatText') || 'm';
         document.body.classList.toggle('chat-text-l', v === 'l');
         document.body.classList.toggle('chat-text-xl', v === 'xl');
-    };
-
-    Actions.setReply = function (m) {
-        if (S.editing) Actions.cancelEdit();
-        if (!m || m.system || m.localId) return;
-        if (S.replyTos.some(r => r.id === m.id)) { Actions.unReply(m.id); return; }
-        if (S.replyTos.length >= 5) { SkateUI.toast('One reply can answer up to 5 messages.', 'info', 2500); return; }
-        S.replyTos.push({ id: m.id, who: m.mine ? 'You' : (m.from || 'Skater'), what: gistOf(m) });
-        Render.replyBar();
-        Actions.focusChatInput();
-    };
-    Actions.unReply = function (id) {
-        S.replyTos = S.replyTos.filter(r => r.id !== id);
-        if (S.replyTos.length) Render.replyBar(); else Actions.clearReply();
-    };
-    Render.replyBar = function () {
-        const n = S.replyTos.length, chips = $('chat-reply-chips');
-        chips.innerHTML = '';
-        if (!n) { $('chat-reply-bar').classList.add('hidden'); chips.classList.add('hidden'); return; }
-        $('chat-reply-label').textContent = n === 1 ? `↩ Replying to ${S.replyTos[0].who}: ${S.replyTos[0].what.slice(0, 60)}` : `↩ Replying to ${n} messages`;
-        if (n > 1) S.replyTos.forEach(r => chips.appendChild(el('span', { class: 'reply-chip' }, [
-            el('span', { class: 'reply-chip-text' }, [`${r.who}: ${r.what}`]),
-            el('button', { class: 'reply-chip-x', type: 'button', title: 'Take this one out', 'aria-label': `Take ${r.who}'s message out of the reply`, dataset: { unreply: r.id } }, ['✕'])
-        ])));
-        chips.classList.toggle('hidden', n < 2);
-        $('chat-reply-bar').classList.remove('hidden');
-    };
-    Actions.clearReply = function () {
-        S.replyTos = [];
-        $('chat-reply-chips').innerHTML = '';
-        $('chat-reply-chips').classList.add('hidden');
-        if (S.editing) { S.editing = null; $('chat-input').value = S.draftBeforeEdit || ''; S.draftBeforeEdit = ''; }
-        $('chat-reply-bar').classList.add('hidden');
-    };
-    /** v3.45: edit my message in the box below; Send saves it, ✕ puts back what was being typed. */
-    Actions.startEdit = function (m, kind, convId) {
-        if (S.replyTos.length) Actions.clearReply();
-        if (!S.editing) S.draftBeforeEdit = $('chat-input').value;
-        S.editing = { id: m.id, kind, convId };
-        $('chat-reply-label').textContent = '✏️ Editing your message';
-        $('chat-reply-bar').classList.remove('hidden');
-        const input = $('chat-input');
-        input.value = m.text || '';
-        input.dispatchEvent(new Event('input'));
-        Actions.focusChatInput();
-        setTimeout(() => input.setSelectionRange(input.value.length, input.value.length), 70);
-    };
-    Actions.cancelEdit = () => Actions.clearReply();
-
-    /** v3.46: disappearing messages for this DM or custom group (everyone in it gets the same timer). */
-    Actions.pickTimer = function (kind, id) {
-        const cur = SkateChat.ttlOf(kind, id);
-        const opts = [[0, 'Off: keep messages'], [3600, 'After 1 hour'], [86400, 'After 1 day'], [604800, 'After 1 week']];
-        Popover.open($('btn-chat-menu'), opts.map(([sec, label]) => ({
-            label: (sec === cur ? '✓ ' : '') + label,
-            onClick: async () => {
-                if (sec === cur) return;
-                const ok = await SkateChat.setDisappearing(kind, id, sec);
-                SkateUI.toast(ok ? (sec ? `New messages here disappear ${label.toLowerCase()}, for everyone in it.` : 'Disappearing messages are off here.') : 'The relays did not confirm. Try again.', ok ? 'success' : 'error', 3500);
-            }
-        })), 'Disappearing messages');
-    };
-
-    /** v3.46: pick people to invite to a custom group (my DMs, people seen in rooms and my other groups). */
-    let invitePick = { gid: null, chosen: new Set(), all: [], mode: 'invite' };
-    const INVITE_HINT = 'Each invite waits in their Pending until they say yes. People who switched off private messages do not get it. Anyone who joins can read what the group has said so far.';
-    Actions.openInvitePicker = function (gid) {
-        invitePick = { gid, chosen: new Set(), all: SkateChat.inviteCandidates(gid), mode: 'invite' };
-        $('invite-pick-title').textContent = 'Invite people';
-        $('invite-pick-hint').textContent = INVITE_HINT;
-        $('invite-pick-search').value = '';
-        Render.invitePicker();
-        Modal.open('invite-pick-modal');
-    };
-    Render.invitePicker = function () {
-        const q = $('invite-pick-search').value.trim().toLowerCase();
-        const list = $('invite-pick-list');
-        list.innerHTML = '';
-        const shown = invitePick.all.filter(c => !q || c.name.toLowerCase().includes(q));
-        const removing = invitePick.mode === 'remove';
-        if (!shown.length) list.appendChild(el('li', { class: 'conv-empty' }, [invitePick.all.length ? 'Nobody by that name.' : removing ? 'Nobody else is in this group yet.' : 'Nobody to invite yet. People you message, and people seen in the rooms, show up here.']));
-        shown.forEach(c => {
-            const id = `inv-${c.pk.slice(0, 16)}`;
-            const box = el('input', { type: 'checkbox', id, dataset: { pk: c.pk } });
-            box.checked = invitePick.chosen.has(c.pk);
-            list.appendChild(el('li', { class: 'invite-pick-row' }, [
-                box,
-                el('label', { for: id }, [el('span', { html: hueDot(c.pk) }), el('strong', {}, [c.name]), ' ', el('span', { class: 'pk-tag' }, [shortPk(c.pk)]), el('span', { class: 'invite-where' }, [c.where])])
-            ]));
-        });
-        const n = invitePick.chosen.size;
-        $('btn-invite-send').disabled = !n;
-        $('btn-invite-send').classList.toggle('danger', removing);
-        $('btn-invite-send').textContent = removing ? (n ? `Remove ${n}` : 'Remove') : (n ? `Send ${n} invite${n === 1 ? '' : 's'}` : 'Send invites');
-    };
-    /** v3.47: pick people to remove from a group I made (everyone else moves to its new key by themselves). */
-    Actions.openRemovePicker = function (gid) {
-        invitePick = { gid, chosen: new Set(), all: SkateChat.groupMembers(gid).map(x => ({ ...x, where: '' })), mode: 'remove' };
-        $('invite-pick-title').textContent = 'Remove people';
-        $('invite-pick-hint').textContent = 'Everyone else moves to a new key for this group by itself. Whoever you remove keeps what was already said but sees nothing new. Old invite links stop working.';
-        $('invite-pick-search').value = '';
-        Render.invitePicker();
-        Modal.open('invite-pick-modal');
-    };
-
-    /** v3.46: New → Create a group: private (invite only) or public (listed for anyone). */
-    Actions.setGroupVis = function (vis) {
-        S.groupVis = vis === 'public' ? 'public' : 'private';
-        $$('#group-vis button').forEach(b => { const on = b.dataset.gvis === S.groupVis; b.classList.toggle('active', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
-        $('group-password-input').classList.toggle('hidden', S.groupVis === 'public');
-        $('group-vis-hint').textContent = S.groupVis === 'public'
-            ? 'Public: listed below for anyone using the app to find, join and read. Nobody moderates it. No password.'
-            : 'Private: only people you invite, or send the link to, can join. With a password, the link alone will not get anyone in.';
-    };
-    /** v3.46: the public groups list in New (one question to the relays, naming nobody). */
-    Actions.loadPublicGroups = async function () {
-        const wrap = $('discover-public');
-        wrap.innerHTML = '<p class="settings-hint">Looking for public groups…</p>';
-        if (!chatBooted) { wrap.innerHTML = '<p class="settings-hint">Open Chats to see public groups.</p>'; return; }
-        let listings = [];
-        try { listings = await SkateChat.fetchListings(); } catch { /* none */ }
-        S.listings = listings;
-        wrap.innerHTML = '';
-        if (!listings.length) { wrap.appendChild(el('p', { class: 'settings-hint' }, ['No public groups yet. Make the first one above.'])); return; }
-        listings.forEach(l => {
-            wrap.appendChild(el('div', { class: 'room-card public-group-card', dataset: { listing: l.gid } }, [
-                el('span', { class: 'room-emoji' }, ['🌐']),
-                el('div', { class: 'room-info' }, [el('div', { class: 'room-name' }, [l.name]), el('div', { class: 'room-desc' }, [`Listed ${SkateSettings.formatWhen(l.at)} · not moderated`])]),
-                l.joined ? el('span', { class: 'room-cta' }, ['✓ Joined']) : el('button', { class: 'btn-small btn-primary', type: 'button', dataset: { listJoin: l.gid } }, ['Join']),
-                el('button', { class: 'btn-icon room-leave', type: 'button', title: 'Hide this group on this device', 'aria-label': `Hide ${l.name}`, dataset: { listHide: l.gid } }, ['✕'])
-            ]));
-        });
-    };
-
-    Actions.sendCurrent = async function () {
-        const input = $('chat-input');
-        const text = input.value;
-        if (!text.trim()) return;
-        const at = SkateChat.getState(), ok = at.viewMode === 'dm' || okInChat(text, at.activeGroup);   // v3.54
-        if (ok !== true && !await ok) { input.focus(); return; }   // (kept private: the words stay in the box, ready to change)
-        if (S.editing) {
-            const ed = S.editing, draft = S.draftBeforeEdit || '', was = findMessage(at, ed.id)?.text;
-            S.editing = null;
-            input.value = draft;
-            S.draftBeforeEdit = '';
-            input.style.height = '';
-            $('chat-reply-bar').classList.add('hidden');
-            if (text.trim() === String(was || '').trim()) return;
-            if (await SkateChat.editMessage(ed.kind, ed.convId, ed.id, text)) return;
-            // v3.56: refused, or it did not go out: the new words are still there to change (not if something else was begun meanwhile)
-            const key = `${ed.kind === 'dm' ? 'dm' : 'g'}:${ed.convId}`, m = S.boxFor === key ? findMessage(SkateChat.getState(), ed.id) : null;
-            if (!m || S.editing || S.replyTos.length || input.value !== draft) return;
-            if (m.deleted) return giveBack(key, text);
-            Actions.startEdit(m, ed.kind, ed.convId);
-            input.value = text;
-            input.dispatchEvent(new Event('input'));
-            return;
-        }
-        input.value = '';
-        input.style.height = '';
-        const replies = S.replyTos.slice(), reply = replies.map(r => r.id);
-        Actions.clearReply();
-        const s = SkateChat.getState(), key = s.viewMode === 'dm' ? 'dm:' + s.activeDmRecipient : 'g:' + s.activeGroup?.id;
-        S.followNext = true;                 // v3.49.1: what you send shows, wherever you had scrolled to
-        const r = s.viewMode === 'dm' ? await SkateChat.sendDm(text, reply.length ? reply : null) : await SkateChat.sendMessage(text, reply.length ? reply : null);
-        if (r === null) giveBack(key, text, replies);         // v3.56: refused: your words come back (they were gone)
-    };
-
-    function findMessage(chatState, mid) {
-        const pool = chatState.viewMode === 'dm'
-            ? chatState.activeDmThread?.messages
-            : chatState.activeGroup?.messages;
-        return SkateChat.msgById(pool, mid);
-    }
-
-    Actions.scrollToMsg = function (mid) {
-        const node = document.querySelector(`.chat-msg[data-mid="${CSS.escape(mid)}"]`);
-        if (!node) return SkateUI.toast('That message isn\'t loaded anymore', 'info', 2000);
-        flash(node);
-    };
-
-    /* ---------- Share picker ---------- */
-    Actions.openSharePicker = async function (ctx) {
-        try { await Actions.bootCommunity(); } catch { return; }
-        S.shareCtx = ctx;
-        Render.sharePicker(ctx);
-        Modal.open('share-modal');
-    };
-    Actions.doShare = async function (dest) {
-        const ctx = S.shareCtx;
-        if (!ctx) return;
-        Modal.close('share-modal');
-        S.shareCtx = null;
-        if (ctx.type === 'program') await SkateChat.shareProgram(ctx.payload, dest);
-        else await SkateChat.shareGuide(ctx.payload, dest);
+        if (chatView) chatView.setTextSize(v);   // v4.0: the chat sizes all its words by it (its own element and what floats above the page)
     };
 
     /* ---------- Invites + router ---------- */
@@ -5505,7 +4424,7 @@ window.SkateApp = (() => {
         if (hash === 'hq') { Actions.openGate(); return; }
         // an invite link needs the chat code to be parsed (and then joined)
         if (/^(i=|j=)/.test(hash) || /^[0-9a-f]{32,}$/i.test(hash)) {
-            try { await loadCommunityCode(); } catch { SkateUI.toast('Could not load the chat code for this invite. Try again online.', 'error', 4000); return; }
+            try { await loadCommunityCode(); await mountChat(); } catch { SkateUI.toast('Could not load the chat code for this invite. Try again online.', 'error', 4000); return; }
         }
         for (const r of CFG.routes) {
             if (r.prefix && hash.startsWith(r.prefix)) {
@@ -5527,85 +4446,6 @@ window.SkateApp = (() => {
     Actions.clearHash = function () {
         lastRoutedHash = null;
         history.replaceState(null, '', baseUrl());
-    };
-
-    Actions.showInvite = function (invite) {
-        const g = window.SkateChat && SkateChat.booted ? SkateChat.groupOf(invite) : null;
-        if (g && g.joined) {                                  // v3.56: the link of a group you are in: straight to it (it asked you to join again)
-            Actions.clearHash();
-            Actions.ensureSectionVisible('showChats');
-            Actions.switchView('chats');
-            return Actions.openConversation('group', g.joined);
-        }
-        S.pendingInvite = invite;
-        $('invite-name').textContent = invite.name || 'Skating Group';
-        $('invite-error').textContent = '';
-        $('invite-pw-input').value = '';
-        $('invite-pw-field').classList.toggle('hidden', invite.mode !== 'password');
-        Modal.open('invite-modal');
-        if (invite.mode === 'password') setTimeout(() => $('invite-pw-input').focus(), 60);
-    };
-
-    Actions.confirmInvite = async function () {
-        const inv = S.pendingInvite;
-        if (!inv) return;
-        const btn = $('btn-invite-join');
-        btn.disabled = true;
-        try {
-            // invite link on a chats-hidden install: make chats visible and
-            // wait for the community stack before joining
-            Actions.ensureSectionVisible('showChats');
-            await Actions.bootCommunity();
-            await SkateChat.acceptInvite(inv, $('invite-pw-input').value || null);
-            S.pendingInvite = null;
-            Modal.close('invite-modal');
-            Actions.clearHash();
-            Actions.ensureSectionVisible('showChats');
-            S.chatOpen = true;
-            Actions.switchView('chats');
-            Actions.focusChatInput();
-        } catch (e) {
-            $('invite-error').textContent = e.message || 'Could not join';
-        }
-        btn.disabled = false;
-    };
-
-    /** v3.53: a group's card: one tap and you are in (v3.54: no second window asking the same; only a password has to be asked for). */
-    Actions.openGroupCard = async function (inv) {
-        const g = SkateChat.groupOf(inv);
-        if (!g) return;
-        if (g.locked) return Actions.showInvite({ ...inv, name: g.name });
-        if (!g.joined) {
-            try { await (g.room ? SkateChat.joinPublicRoom(g.room) : SkateChat.acceptInvite({ ...inv, name: g.name })); }
-            catch (e) { return SkateUI.toast(e.message || 'Could not join', 'error'); }
-        }
-        Actions.openConversation('group', g.joined || g.gid);
-    };
-
-    /* ---------- v3.54: a private group's link, about to be said where everyone can read it ---------- */
-    let posting = null;                                       // whoever waits for the answer
-    function answerPost(yes) { const then = posting; posting = null; Modal.close('linkwarn-modal'); if (then) then(yes); }
-    /**
-     * May these words be posted in a place open to everyone (`place`: "General Chat is", "Guides are")? true at once when
-     * there is nothing to ask; else a promise of the answer. Whoever sees a group's link can join it and read it, so a
-     * private group's is asked about, once, in plain words. Keeping it private leaves what was written where it was.
-     */
-    Actions.okToPost = function (text, place) {
-        const names = SkateChat.privateLinks(text).map(l => l.name);
-        if (!names.length) return true;
-        answerPost(false);
-        const all = names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-        $('linkwarn-text').textContent = `${place} open to everyone. With this link, anyone could join ${all} and read ${names.length < 2 ? 'its' : 'their'} messages.`;
-        Modal.open('linkwarn-modal');
-        setTimeout(() => $('btn-linkwarn-no').focus(), 60);   // (a second Enter keeps it private)
-        return new Promise((r) => { posting = r; });
-    };
-    /** The same for a conversation: only the main rooms and public groups are open to everyone. */
-    const okInChat = (text, conv) => (conv && (conv.isPublic || conv.listed) ? Actions.okToPost(text, `${conv.name} is`) : true);
-    Actions.dismissInvite = function () {
-        S.pendingInvite = null;
-        Modal.close('invite-modal');
-        Actions.clearHash();
     };
 
     Actions.openSettings = function () {
@@ -5690,6 +4530,7 @@ window.SkateApp = (() => {
         const t = themeSetting();
         const dark = t === 'dark' || (t === 'system' && !!systemDark?.matches);
         document.body.classList.toggle('dark-mode', dark);
+        if (chatView) chatView.setTheme(dark ? 'dark' : 'light');   // v4.0: the chat has its own light and dark (chat/ui/chat.css): told each time
         // keep the browser/OS chrome (PWA status bar, mobile URL bar) in step
         const meta = document.querySelector('meta[name="theme-color"]');
         if (meta) meta.content = dark ? '#17222d' : '#ffffff';   // = the top bar, so the status bar and the bar read as one slab
@@ -5766,7 +4607,7 @@ window.SkateApp = (() => {
     };
     let runningSignature = null, lastUpdateCheck = 0, updateSnoozedUntil = 0;
     const pageLoadedAt = Date.now();
-    const unsavedDraft = () => !!(($('chat-input') && $('chat-input').value.trim()) || ($('devchat-input') && $('devchat-input').value.trim()) || ($('guide-body-input') && $('guide-body-input').value.trim()));
+    const unsavedDraft = () => !!((chatView && chatView.Actions.hasDraft()) || ($('devchat-input') && $('devchat-input').value.trim()) || ($('guide-body-input') && $('guide-body-input').value.trim()));
     Actions.checkForUpdate = async function ({ force = false } = {}) {
         const now = Date.now();
         if (!force && now - lastUpdateCheck < 10 * 60000) return null;
@@ -6220,307 +5061,7 @@ window.SkateApp = (() => {
             }]
         ]);
 
-        // ---- Chats — list ----
-        $('btn-discover').onclick = () => { Modal.open('discover-modal'); Actions.loadPublicGroups(); };
-        delegate($('conversation-list'), [
-            // v3.46: Pending's buttons
-            ['[data-invite-join]', async (b, e) => {
-                e.stopPropagation();
-                try {
-                    const r = await SkateChat.acceptGroupInvite(b.dataset.inviteJoin);
-                    if (r && r.groupId) { S.chatFilter = 'all'; Actions.openConversation('group', r.groupId); }
-                } catch (err) { SkateUI.toast(err.message, 'error', 3500); }
-            }],
-            ['[data-invite-no]', (b, e) => { e.stopPropagation(); SkateChat.declineGroupInvite(b.dataset.inviteNo); }],
-            ['[data-req-yes]', (b, e) => { e.stopPropagation(); SkateChat.acceptRequest(b.dataset.reqYes); SkateUI.toast('Accepted. It is in your conversations now.', 'success', 2500); }],
-            ['[data-req-no]', (b, e) => { e.stopPropagation(); SkateChat.declineRequest(b.dataset.reqNo); }],
-            ['[data-block]', (b, e) => {
-                e.stopPropagation();
-                if (confirm(`Block ${b.dataset.name || 'this person'}? Their requests and invites go, nothing new from them reaches you, and their messages in rooms are hidden. You can unblock them in Settings (muted people).`)) SkateChat.block(b.dataset.block);
-            }],
-            ['.conv-item[data-invite]', () => { /* an invite card: its buttons do the work */ }],
-            ['.conv-item', (row) => Actions.openConversation(row.dataset.kind, row.dataset.id)]
-        ]);
-
-        // ---- Chats — conversation ----
-        $('btn-back').onclick = Actions.backToList;
-        $('btn-chat-menu').onclick = e => {
-            e.stopPropagation();
-            const s = SkateChat.getState();
-            Popover.open($('btn-chat-menu'), Menus.conversation(), s.viewMode === 'dm' ? (s.activeDmThread?.name || 'Conversation') : (s.activeGroup?.name || 'Conversation'));
-        };
-        $('btn-send').onclick = Actions.sendCurrent;
-        $('chat-input').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); Actions.sendCurrent(); } };
-        $('chat-input').oninput = () => { const ta = $('chat-input'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; };
-        $('btn-reply-cancel').onclick = Actions.clearReply;
-        // v3.48: stickers, polls, pins, search
-        $('btn-chat-sticker').onclick = () => { if (window.SkateStickers) Actions.openStickers(); };
-        $('btn-poll-close').onclick = () => Modal.close('poll-modal');
-        $('btn-poll-add').onclick = () => { Actions.pollAdd(); Actions.pollCheck(); };
-        $('poll-modal').addEventListener('input', () => Actions.pollCheck());
-        $('btn-poll-send').onclick = () => Actions.sendPoll();
-        $('btn-pin-jump').onclick = () => { const mid = $('chat-pin-bar').dataset.mid; if (mid) Actions.scrollToMsg(mid); };
-        $('btn-pin-x').onclick = () => { const st = SkateChat.getState(); SkateChat.unpin(st.viewMode === 'dm' ? 'dm' : 'group', st.viewMode === 'dm' ? st.activeDmRecipient : st.activeGroup?.id); };
-        $('chat-search-input').addEventListener('input', () => Actions.searchRun());
-        $('chat-search-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); Actions.searchStep(e.shiftKey ? 1 : -1); } else if (e.key === 'Escape') Actions.closeSearch(); });
-        $('btn-search-prev').onclick = () => Actions.searchStep(-1);
-        $('btn-search-next').onclick = () => Actions.searchStep(1);
-        $('btn-search-close').onclick = () => Actions.closeSearch();
-        $('chat-reply-chips').addEventListener('click', (e) => { const b = e.target.closest('[data-unreply]'); if (b) Actions.unReply(b.dataset.unreply); });   // v3.47
-        // v3.46: a conversation waiting in Pending
-        const reqPk = () => SkateChat.getState().activeDmRecipient;
-        $('btn-req-accept').onclick = () => { const pk = reqPk(); if (pk) SkateChat.acceptRequest(pk); Actions.focusChatInput(); };
-        $('btn-closed-delete').onclick = () => {                   // v3.47
-            const g = SkateChat.getState().activeGroup;
-            if (g && confirm(`Delete ${g.name} from this device?`)) { SkateChat.leaveGroup(g.id); Actions.backToList(); }
-        };
-        $('btn-req-delete').onclick = () => { const pk = reqPk(); if (pk && confirm('Delete this request? Nothing is sent to them.')) { SkateChat.declineRequest(pk); Actions.backToList(); } };
-        $('btn-req-block').onclick = () => {
-            const st = SkateChat.getState(), pk = st.activeDmRecipient;
-            if (pk && confirm(`Block ${st.activeDmThread?.name || 'this person'}? Nothing new from them reaches you, and their messages in rooms are hidden.`)) { SkateChat.block(pk); Actions.backToList(); }
-        };
-        // v3.46: the invite picker
-        $('btn-invite-pick-close').onclick = () => Modal.close('invite-pick-modal');
-        $('invite-pick-search').oninput = () => Render.invitePicker();
-        $('invite-pick-list').addEventListener('change', (e) => {
-            const box = e.target.closest('input[type=checkbox]');
-            if (!box) return;
-            const most = invitePick.mode === 'remove' ? 20 : 25;
-            if (box.checked && invitePick.chosen.size >= most) { box.checked = false; SkateUI.toast(`Up to ${most} at a time.`, 'info', 2500); return; }
-            if (box.checked) invitePick.chosen.add(box.dataset.pk); else invitePick.chosen.delete(box.dataset.pk);
-            Render.invitePicker();
-        });
-        $('btn-invite-send').onclick = async () => {
-            const btn = $('btn-invite-send');
-            if (invitePick.mode === 'remove') {                  // v3.47
-                const chosen = [...invitePick.chosen];
-                const names = invitePick.all.filter(x => invitePick.chosen.has(x.pk)).map(x => x.name);
-                const list = names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-                if (!confirm(`Remove ${list}?\n\nEveryone else moves to a new key for this group by itself. ${list} will keep what was said before but see nothing new.`)) return;
-                btn.disabled = true; btn.textContent = 'Removing…';
-                try {
-                    const r = await SkateChat.removeMembers(invitePick.gid, chosen);
-                    Modal.close('invite-pick-modal');
-                    if (r) SkateUI.toast(`Removed. ${r.moved ? `${r.moved} ${r.moved === 1 ? 'person moves' : 'people move'} to the new key with you.` : 'Nobody else was in it.'}`, 'success', 4000);
-                } catch (e) { SkateUI.toast(e.message, 'error', 4000); Render.invitePicker(); }
-                return;
-            }
-            btn.disabled = true; btn.textContent = 'Sending…';
-            const n = await SkateChat.sendInvites(invitePick.gid, [...invitePick.chosen]);
-            Modal.close('invite-pick-modal');
-            SkateUI.toast(n ? `Invite${n === 1 ? '' : 's'} sent (${n}). They wait in Pending until each person says yes.` : 'The invites did not reach the relays. Try again.', n ? 'success' : 'error', 4000);
-        };
-        // v3.46: New: private or public, and the public groups list
-        $$('#group-vis button').forEach(b => { b.onclick = () => Actions.setGroupVis(b.dataset.gvis); });
-        Actions.setGroupVis('private');
-        delegate($('discover-public'), [
-            ['[data-list-join]', async (b) => {
-                const l = (S.listings || []).find(x => x.gid === b.dataset.listJoin);
-                try {
-                    const { groupId } = SkateChat.joinListed(l);
-                    Modal.close('discover-modal');
-                    S.chatOpen = true;
-                    Actions.switchView('chats');
-                    Actions.openConversation('group', groupId);
-                } catch (err) { SkateUI.toast(err.message, 'error', 3500); }
-            }],
-            ['[data-list-hide]', (b) => { SkateChat.hideListing(b.dataset.listHide); b.closest('.public-group-card')?.remove(); }]
-        ]);
-        // v3.45: a photo in a DM (shrunk on the device first, like the feedback sheet's), from the button or a paste
-        const photoTarget = () => {
-            const st = SkateChat.getState();
-            if (st.viewMode === 'dm') return st.activeDmRecipient && !st.activeIsRequest ? { kind: 'dm', id: st.activeDmRecipient, st } : null;
-            return st.activeGroup && !st.activeGroup.isPublic ? { kind: 'group', id: st.activeGroup.id, st } : null;   // v3.46: custom groups, not the default rooms
-        };
-        const sendPhoto = async (file) => {
-            const t = photoTarget();
-            if (!file || !t) return;
-            if (!/^image\//.test(file.type)) { SkateUI.toast('Photos only. For a video, paste a link.', 'info', 3000); return; }
-            let dataUrl;
-            try { dataUrl = await SkateDev.shrink(file); } catch (e) { SkateUI.toast(e.message, 'error', 4000); return; }
-            const re = S.replyTos.map(r => r.id);              // v3.47: a photo answers what the reply bar holds
-            if (re.length) Actions.clearReply();
-            S.followNext = true;
-            const ok = t.kind === 'dm'
-                ? await SkateChat.sendDmImage(t.id, dataUrl, { toName: t.st.activeDmThread?.name, fromName: t.st.myName, re })
-                : await SkateChat.sendGroupImage(t.id, dataUrl, re);
-            if (!ok) SkateUI.toast('The photo did not reach the relays. Try again.', 'error', 3500);
-        };
-        $('btn-chat-photo').onclick = () => $('chat-photo-file').click();
-        $('chat-photo-file').onchange = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; sendPhoto(f); };
-        $('chat-input').addEventListener('paste', (e) => {
-            if (!photoTarget()) return;
-            const item = [...(e.clipboardData?.items || [])].find(i => i.kind === 'file' && /^image\//.test(i.type));
-            if (item) { e.preventDefault(); sendPhoto(item.getAsFile()); }
-        });
-        // v3.45: who reacted. A pointer that hovers gets a card above the chip; a finger holding a chip gets it too
-        // (a quick tap still adds or takes back your reaction)
-        const showTip = (chip) => ReactTip.show(chip);
-        const hideTip = () => ReactTip.hide();
-        const msgsEl = $('chat-messages');
-        // v3.48: a sticker whose picture cannot be had (offline, never fetched) shows the words it came with
-        msgsEl.addEventListener('error', (e) => {
-            const im = e.target;
-            if (!(im instanceof HTMLImageElement) || !im.classList.contains('sticker')) return;
-            const words = document.createElement('span');
-            words.className = 'sticker-words';
-            words.textContent = im.dataset.words || im.alt;
-            im.closest('.chat-msg')?.classList.remove('sticker-msg');
-            im.replaceWith(words);
-        }, true);
-        msgsEl.addEventListener('mouseover', (e) => { const chip = e.target.closest('.react-chip'); if (chip && matchMedia('(hover: hover)').matches) showTip(chip); });
-        msgsEl.addEventListener('mouseout', (e) => { if (e.target.closest('.react-chip') && !e.relatedTarget?.closest?.('.react-chip')) hideTip(); });
-        msgsEl.addEventListener('scroll', hideTip, { passive: true });
-        let holdTimer = null;
-        msgsEl.addEventListener('touchstart', (e) => {
-            S.heldChip = null;                       // a hold only swallows the tap that ends it
-            const chip = e.target.closest('.react-chip');
-            if (!chip) return;
-            clearTimeout(holdTimer);
-            holdTimer = setTimeout(() => { S.heldChip = chip; showTip(chip); setTimeout(hideTip, 2600); }, 450);
-        }, { passive: true });
-        const letGo = () => clearTimeout(holdTimer);
-        msgsEl.addEventListener('touchend', letGo, { passive: true });
-        msgsEl.addEventListener('touchmove', letGo, { passive: true });
-        $('jump-pill').onclick = () => {
-            const msgs = $('chat-messages');
-            msgs.scrollTop = msgs.scrollHeight;
-            S.jumpBase = S.lastVisibleCount;
-            $('jump-pill').classList.add('hidden');
-        };
-        $('chat-messages').addEventListener('scroll', () => {
-            const msgs = $('chat-messages');
-            S.chatAtBottom = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 4;   // v3.49.1
-            if (S.chatAtBottom) {
-                S.jumpBase = S.lastVisibleCount;
-                $('jump-pill').classList.add('hidden');
-            }
-        }, { passive: true });
-        delegate($('members-list'), [
-            ['.member-chip', (chip, e) => { e.stopPropagation(); Popover.open(chip, Menus.user(chip.dataset.pk, chip.dataset.name), chip.dataset.name || 'Skater'); }]
-        ]);
-        delegate($('chat-messages'), [
-            ['a', () => { /* links behave like links */ }],
-            // v3.48: a vote on a poll, "I'm going" on a shared session (before the message's own menu)
-            ['[data-vote]', (b, e) => {
-                e.stopPropagation();
-                const st = SkateChat.getState(), node = b.closest('.chat-msg'), mid = node?.dataset.mid;
-                const kind = st.viewMode === 'dm' ? 'dm' : 'group', convId = kind === 'dm' ? st.activeDmRecipient : st.activeGroup?.id;
-                const m = findMessage(st, mid);
-                if (!m || m.type !== 'poll' || b.disabled) return;
-                const i = Number(b.dataset.vote), mine = new Set(m.votes?.[st.myPublicKey]?.picks || []);
-                const picks = m.data.multi ? (mine.has(i) ? [...mine].filter(x => x !== i) : [...mine, i]) : (mine.has(i) ? [] : [i]);
-                SkateChat.vote(kind, convId, mid, picks);
-            }],
-            ['[data-going-time]', (b, e) => { e.stopPropagation(); Actions.pickGoing(b); }],   // v3.50: the optional time
-            ['[data-going]', (b, e) => {
-                e.stopPropagation();
-                if (b.disabled) return;
-                const st = SkateChat.getState(), mid = b.closest('.chat-msg')?.dataset.mid;
-                const kind = st.viewMode === 'dm' ? 'dm' : 'group', convId = kind === 'dm' ? st.activeDmRecipient : st.activeGroup?.id;
-                SkateChat.setGoing(kind, convId, mid, b.dataset.going === '1');   // one tap, never a forced choice
-            }],
-            ['[data-load-earlier]', async (b, e) => {
-                e.stopPropagation();
-                const st = SkateChat.getState();
-                const kind = st.viewMode === 'dm' ? 'dm' : 'group';
-                const id = kind === 'dm' ? st.activeDmRecipient : st.activeGroup?.id;
-                const msgs = $('chat-messages');
-                const h = msgs.scrollHeight, top = msgs.scrollTop;
-                const added = await SkateChat.loadOlder(kind, id);
-                S.jumpBase += added;   // older history is not "new messages"
-                requestAnimationFrame(() => requestAnimationFrame(() => { msgs.scrollTop = top + (msgs.scrollHeight - h); }));
-                if (!added) SkateUI.toast('That is all the history the relays still hold.', 'info', 2500);
-            }],
-            ['[data-gcard]', (b, e) => {                       // v3.53: the card of a group
-                e.stopPropagation();
-                const st = SkateChat.getState(), row = b.closest('.chat-msg'), m = row && findMessage(st, row.dataset.local || row.dataset.mid);
-                const link = m && SkateChat.groupLinks(m.text)[Number(b.dataset.gcard)];
-                if (link) Actions.openGroupCard(link.inv);
-            }],
-            ['[data-react]', (chip, e) => {
-                e.stopPropagation();
-                if (S.heldChip === chip) { S.heldChip = null; return; }   // v3.45: it was held to see who reacted
-                const st = SkateChat.getState();
-                const kind = st.viewMode === 'dm' ? 'dm' : 'group';
-                const id = kind === 'dm' ? st.activeDmRecipient : st.activeGroup?.id;
-                const mid = chip.closest('.chat-msg')?.dataset.mid;
-                if ((kind === 'dm' && st.activeIsRequest) || (kind === 'group' && st.activeGroup?.closed)) return;   // v3.51
-                if (mid) SkateChat.react(kind, id, mid, chip.dataset.react);
-            }],
-            ['[data-open-program]', (n) => { Actions.switchView('programs'); Actions.focusProgram(n.dataset.openProgram); }],
-            ['[data-open-guide]', (n) => Actions.openGuide(n.dataset.openGuide)],
-            ['.reply-ref[data-ref]', (n) => Actions.scrollToMsg(n.dataset.ref)],
-            ['.sender[data-pk]', (n, e) => { e.stopPropagation(); Popover.open(n, Menus.user(n.dataset.pk, n.dataset.name), n.dataset.name || 'Skater'); }],
-            // v3.49.1: a message's menu opens from the message itself; the empty row beside it is just space
-            ['.chat-msg .bubble', (bubble, e) => {
-                const msgEl = bubble.closest('.chat-msg');
-                const st = SkateChat.getState();
-                const m = msgEl && findMessage(st, msgEl.dataset.local || msgEl.dataset.mid);
-                if (!m) return;
-                e.stopPropagation();
-                Popover.open(bubble, Menus.message(m, st), m.mine ? 'Your message' : `${m.from || 'Skater'}'s message`);
-            }]
-        ]);
-
-        // ---- Discover modal ----
-        $('btn-discover-close').onclick = () => Modal.close('discover-modal');
-        delegate($('discover-rooms'), [
-            ['[data-leave]', (leave) => {
-                if (confirm(`Leave ${leave.dataset.roomName}?`)) SkateChat.leaveGroup(leave.dataset.leave);
-            }],
-            ['.room-card', async (card) => {
-                try {
-                    await SkateChat.joinPublicRoom(card.dataset.room);
-                    Modal.close('discover-modal');
-                    S.chatOpen = true;
-                    Actions.switchView('chats');
-                    Actions.focusChatInput();
-                } catch (err) { SkateUI.toast(err.message, 'error'); }
-            }]
-        ]);
-        $('btn-create-group').onclick = async () => {
-            try {
-                const name = $('group-name-input').value.trim();
-                const listed = S.groupVis === 'public';
-                const password = listed ? null : ($('group-password-input').value.trim() || null);
-                if (!name) return SkateUI.toast('Give your group a name first', 'error', 2000);
-                const { invite, listing } = await SkateChat.createGroup({ name, password, listed });
-                if (listing) listing.then(ok => SkateUI.toast(ok ? `${name} is on the public list now.` : `${name} is made, but the public list did not take it. Rename it later to try again.`, ok ? 'success' : 'info', 4500));
-                $('group-name-input').value = ''; $('group-password-input').value = '';
-                Modal.close('discover-modal');
-                S.chatOpen = true;
-                Actions.switchView('chats');
-                if (invite) copyText(invite.url, invite.hasPassword
-                    ? 'Group created and the invite link copied. Friends will also need the password.'
-                    : 'Group created and the invite link copied.');
-            } catch (e) { SkateUI.toast(e.message, 'error'); }
-        };
-        $('btn-join-link').onclick = () => {
-            const raw = $('join-link-input').value.trim();
-            if (!raw) return;
-            const hashPart = raw.includes('#') ? raw.slice(raw.indexOf('#') + 1) : raw;
-            const inv = SkateChat.parseInviteHash(hashPart);
-            if (!inv) return SkateUI.toast('That does not look like a valid invite link', 'error');
-            $('join-link-input').value = '';
-            Modal.close('discover-modal');
-            Actions.showInvite(inv);
-        };
-
-        // ---- Invite modal ----
-        $('btn-invite-join').onclick = Actions.confirmInvite;
-        $('invite-pw-input').onkeypress = e => { if (e.key === 'Enter') Actions.confirmInvite(); };
-        $('btn-invite-cancel').onclick = Actions.dismissInvite;
-        $('btn-invite-close').onclick = Actions.dismissInvite;
-        $('btn-linkwarn-no').onclick = () => answerPost(false);
-        $('btn-linkwarn-post').onclick = () => answerPost(true);
-
-        // ---- Share modal ----
-        $('btn-share-close').onclick = () => { S.shareCtx = null; Modal.close('share-modal'); };
-        $('btn-share-discover').onclick = () => { Modal.close('share-modal'); Modal.open('discover-modal'); };
-        delegate($('share-dest-list'), [
-            ['.share-dest', (row) => Actions.doShare({ kind: row.dataset.kind, id: row.dataset.id, name: row.dataset.name })]
-        ]);
+        // (v4.0: the chat's own handlers are hung by its view when it mounts: chat/ui/view.js)
 
         // ---- Guides ----
         delegate($('guides-list'), [
@@ -6547,25 +5088,27 @@ window.SkateApp = (() => {
         $('btn-guide-comment').onclick = Actions.submitGuideComment;
         $('guide-comment-input').onkeypress = e => { if (e.key === 'Enter') Actions.submitGuideComment(); };
 
-        Modal.bindOverlays((id) => {
-            if (id === 'invite-modal') { S.pendingInvite = null; Actions.clearHash(); }
-            if (id === 'linkwarn-modal') answerPost(false);
-        });
+        Modal.bindOverlays();     // (v4.0: the chat's own windows are not in the page yet: its view binds them the same way when it mounts)
 
-        // Keyboard: 1-N switch views, Esc walks back (popover → modal → conversation)
+        // Keyboard: 1-N switch views, Esc walks back. v4.0: one thing closes at a time, the topmost. The chat's own
+        // layers (a menu, a sheet, its question) lie over everything: the chat is asked first. Then this page's own
+        // menu, then its own sheets, then what the chat has open in place (its search, a reply, the conversation).
+        // (ui.js closes the page's menu on Escape by itself, before this runs: whether one was open is noted on the
+        // way down, or the same press went on to close a sheet, or a conversation, as well.)
+        let menuWasOpen = false;
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') menuWasOpen = Popover.isOpen(); }, true);
         document.addEventListener('keydown', e => {
             if (e.key === 'Escape') {
-                if (Popover.isOpen()) return Popover.close();
-                if (posting) return answerPost(false);        // (it may stand over the poll maker)
+                if (chatView && chatView.hasOpenLayer()) { chatView.handleEscape(); return; }
+                if (menuWasOpen || Popover.isOpen()) { menuWasOpen = false; return Popover.close(); }
                 const modal = Modal.any();
-                if (modal) {
-                    modal.classList.add('hidden');
-                    if (modal.id === 'invite-modal') { S.pendingInvite = null; Actions.clearHash(); }
-                    return;
-                }
-                if (S.chatOpen && $('chats-panel').classList.contains('active')) return Actions.backToList();
+                if (modal) { modal.classList.add('hidden'); return; }
+                if (chatView) chatView.handleEscape();
                 return;
             }
+            // v4.0: while a menu, a sheet, a question or a photo of the chat's lies over the page, a key is the chat's (a
+            // photo's + and -, a menu's arrows) and no shortcut of the page: "1" switched to the schedule behind a question
+            if (chatView && chatView.hasOpenLayer()) return;
             if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
             const n = parseInt(e.key);
             const visibleViews = CFG.views.filter(viewVisible);

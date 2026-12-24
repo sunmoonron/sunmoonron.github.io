@@ -22,9 +22,9 @@
     <!-- theme-color matches the top bar in both themes (see applyTheme) so the iOS status bar and the bar read as one flat slab -->
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="TO Skating">
-    <link rel="stylesheet" href="assets/css/style.css?v=12">
-    <link rel="stylesheet" href="assets/css/style-additions.css?v=5">
-    <link rel="stylesheet" href="assets/css/style-v3.css?v=102">
+    <link rel="stylesheet" href="assets/css/style.css?v=13">
+    <link rel="stylesheet" href="assets/css/style-additions.css?v=6">
+    <link rel="stylesheet" href="assets/css/style-v3.css?v=103">
 </head>
 <body>
     <div class="app" id="app">
@@ -232,86 +232,11 @@
             <!-- Chats Panel (groups + DMs, unified) -->
             <div class="view-panel panel-chats chat-panel-view" id="chats-panel">
                 <div class="panel-title">Chats</div>
-
-                <!-- List mode -->
-                <div id="chats-list-mode" class="chats-list-mode">
-                    <div class="chats-list-header">
-                        <h3>Conversations</h3>
-                        <button class="btn-primary btn-small" id="btn-discover">＋ New</button>
-                    </div>
-                    <!-- Filter chips: generated from SkateConfig.chatFilters -->
-                    <div class="filter-row" id="chat-filters"></div>
-                    <ul class="conversation-list" id="conversation-list"></ul>
-                </div>
-
-                <!-- Conversation mode -->
-                <div id="chats-convo-mode" class="chats-convo-mode hidden">
-                    <div class="chat-header">
-                        <button class="btn-icon" id="btn-back" title="All conversations" aria-label="Back">←</button>
-                        <div class="chat-header-info">
-                            <h3 id="chat-title">…</h3>
-                            <div class="chat-status">
-                                <span id="chat-status-text">--</span>
-                            </div>
-                        </div>
-                        <button class="btn-icon" id="btn-chat-menu" title="Conversation options" aria-label="Conversation options">⋯</button>
-                    </div>
-
-                    <!-- v3.48: search this conversation, on this device -->
-                    <div class="chat-search-bar hidden" id="chat-search-bar" role="search">
-                        <input type="search" id="chat-search-input" placeholder="Search this chat" aria-label="Search this chat" autocomplete="off" enterkeyhint="search">
-                        <span id="chat-search-count" class="chat-search-count" aria-live="polite"></span>
-                        <button class="btn-icon" id="btn-search-prev" type="button" title="Earlier match" aria-label="Earlier match">↑</button>
-                        <button class="btn-icon" id="btn-search-next" type="button" title="Later match" aria-label="Later match">↓</button>
-                        <button class="btn-icon" id="btn-search-close" type="button" title="Close search" aria-label="Close search">✕</button>
-                    </div>
-                    <!-- v3.48: a pinned message -->
-                    <div class="chat-pin-bar hidden" id="chat-pin-bar">
-                        <button class="chat-pin-main" id="btn-pin-jump" type="button" title="Show the pinned message">📌 <span id="chat-pin-text"></span> <span class="chat-pin-until" id="chat-pin-until"></span></button>
-                        <button class="btn-icon" id="btn-pin-x" type="button" title="Unpin" aria-label="Unpin">✕</button>
-                    </div>
-                    <div class="chat-netbar hidden" id="chat-netbar" role="status">Offline: reconnecting to the relays. Messages you send now go out as soon as one is back.</div>
-
-                    <div class="members-bar hidden" id="members-bar">
-                        <span class="members-hint" title="Tap a member to message or mute them">Members</span>
-                        <div id="members-list"></div>
-                    </div>
-
-                    <div class="chat-messages" id="chat-messages"></div>
-                    <button class="jump-pill hidden" id="jump-pill">↓ New messages</button>
-
-                    <!-- who sees your text: public rooms may be cloud-filtered, private never leaves -->
-                    <div class="chat-privacy-hint hidden" id="chat-privacy-hint"></div>
-                    <div class="reply-bar hidden" id="chat-reply-bar">
-                        <span id="chat-reply-label"></span>
-                        <button class="btn-icon" id="btn-reply-cancel" title="Cancel reply">✕</button>
-                        <div class="reply-chips hidden" id="chat-reply-chips"></div>
-                    </div>
-                    <!-- v3.46: a conversation from someone not yet accepted (Pending): read it, then decide -->
-                    <!-- data-toast-floor (v3.57): notices stand on this bar instead of covering it (ui.js, placeToasts) -->
-                    <div class="chat-request-bar hidden" id="chat-request-bar" role="region" aria-label="Message request" data-toast-floor>
-                        <p id="chat-request-text"></p>
-                        <div class="pending-actions">
-                            <button class="btn-primary btn-small" id="btn-req-accept" type="button">Accept</button>
-                            <button class="btn-small" id="btn-req-delete" type="button">Delete</button>
-                            <button class="btn-small danger" id="btn-req-block" type="button">Block</button>
-                        </div>
-                    </div>
-                    <!-- v3.47: a group this device was removed from, or that moved on without it: read only -->
-                    <div class="chat-request-bar hidden" id="chat-closed-bar" role="region" aria-label="Group closed" data-toast-floor>
-                        <p id="chat-closed-text"></p>
-                        <div class="pending-actions">
-                            <button class="btn-small" id="btn-closed-delete" type="button">Delete this chat</button>
-                        </div>
-                    </div>
-                    <div class="chat-input-bar" id="chat-input-bar" data-toast-floor>
-                        <button class="hidden" id="btn-chat-photo" type="button" title="Send a photo" aria-label="Send a photo">📷</button>
-                        <button class="hidden" id="btn-chat-sticker" type="button" title="Send a sticker" aria-label="Send a sticker">🐦</button>
-                        <input type="file" id="chat-photo-file" accept="image/*" hidden>
-                        <textarea id="chat-input" rows="1" maxlength="500" placeholder="Type a message…" enterkeyhint="send" aria-label="Message"></textarea>
-                        <button id="btn-send" title="Send">➤</button>
-                    </div>
-                </div>
+                <!-- v4.0: the chat itself (the list of conversations, the conversation, its windows) is not in this page any more.
+                     chat/ui/view.js puts it here the first time the chat is wanted, with the ids and classes it always had, and
+                     chat/ui/chat.css styles it (app.js: mountChat). Until then this line says what is happening: "Loading chat…",
+                     or that it could not load, with a way to try again. -->
+                <ul class="chat-wait" id="chat-wait"></ul>
             </div>
         </div>
     </div>
@@ -497,40 +422,9 @@
     </div>
 
     <!-- Rinks and map: one view for the map, distances and your rinks -->
-    <!-- Discover / new conversation modal -->
-    <div class="modal-overlay hidden" id="discover-modal">
-        <div class="modal">
-            <div class="modal-header">
-                <h3>New conversation</h3>
-                <button class="btn-icon" id="btn-discover-close" aria-label="Close">✕</button>
-            </div>
-            <h4 class="modal-sub">Public rooms</h4>
-            <div id="discover-rooms"></div>
-            <hr class="modal-hr">
-            <h4 class="modal-sub">Create a group</h4>
-            <div class="create-group-card">
-                <input type="text" id="group-name-input" placeholder="Group name" maxlength="40">
-                <div class="seg-control group-vis" id="group-vis" role="radiogroup" aria-label="Who can join">
-                    <button type="button" data-gvis="private" class="active" role="radio" aria-checked="true">🔒 Private</button>
-                    <button type="button" data-gvis="public" role="radio" aria-checked="false">🌐 Public</button>
-                </div>
-                <input type="text" id="group-password-input" placeholder="Password (optional)" autocomplete="off">
-                <p class="settings-hint" id="group-vis-hint">Private: only people you invite, or send the link to, can join. With a password, the link alone will not get anyone in.</p>
-                <button class="btn-primary" id="btn-create-group">Create group</button>
-            </div>
-            <hr class="modal-hr">
-            <h4 class="modal-sub">Public groups</h4>
-            <p class="settings-hint public-disclaimer">Made by people using the app and listed for anyone to join. Nobody moderates them: anyone can join and read everything posted there. ✕ hides one on this device.</p>
-            <div id="discover-public"></div>
-            <hr class="modal-hr">
-            <h4 class="modal-sub">Join with an invite link</h4>
-            <div class="settings-inline">
-                <input type="text" id="join-link-input" placeholder="Paste an invite link…">
-                <button class="btn-primary" id="btn-join-link">Join</button>
-            </div>
-        </div>
-    </div>
-
+    <!-- v4.0: the chat's own windows (new conversation, invite people, poll, group invite, the question about a private link,
+         share) are put into the page by chat/ui/view.js when the chat is first wanted: New conversation before the window
+         below, the others after it, where each stood. -->
     <!-- v3.46: a password for the backup (export), or to open a locked one (import) -->
     <div class="modal-overlay hidden" id="backup-pw-modal">
         <div class="modal">
@@ -549,83 +443,6 @@
         </div>
     </div>
 
-    <!-- v3.46: pick people to invite to a group -->
-    <div class="modal-overlay hidden" id="invite-pick-modal">
-        <div class="modal">
-            <div class="modal-header">
-                <h3 id="invite-pick-title">Invite people</h3>
-                <button class="btn-icon" id="btn-invite-pick-close" aria-label="Close">✕</button>
-            </div>
-            <input type="search" id="invite-pick-search" placeholder="Search names" aria-label="Search names" autocomplete="off">
-            <ul class="invite-pick-list" id="invite-pick-list"></ul>
-            <p class="settings-hint" id="invite-pick-hint">Each invite waits in their Pending until they say yes. People who switched off private messages do not get it. Anyone who joins can read what the group has said so far.</p>
-            <button class="btn-primary" id="btn-invite-send" disabled>Send invites</button>
-        </div>
-    </div>
-
-    <!-- v3.48: make a poll -->
-    <div class="modal-overlay hidden" id="poll-modal">
-        <div class="modal">
-            <div class="modal-header">
-                <h3>Make a poll</h3>
-                <button class="btn-icon" id="btn-poll-close" aria-label="Close">✕</button>
-            </div>
-            <input type="text" id="poll-q" maxlength="140" placeholder="Ask something, like: Which rink on Saturday?" aria-label="Question" autocomplete="off">
-            <div id="poll-opts" class="poll-opts-edit"></div>
-            <button class="btn-small" id="btn-poll-add" type="button">+ Add an answer</button>
-            <label class="fcheck"><input type="checkbox" id="poll-multi"><span class="fcheck-label">People can pick more than one</span></label>
-            <button class="btn-primary" id="btn-poll-send" type="button" disabled>Send poll</button>
-        </div>
-    </div>
-
-    <!-- Invite confirmation modal (no more silent autojoin) -->
-    <div class="modal-overlay hidden" id="invite-modal">
-        <div class="modal">
-            <div class="modal-header">
-                <h3>Group invite</h3>
-                <button class="btn-icon" id="btn-invite-close" aria-label="Close">✕</button>
-            </div>
-            <p>You've been invited to join:</p>
-            <p class="invite-name" id="invite-name">Skating Group</p>
-            <div class="settings-field hidden" id="invite-pw-field">
-                <span>This group is password-protected</span>
-                <input type="password" id="invite-pw-input" placeholder="Group password" autocomplete="off">
-            </div>
-            <p class="settings-hint invite-error" id="invite-error"></p>
-            <div class="settings-inline">
-                <button class="btn-primary" id="btn-invite-join">Join group</button>
-                <button id="btn-invite-cancel">Not now</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- v3.54: a private group's link, about to be posted where everyone can read it (app.js: Actions.okToPost) -->
-    <div class="modal-overlay hidden" id="linkwarn-modal">
-        <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="linkwarn-title" aria-describedby="linkwarn-text">
-            <div class="modal-header"><h3 id="linkwarn-title">Post this link here?</h3></div>
-            <p id="linkwarn-text"></p>
-            <div class="settings-inline">
-                <button class="btn-primary" id="btn-linkwarn-no" type="button">Keep it private</button>
-                <button id="btn-linkwarn-post" type="button">Post it</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Share destination picker -->
-    <div class="modal-overlay hidden" id="share-modal">
-        <div class="modal">
-            <div class="modal-header">
-                <h3 id="share-title">Share to…</h3>
-                <button class="btn-icon" id="btn-share-close" aria-label="Close">✕</button>
-            </div>
-            <ul class="conversation-list share-dest-list" id="share-dest-list"></ul>
-            <div class="chat-empty hidden" id="share-empty">
-                <p>No conversations yet. Join a room or start a group first.</p>
-                <button class="btn-primary" id="btn-share-discover">Browse rooms</button>
-            </div>
-        </div>
-    </div>
-
     <!-- Floating action popover (member / message actions) -->
     <div id="popover" class="popover hidden" role="menu"></div>
 
@@ -636,7 +453,7 @@
          app.js loads it on demand (COMMUNITY_SCRIPTS) the first time a
          community section, invite link or the feedback sheet needs it, and
          the service worker keeps it cache-first from then on. -->
-    <script src="projects/js/config.js?v=123"></script>
+    <script src="projects/js/config.js?v=124"></script>
     <script src="projects/js/settings.js?v=12"></script>
     <script src="projects/js/favorites.js?v=2"></script>
     <script src="projects/js/api.js?v=23"></script>
@@ -650,7 +467,7 @@
     <script src="projects/js/calendar2.js?v=9"></script>
     <script src="projects/js/map.js?v=15"></script>
     <script src="projects/js/tour.js?v=6"></script>
-    <script src="projects/js/app.js?v=127"></script>
+    <script src="projects/js/app.js?v=128"></script>
     <script src="projects/js/bird.js?v=12"></script>
     <script src="projects/js/refresh.js?v=5"></script>
 </body>

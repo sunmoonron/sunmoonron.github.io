@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const { test, expect, prepare } = require('./fixtures');
 const { world, N } = require('./relay-world');
 globalThis.NostrTools = N;
-const S = require('../projects/js/sealed.js');
+const S = require('./seal').seal;   // chat/core/seal.js, configured as the app configures it
 
 const hex = (b) => Buffer.from(b).toString('hex');
 const person = (name) => { const sk = N.generateSecretKey(); return { sk, pk: N.getPublicKey(sk), name }; };
@@ -60,7 +60,7 @@ test.describe('chat v3.47', () => {
         await openConv(a, 'dm', B.pk);
         const pick = async (id, item) => {
             await a.page.locator(`.chat-msg[data-mid="${id}"] .bubble`).click();
-            await a.page.locator('#popover .popover-item', { hasText: item }).click();
+            await a.page.locator('#sc-popover .popover-item', { hasText: item }).click();
         };
         await pick(one, 'Reply');
         await expect(a.page.locator('#chat-reply-label')).toHaveText('↩ Replying to Ben: one');
@@ -72,7 +72,7 @@ test.describe('chat v3.47', () => {
         await a.page.locator(`#chat-reply-chips [data-unreply="${three}"]`).click();             // ✕ takes one out
         await expect(a.page.locator('#chat-reply-chips .reply-chip')).toHaveCount(2);
         await a.page.locator(`.chat-msg[data-mid="${two}"] .bubble`).click();                    // the menu on one already in
-        await expect(a.page.locator('#popover .popover-item', { hasText: 'Take out of reply' })).toBeVisible();
+        await expect(a.page.locator('#sc-popover .popover-item', { hasText: 'Take out of reply' })).toBeVisible();
         await a.page.keyboard.press('Escape');
         await a.page.fill('#chat-input', 'yes to both');
         await a.page.keyboard.press('Enter');
@@ -127,7 +127,8 @@ test.describe('chat v3.47', () => {
         await join(b, `${base}#${hash.split('.').slice(0, 2).join('.')}`);                     // a link from before v3.47 (no maker in it)
         await join(c, invite.url);
         await join(e, invite.url);
-        expect(await b.page.evaluate((g) => SkateChat.getState().groups[g].owner || null, groupId)).toBe(null);
+        // (v4.0: the link names nobody, so who made the group is what its history says once that has been read through, and it goes on record then)
+        await expect.poll(() => b.page.evaluate((g) => SkateChat.getState().groups[g].owner || null, groupId), { timeout: 15000 }).toBe(A.pk);
         await expect.poll(() => b.page.evaluate((g) => SkateChat.ownerOf(g), groupId), { timeout: 15000 }).toBe(A.pk);   // from "Ann created the group"
         expect(await c.page.evaluate((g) => SkateChat.getState().groups[g].owner, groupId)).toBe(A.pk);
         await say(b, groupId, 'ben here'); await say(c, groupId, 'cal here'); await say(e, groupId, 'eve here');
@@ -138,18 +139,22 @@ test.describe('chat v3.47', () => {
         const idIn = (d, g, t) => d.page.evaluate(([id, x]) => SkateChat.getState().groups[id].messages.find(m => m.text === x && !m.localId)?.id, [g, t]);
         const benMsg = await idIn(a, groupId, 'ben here'), calMsg = await idIn(a, groupId, 'cal here');
         await a.page.locator(`.chat-msg[data-mid="${benMsg}"] .bubble`).click();
-        await a.page.locator('#popover .popover-item', { hasText: 'Reply' }).click();
+        await a.page.locator('#sc-popover .popover-item', { hasText: 'Reply' }).click();
         await a.page.locator(`.chat-msg[data-mid="${calMsg}"] .bubble`).click();
-        await a.page.locator('#popover .popover-item', { hasText: 'Add to reply' }).click();
+        await a.page.locator('#sc-popover .popover-item', { hasText: 'Add to reply' }).click();
         await a.page.setInputFiles('#chat-photo-file', { name: 'dot.png', mimeType: 'image/png', buffer: Buffer.from(PNG_1PX, 'base64') });
+        // v4.0: the photo waits above the box, the reply still over it; Send sends it as the answer
+        await expect(a.page.locator('#chat-staged img')).toBeVisible({ timeout: 15000 });
+        await expect(a.page.locator('#chat-reply-bar')).toBeVisible();
+        await a.page.click('#btn-send');
         await expect(a.page.locator('#chat-reply-bar')).toBeHidden();
         await expect.poll(() => b.page.evaluate((g) => (SkateChat.getState().groups[g]?.messages || []).filter(m => m.type === 'image').map(m => m.re || null), groupId), { timeout: 20000 }).toEqual([[benMsg, calMsg]]);
 
         // only the maker gets Remove people
         await openConv(b, 'group', groupId);
         await b.page.click('#btn-chat-menu');
-        await expect(b.page.locator('#popover .popover-item', { hasText: 'Invite people' })).toBeVisible();
-        await expect(b.page.locator('#popover .popover-item', { hasText: 'Remove people' })).toHaveCount(0);
+        await expect(b.page.locator('#sc-popover .popover-item', { hasText: 'Invite people' })).toBeVisible();
+        await expect(b.page.locator('#sc-popover .popover-item', { hasText: 'Remove people' })).toHaveCount(0);
         await b.page.keyboard.press('Escape');
 
         // Eve's phone is off for a while (what it knew stays on it)
@@ -158,13 +163,14 @@ test.describe('chat v3.47', () => {
 
         await openConv(a, 'group', groupId);
         await a.page.click('#btn-chat-menu');
-        await a.page.locator('#popover .popover-item', { hasText: 'Remove people' }).click();
+        await a.page.locator('#sc-popover .popover-item', { hasText: 'Remove people' }).click();
         await expect(a.page.locator('#invite-pick-title')).toHaveText('Remove people');
         await expect(a.page.locator('#invite-pick-list .invite-pick-row')).toHaveCount(3);      // Ben, Cal and Eve
         await a.page.locator('#invite-pick-list .invite-pick-row', { hasText: 'Cal' }).locator('input').check();
         await expect(a.page.locator('#btn-invite-send')).toHaveText('Remove 1');
-        a.page.once('dialog', (x) => x.accept());
         await a.page.click('#btn-invite-send');
+        await expect(a.page.locator('#sc-confirm-title')).toHaveText('Remove Cal?');             // v4.0: the chat's own question sheet, over the list of people
+        await a.page.click('#sc-confirm-ok');
         await expect(a.page.locator('#invite-pick-modal')).toBeHidden({ timeout: 15000 });
         const ids = await a.page.evaluate(() => Object.keys(SkateChat.getState().privateGroups));
         expect(ids).not.toContain(groupId);
@@ -197,8 +203,8 @@ test.describe('chat v3.47', () => {
         await expect.poll(() => texts(e2, newId), { timeout: 15000 }).toEqual(expect.arrayContaining(['just us now', 'Ann removed Cal']));
 
         // Cal deletes the closed chat; nothing is sent for it
-        c.page.once('dialog', (x) => x.accept());
         await c.page.click('#btn-closed-delete');
+        await c.page.click('#sc-confirm-ok');
         expect(await c.page.evaluate((g) => !!SkateChat.getState().groups[g], groupId)).toBe(false);
         for (const d of [a, b, c, e2]) await d.app.noErrors();
     });
@@ -306,7 +312,7 @@ test.describe('chat v3.47', () => {
             const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.95));
             const dt = new DataTransfer(); dt.items.add(new File([blob], 'x.jpg', { type: 'image/jpeg' }));
             const input = document.getElementById('chat-photo-file'); input.files = dt.files; input.dispatchEvent(new Event('change'));
-        });
+        }).then(async () => { await expect(a.page.locator('#chat-staged img')).toBeVisible({ timeout: 15000 }); await a.page.click('#btn-send'); });   // (v4.0: it waits above the box; Send sends it)
         const sent = () => a.page.evaluate((pk) => (SkateChat.getState().dmThreads[pk]?.messages || []).filter(m => m.type === 'image' && !m.localId).length, B.pk);
         await sendPhoto();
         await expect.poll(sent, { timeout: 60000 }).toBe(1);

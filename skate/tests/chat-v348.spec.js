@@ -7,7 +7,8 @@
 const { test, expect, prepare, NOW_ISO } = require('./fixtures');
 const { world, N } = require('./relay-world');
 globalThis.NostrTools = N;
-const S = require('../projects/js/sealed.js');
+const S = require('./seal').seal;   // chat/core/seal.js, configured as the app configures it
+const { oldPing } = require('./trust-tools');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -51,41 +52,45 @@ test.describe('chat v3.48', () => {
         return { A, B, a, b };
     }
     const dmMsgs = (d, pk) => d.page.evaluate((p) => SkateChat.getState().dmThreads[p]?.messages || [], pk);
-    const menuItem = (d, t) => d.page.locator('#popover .popover-item', { hasText: t });
+    const menuItem = (d, t) => d.page.locator('#sc-popover .popover-item', { hasText: t });
+    /** v4.0: the sticker picker opens from "+" beside the message box (Photo, Sticker, Poll), then Sticker. */
+    const openStickers = async (d) => { await d.page.click('#btn-chat-plus'); await d.page.click('#btn-chat-sticker'); };
 
     test('Stickers: the picker lists stickers.json; only the name travels; it shows as its picture with no bubble; a name this app does not list, or a picture it cannot get, shows its words', async ({ browser }) => {
         const w = world();
         // Ben's phone cannot get one picture (offline when it was fetched, say)
         const { A, B, a, b } = await pair(browser, w, { beforeB: (ctx) => ctx.route('**/assets/stickers/love.webp*', (r) => r.abort()) });
         await openConv(a, 'dm', B.pk);
+        // v4.0: stickers are one of the things "+" offers: a tile with one of the jays on it, over its word
+        await a.page.click('#btn-chat-plus');
         await expect(a.page.locator('#btn-chat-sticker img')).toBeVisible();
-        // the jay sits in the middle of its round button (v3.48.1: it sat in the top left corner)
+        // the jay stands in the middle of its tile, whole, over the word (v3.48.1: it sat in the top left corner of its button)
         const off = await a.page.evaluate(() => {
-            const b = document.getElementById('btn-chat-sticker').getBoundingClientRect(), i = document.querySelector('#btn-chat-sticker img').getBoundingClientRect();
-            return [Math.abs((b.left + b.right) / 2 - (i.left + i.right) / 2), Math.abs((b.top + b.bottom) / 2 - (i.top + i.bottom) / 2), i.width];
+            const b = document.getElementById('btn-chat-sticker').getBoundingClientRect(), i = document.querySelector('#btn-chat-sticker img').getBoundingClientRect(), w = document.querySelector('#btn-chat-sticker > span:last-child').getBoundingClientRect();
+            return [Math.abs((b.left + b.right) / 2 - (i.left + i.right) / 2), i.top >= b.top && i.bottom <= w.top && w.bottom <= b.bottom, i.width, document.querySelector('#btn-chat-sticker > span:last-child').textContent];
         });
-        expect(off[0]).toBeLessThan(1.5); expect(off[1]).toBeLessThan(1.5); expect(off[2]).toBeGreaterThanOrEqual(32);
+        expect(off[0]).toBeLessThan(1.5); expect(off[1]).toBe(true); expect(off[2]).toBeGreaterThanOrEqual(32); expect(off[3]).toBe('Sticker');
         await a.page.click('#btn-chat-sticker');
         // v3.49: a tab per pack, the jay's first and open
-        await expect(a.page.locator('#popover .sticker-pack')).toHaveCount(4);
-        await expect(a.page.locator('#popover .sticker-pack.on')).toHaveAttribute('aria-label', 'Blue jay stickers');
-        await expect(a.page.locator('#popover .sticker-pick')).toHaveCount(13);
-        await expect.poll(() => a.page.evaluate(() => [...document.querySelectorAll('#popover .sticker-pick img')].every(i => i.complete && i.naturalWidth === 320))).toBe(true);
-        await a.page.locator('#popover .sticker-pick[title="LOL"]').click();
+        await expect(a.page.locator('#sc-popover .sticker-pack')).toHaveCount(4);
+        await expect(a.page.locator('#sc-popover .sticker-pack.on')).toHaveAttribute('aria-label', 'Blue jay stickers');
+        await expect(a.page.locator('#sc-popover .sticker-pick')).toHaveCount(13);
+        await expect.poll(() => a.page.evaluate(() => [...document.querySelectorAll('#sc-popover .sticker-pick img')].every(i => i.complete && i.naturalWidth === 320))).toBe(true);
+        await a.page.locator('#sc-popover .sticker-pick[title="LOL"]').click();
         // v3.49.1: the picture you sent keeps its <img> from ⏳ to ✓ (a remade one flashes while it decodes again)
         await a.page.evaluate(() => { const im = document.querySelector('#chat-messages img.sticker'); if (im) im.__probe = 1; });
         await expect.poll(() => a.page.evaluate(() => [...document.querySelectorAll('#chat-messages .chat-msg.mine')].some(m => m.querySelector('img.sticker') && !m.querySelector('.msg-tick.pending'))), { timeout: 15000 }).toBe(true);
         expect(await a.page.evaluate(() => document.querySelector('#chat-messages img.sticker')?.__probe)).toBe(1);
         await expect.poll(async () => (await dmMsgs(b, A.pk)).filter(m => m.sticker).map(m => [m.sticker, m.text]), { timeout: 15000 }).toEqual([['lol', '[LOL]']]);
         // another pack: its tab, its stickers, its tag in the words
-        await a.page.click('#btn-chat-sticker');
-        await a.page.locator('#popover .sticker-pack[aria-label="Raccoon stickers"]').click();
-        await expect(a.page.locator('#popover .sticker-pack.on')).toHaveAttribute('aria-label', 'Raccoon stickers');
-        await expect(a.page.locator('#popover .sticker-pick')).toHaveCount(8);
-        await a.page.locator('#popover .sticker-pick[title="Mine!"]').click();
+        await openStickers(a);
+        await a.page.locator('#sc-popover .sticker-pack[aria-label="Raccoon stickers"]').click();
+        await expect(a.page.locator('#sc-popover .sticker-pack.on')).toHaveAttribute('aria-label', 'Raccoon stickers');
+        await expect(a.page.locator('#sc-popover .sticker-pick')).toHaveCount(8);
+        await a.page.locator('#sc-popover .sticker-pick[title="Mine!"]').click();
         await expect.poll(async () => (await dmMsgs(b, A.pk)).filter(m => m.sticker).map(m => [m.sticker, m.text]), { timeout: 15000 }).toEqual([['lol', '[LOL]'], ['raccoon-mine', '[Raccoon Mine!]']]);
-        await a.page.click('#btn-chat-sticker');
-        await expect(a.page.locator('#popover .sticker-pack.on')).toHaveAttribute('aria-label', 'Raccoon stickers');   // the pack last opened
+        await openStickers(a);
+        await expect(a.page.locator('#sc-popover .sticker-pack.on')).toHaveAttribute('aria-label', 'Raccoon stickers');   // the pack last opened
         await a.page.keyboard.press('Escape');
         await openConv(b, 'dm', A.pk);
         const pic = b.page.locator('.chat-msg.sticker-msg img.sticker').first();
@@ -138,16 +143,16 @@ test.describe('chat v3.48', () => {
         const gen = await a.page.evaluate(() => Object.values(SkateChat.getState().publicRooms).find(r => r.roomKey === 'general').id);
         await openConv(a, 'group', gen);
         await a.page.waitForFunction(() => SkateStickers.state === 'ready');
-        await a.page.click('#btn-chat-sticker');
-        await expect(a.page.locator('#popover .sticker-pick')).toHaveCount(13);
+        await openStickers(a);
+        await expect(a.page.locator('#sc-popover .sticker-pick')).toHaveCount(13);
         const fit = () => a.page.evaluate(() => {
-            const p = document.getElementById('popover'), g = p.querySelector('.sticker-grid'), last = [...g.children].pop();
+            const p = document.getElementById('sc-popover'), g = p.querySelector('.sticker-grid'), last = [...g.children].pop();
             g.scrollTop = g.scrollHeight;
             const pr = p.getBoundingClientRect(), gr = g.getBoundingClientRect(), lr = last.getBoundingClientRect();
             return { popScrolls: p.scrollHeight > p.clientHeight + 1, inGrid: lr.bottom <= gr.bottom + 1, inPop: gr.bottom <= pr.bottom + 1, inWindow: pr.bottom <= innerHeight, tabsShown: p.querySelector('.sticker-packs').getBoundingClientRect().top >= pr.top };
         });
         await expect.poll(fit).toEqual({ popScrolls: false, inGrid: true, inPop: true, inWindow: true, tabsShown: true });
-        await a.page.locator('#popover .sticker-pack[aria-label="Snowflake stickers"]').click();
+        await a.page.locator('#sc-popover .sticker-pack[aria-label="Snowflake stickers"]').click();
         await expect.poll(fit).toEqual({ popScrolls: false, inGrid: true, inPop: true, inWindow: true, tabsShown: true });
         await a.app.noErrors();
     });
@@ -208,9 +213,11 @@ test.describe('chat v3.48', () => {
             ['members-list', 'chat-title', 'chat-status-text', 'chat-privacy-hint'].forEach(id => mo.observe(document.getElementById(id), { subtree: true, childList: true, characterData: true, attributes: true }));
         });
         for (let i = 0; i < 5; i++) await a.page.evaluate(() => SkateApp.Render.chatUI(SkateChat.getState()));
+        // (v4.0: the chat's own code makes no ping any more; these are made as an app from before v3.48 makes them)
         for (const sw of ['bye', 'on', 'bye']) {
-            const p = S.ping(B.sk, gen, key, { s: sw, from: 'HandsomeBen 🙈' });
-            w.inject(N.finalizeEvent({ ...p.tpl, tags: [...p.tpl.tags, ['nonce', '1', '8']] }, p.sk));
+            const ping = oldPing(B, gen, GENERAL, { s: sw, from: 'HandsomeBen 🙈' });
+            expect(ping.kind).toBe(21059);
+            w.inject(ping);
         }
         await a.page.evaluate(() => SkateChat.sendMessage('still here'));
         await expect(a.page.locator('.chat-msg', { hasText: 'still here' })).toHaveCount(1, { timeout: 15000 });
@@ -268,8 +275,10 @@ test.describe('chat v3.48', () => {
         await expect(a.page.locator('.chat-msg', { hasText: 'while you were up' })).toHaveCount(1, { timeout: 15000 });
         await a.page.waitForTimeout(400);
         expect(await gap()).toBeGreaterThanOrEqual(before);
+        // v4.0: the pill of words is a chip of ice with the number on it (a number only where the messages are yours, as here)
         await expect(a.page.locator('#jump-pill')).toBeVisible();
-        await expect(a.page.locator('#jump-pill')).toContainText('1 new message');
+        await expect(a.page.locator('#jump-pill')).toHaveAttribute('aria-label', 'Jump to the latest message. 1 new message');
+        await expect(a.page.locator('#jump-pill .sc-badge')).toHaveText('1');
         // back at the bottom, it follows again
         await a.page.locator('#jump-pill').click();
         await expect.poll(gap).toBeLessThan(4);
@@ -286,11 +295,11 @@ test.describe('chat v3.48', () => {
         await expect.poll(gap).toBeLessThan(4);
         // a message's menu stays open when a new message arrives (the thread does not move under it; the pill says so)
         await a.page.locator('.chat-msg.mine', { hasText: 'mine, from up there' }).locator('.bubble').click();
-        await expect(a.page.locator('#popover .popover-item').first()).toBeVisible();
+        await expect(a.page.locator('#sc-popover .popover-item').first()).toBeVisible();
         await b.page.evaluate(() => SkateChat.sendDm('while your menu was open'));
         await expect(a.page.locator('.chat-msg', { hasText: 'while your menu was open' })).toHaveCount(1, { timeout: 15000 });
         await a.page.waitForTimeout(300);
-        await expect(a.page.locator('#popover .popover-item').first()).toBeVisible();
+        await expect(a.page.locator('#sc-popover .popover-item').first()).toBeVisible();
         await expect(a.page.locator('#jump-pill')).toBeVisible();
         await a.page.keyboard.press('Escape');
         // the empty row beside a bubble is just space; the bubble opens its menu
@@ -301,9 +310,9 @@ test.describe('chat v3.48', () => {
         expect(rb.x + rb.width - (bb.x + bb.width)).toBeGreaterThan(60);
         await a.page.mouse.click(bb.x + bb.width + (rb.x + rb.width - bb.x - bb.width) / 2, bb.y + bb.height / 2);
         await a.page.waitForTimeout(300);
-        await expect(a.page.locator('#popover .popover-item')).toHaveCount(0);
+        await expect(a.page.locator('#sc-popover .popover-item')).toHaveCount(0);
         await bubble.click();
-        await expect(a.page.locator('#popover .popover-item').first()).toBeVisible();
+        await expect(a.page.locator('#sc-popover .popover-item').first()).toBeVisible();
         await a.app.noErrors(); await b.app.noErrors();
     });
 
@@ -402,37 +411,37 @@ test.describe('chat v3.48', () => {
         await expect(row(b).locator('.going-time')).toHaveCount(0);
         await row(b).locator('.going-btn').click();
         await expect(row(b).locator('.going-btn')).toHaveText('✓ Going');
-        await expect(b.page.locator('#popover .going-pick')).toHaveCount(0);
+        await expect(b.page.locator('#sc-popover .going-pick')).toHaveCount(0);
         await expect(row(a).locator('.going-who')).toHaveText('1 going: Ben', { timeout: 15000 });
         // the time, only if Ben wants: 6 PM, then 9 PM → 6–10 PM
         await expect(row(b).locator('.going-time')).toHaveText('Add your time');
         await row(b).locator('.going-time').click();
-        await expect(b.page.locator('#popover .going-slot')).toHaveCount(12);
-        await expect(b.page.locator('#popover .going-go')).toBeDisabled();
-        await b.page.locator('#popover .going-slot', { hasText: /^6 PM$/ }).click();
-        await b.page.locator('#popover .going-slot', { hasText: /^9 PM$/ }).click();
-        await expect(b.page.locator('#popover .going-go')).toHaveText('Save: 6–10 PM');
-        await b.page.locator('#popover .going-go').click();
+        await expect(b.page.locator('#sc-popover .going-slot')).toHaveCount(12);
+        await expect(b.page.locator('#sc-popover .going-go')).toBeDisabled();
+        await b.page.locator('#sc-popover .going-slot', { hasText: /^6 PM$/ }).click();
+        await b.page.locator('#sc-popover .going-slot', { hasText: /^9 PM$/ }).click();
+        await expect(b.page.locator('#sc-popover .going-go')).toHaveText('Save: 6–10 PM');
+        await b.page.locator('#sc-popover .going-go').click();
         await expect(row(b).locator('.going-time')).toHaveText('6–10 PM');
         await expect(row(a).locator('.going-who')).toHaveText('1 going: Ben 6–10 PM', { timeout: 15000 });
         // Ann comes 5–6: different lengths add up hour by hour
         await row(a).locator('.going-btn').click();
         await row(a).locator('.going-time').click();
-        await a.page.locator('#popover .going-slot', { hasText: /^5 PM$/ }).click();
-        await a.page.locator('#popover .going-go').click();
+        await a.page.locator('#sc-popover .going-slot', { hasText: /^5 PM$/ }).click();
+        await a.page.locator('#sc-popover .going-go').click();
         await expect(row(b).locator('.going-who')).toHaveText('2 going: You 6–10 PM, Ann 5–6 PM', { timeout: 15000 });
         const strip = () => row(b).locator('.going-strip i').evaluateAll(els => els.map(e => e.title));
         await expect.poll(strip).toEqual(expect.arrayContaining(['10–11 AM: 0 going', '5–6 PM: 1 going', '6–7 PM: 1 going', '9–10 PM: 1 going']));
         await expect(row(b).locator('.going-best')).toHaveCount(0);   // nobody overlaps yet: no "busiest" to name
         // Ann stays till 7: now they overlap at 6–7, and that is named
         await row(a).locator('.going-time').click();
-        await a.page.locator('#popover .going-slot', { hasText: /^6 PM$/ }).click();
-        await a.page.locator('#popover .going-go').click();
+        await a.page.locator('#sc-popover .going-slot', { hasText: /^6 PM$/ }).click();
+        await a.page.locator('#sc-popover .going-go').click();
         await expect(row(b).locator('.going-who')).toHaveText('2 going: You 6–10 PM, Ann 5–7 PM', { timeout: 15000 });
         await expect(row(b).locator('.going-best')).toHaveText('Busiest 6–7 PM: 2 there');
         // unsure after all: Ann clears her time and is still going
         await row(a).locator('.going-time').click();
-        await a.page.locator('#popover .going-clear').click();
+        await a.page.locator('#sc-popover .going-clear').click();
         await expect(row(b).locator('.going-who')).toHaveText('2 going: You 6–10 PM, Ann', { timeout: 15000 });
         await expect(row(a).locator('.going-time')).toHaveText('Add your time');
         // in General: a time outside the session is ignored, one inside it counts; the picker says everyone sees it
@@ -450,7 +459,7 @@ test.describe('chat v3.48', () => {
         const grow = a.page.locator(`.chat-msg[data-mid="${gid}"]`);
         await grow.locator('.going-btn').click();
         await grow.locator('.going-time').click();
-        await expect(a.page.locator('#popover .going-note')).toContainText('everyone here sees when you will be there');
+        await expect(a.page.locator('#sc-popover .going-note')).toContainText('everyone here sees when you will be there');
         await a.page.keyboard.press('Escape');
         await a.app.noErrors(); await b.app.noErrors();
     });

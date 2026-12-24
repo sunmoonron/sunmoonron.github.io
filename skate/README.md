@@ -30,8 +30,8 @@ routes — is a plain table in one object, `window.SkateConfig`. **Utilities**
 that turn those tables into markup. **Application** (`app.js`): a single
 state object `S`, `Render.*` functions that iterate the config to generate
 the UI, and `Actions.*` named intents wired through event-delegation
-tables. Below that sits the network layer (`nostr-core`, `chat-v2`,
-`guides`, `moderation`) which never touches the DOM, and the data layer
+tables. Below that sits the network layer (the chat component in
+[`/chat`](../chat/README.md) since v4.0, and `guides`) and the data layer
 (`api`, `storage`, `settings`) which never touches the network layer.
 Adding a room, a guide category, or a filter chip is a one-line config
 edit; swapping the static config for an API payload before boot re-skins
@@ -43,10 +43,10 @@ the whole UI with zero markup changes.
 │  config.js ──► app.js ◄── ui.js          (presentation)                │
 │  (data)        │  S / Render / Actions   (state → render → intents)    │
 │                ▼                                                       │
-│  chat-v2.js   guides.js                  (social features)             │
-│      │            │                                                    │
-│      ▼            ▼                                                    │
-│  moderation.js (profanity + PoW)         nostr-core.js (relay pool)    │
+│  /chat/ui  ◄── chat-host.js   guides.js   (social features)            │
+│      │              │                                                  │
+│      ▼              ▼                                                  │
+│  /chat/core: engine, seal, guard (words + PoW), pool (relay pool)      │
 │                                               │ WebSockets             │
 │  api.js ◄── storage.js   settings.js          ▼                        │
 │  (city data)  (cache)    (prefs)   nostr.mom / nos.lol / primal / own   │
@@ -82,9 +82,10 @@ containers* that `app.js` populates from config at boot: `#view-tabs`,
 only the schedule is on. Script order at the bottom
 matters: **config** → settings → favorites → api → time → geo → live →
 weather → alerts → **ui** → calendar → map → tour → **app** → refresh.
-The community stack (nostr bundle, moderation, nostr-core, chat-v2,
-devchat, guides, profanity-list) has no script tags: `app.js`
-(`COMMUNITY_SCRIPTS`) injects it the first time a community section,
+The community stack (nostr bundle, `chat-host.js`, the files of
+`/chat/core`, devchat, guides, profanity-list, and `/chat/ui` when the
+Chats panel is first wanted) has no script tags: `app.js`
+(`COMMUNITY_SCRIPTS`, `mountChat`) injects it the first time a community section,
 an invite link or the feedback sheet needs it, so schedule-only visits
 never download it, and switching both sections off closes the relay
 sockets again. One exception since v3.32, stated in Settings: on a device
@@ -221,6 +222,22 @@ Internal structure:
 - **`init()`** — boot sequence, see §3.
 
 ### Social / network layer
+
+**Since v4.0 the chat is a component of its own, in [`/chat`](../chat/README.md)**
+(what a relay sees, how it catches up, how to put it on another page). This
+app is its first host: `projects/js/chat-host.js` says what the app is to it
+(rooms, relays, storage keys, the cards of a shared session and a guide), and
+the "Chats (v4.0 ...)" section of `app.js` mounts its view into the Chats
+panel. `window.SkateChat`, `SkateNostr`, `SkateSeal` and `SkateMod` are the
+component's parts under their old names.
+
+The four files described next (`nostr-core.js`, `sealed.js`, `chat-v2.js`,
+`moderation.js`, with `pow-worker.js`) are **frozen as v3.56 shipped them**:
+nothing on the page loads them any more, but a tab opened before the update
+still does, and `tests/chat-compat.spec.js` and `tests/chat-update.spec.js`
+run them against the new ones. Delete them after 2027-01-31. What they say of
+the format on the wire and of what is saved still holds; the code to change is
+in `/chat/core`.
 
 **`projects/js/nostr-core.js`** — `SkateNostr`, one shared relay pool for
 the whole app (4 sockets total: `nostr.mom` (v3.44, in place of
@@ -1141,12 +1158,12 @@ tradeoff of accountless.
   names, ages and prices, and a small pure parser that turns the tables into
   weekly rules or dated ones (`dates: […]`) for `expandWeekly`.
 - **Add a weather spot** — a row in `config.weatherSpots`.
-- **Change relays** — `RELAYS` in `nostr-core.js` (chat/guides) and in
+- **Change relays** — `relays` in `chat-host.js` (chat/guides) and `RELAYS` in
   `refresh.js` (must overlap with what the GitHub Action polls). The
   site's own relay enforces the PoW table server-side: its policy lives
   in the dell-nix repo (`modules/relays.nix` AND `modules/strfry-node.nix`
-  — keep both in sync with `moderation.js`).
-- **Change spam economics** — the `POW` table in `moderation.js`; bumping
+  — keep both in sync with `pow` in `chat-host.js`).
+- **Change spam economics** — `pow` in `chat-host.js`; bumping
   a number makes that event type cost more CPU for everyone, old clients
   included (receivers enforce it).
 

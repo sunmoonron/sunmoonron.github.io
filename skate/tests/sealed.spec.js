@@ -8,7 +8,8 @@ const crypto = require('crypto');
 const { test, expect, NOW_ISO, prepare } = require('./fixtures');
 const { world, N, OWN, PUBLIC, CLEANUP, MAILBOX, BULK } = require('./relay-world');
 globalThis.NostrTools = N;
-const SkateSealNode = require('../projects/js/sealed.js');
+const SkateSealNode = require('./seal').seal;   // chat/core/seal.js, configured as the app configures it
+const { jpeg } = require('./trust-tools');      // a picture with a real header
 
 const NOW = new Date(NOW_ISO).getTime();
 const NOW_S = Math.floor(NOW / 1000);
@@ -128,8 +129,11 @@ test.describe('sealed chat', () => {
         const w = world();
         const A = person('Ann'), B = person('Ben');
         const a = await device(browser, w, A), b = await device(browser, w, B);
-        const url = 'data:image/jpeg;base64,' + crypto.randomBytes(45000).toString('base64');     // 60 000 characters: 5 parts
+        const url = 'data:image/jpeg;base64,' + jpeg(1024, 768, { more: 44961 });     // 60 000 characters: 5 parts (v4.0: with a real picture's first bytes, which the chat reads a photo's size from)
         expect(await a.page.evaluate(([pk, u]) => SkateChat.sendDmImage(pk, u, { toName: 'Ben' }), [B.pk, url])).toBe(true);
+        // (v4.0: Ben has not talked to Ann: until he accepts, nothing of her photo is kept but that there is one)
+        await expect.poll(async () => (await thread(b.page, A.pk)).map(m => [m.type, m.src]), { timeout: 20000 }).toEqual([['image', null]]);
+        await b.page.evaluate((pk) => SkateChat.acceptRequest(pk), A.pk);
         await expect.poll(async () => (await thread(b.page, A.pk)).map(m => m.src === url), { timeout: 20000 }).toEqual([true]);
         const [pa] = await thread(a.page, B.pk), [pb] = await thread(b.page, A.pk);
         expect(pa.status).toBe('sent');
@@ -174,7 +178,7 @@ test.describe('sealed chat', () => {
         const a1 = oldDm(A, B, { type: 'chat', text: 'first hello', fromName: 'Ann', toName: 'Ben' }, NOW_S - 10 * DAY);
         const b1 = oldDm(B, A, { type: 'chat', text: 'hi back', fromName: 'Ben', toName: 'Ann' }, NOW_S - 10 * DAY + 60);
         const a2 = oldDm(A, B, { type: 'chat', text: 'skating friday?', fromName: 'Ann', toName: 'Ben' }, NOW_S - 9 * DAY);
-        const photo = crypto.randomBytes(45000).toString('base64');     // 60 000 characters: 2 old parts of 40 000
+        const photo = jpeg(1024, 768, { more: 44961 });                 // 60 000 characters: 2 old parts of 40 000
         const p0 = oldDm(A, B, { type: 'attach', id: 'abcdef1234567890', part: 0, of: 2, mime: 'image/jpeg', data: photo.slice(0, 40000), fromName: 'Ann' }, NOW_S - 8 * DAY);
         const p1 = oldDm(A, B, { type: 'attach', id: 'abcdef1234567890', part: 1, of: 2, mime: 'image/jpeg', data: photo.slice(40000), fromName: 'Ann' }, NOW_S - 8 * DAY + 1);
         const b2 = oldDm(B, A, { type: 'react', to: a2.id, e: '👍', on: 1, fromName: 'Ben' }, NOW_S - 8 * DAY + 100);
@@ -196,9 +200,12 @@ test.describe('sealed chat', () => {
         // 1. Ann's phone takes the update: everything shows, and every old message gets a sealed copy, confirmed on our relay
         const a = await device(browser, w, A, { chat: saved });
         await expect.poll(() => texts(a.page, B.pk), { timeout: 20000 }).toEqual(want);
-        await expect.poll(() => a.page.evaluate(() => SkateChat.sealedState().migration?.done?.length || 0), { timeout: 30000 }).toBeGreaterThanOrEqual(8);
+        // (v4.0: the old events are copied as each page of them is read, and what only this phone holds once the reading
+        // is over: the list of what is copied fills in two steps, so this waits for every one of them, not for a count)
+        const olds = [a1.id, b1.id, a2.id, p0.id, p1.id, b2.id, b3.id, onlyHere];
+        await expect.poll(async () => { const done = (await a.page.evaluate(() => SkateChat.sealedState().migration?.done)) || []; return olds.filter(id => !done.includes(id)).length; }, { timeout: 30000 }).toBe(0);
         const migA = await a.page.evaluate(() => SkateChat.sealedState().migration);
-        for (const id of [a1.id, b1.id, a2.id, p0.id, p1.id, b2.id, b3.id, onlyHere]) expect(migA.done, `copied ${id.slice(0, 8)}`).toContain(id);
+        for (const id of olds) expect(migA.done, `copied ${id.slice(0, 8)}`).toContain(id);
         expect(migA.firstAt).toBeGreaterThan(0);
         expect(migA.deleted || []).toEqual([]);
         for (const ev of [a1, b1, a2, p0, p1, b2, b3]) expect(w.has(ev.id)).toBe(true);   // nothing deleted yet
@@ -223,7 +230,8 @@ test.describe('sealed chat', () => {
         const deletions = w.log.published.filter(p => p.ev.kind === 5 && p.ev.pubkey === A.pk);
         expect(deletions.length).toBeGreaterThan(0);
         expect(new Set(deletions.flatMap(d => d.ev.tags.filter(t => t[0] === 'e').map(t => t[1])))).toEqual(new Set([a1.id, a2.id, p0.id, p1.id, onlyHere]));
-        expect((await a.page.evaluate(() => SkateChat.sealedState().migration.deleted)).length).toBe(5);
+        // (waited for: the app writes these down a third of a second after it asked the relays, and what was looked at above is the relays)
+        await expect.poll(async () => (await a.page.evaluate(() => SkateChat.sealedState().migration.deleted)).length, { timeout: 5000 }).toBe(5);
 
         // 4. a brand-new device for Ann, days later: the whole history, from sealed boxes alone
         const fresh = await device(browser, w, A, { at: NOW + 5 * DAY * 1000 });
@@ -353,8 +361,14 @@ test.describe('sealed chat', () => {
         w.seed([...others, old], [OWN]);
         const a = await device(browser, w, A);
         await expect.poll(() => texts(a.page, B.pk), { timeout: 30000 }).toEqual(['buried under the noise']);
-        const pages = w.log.reqs.filter(r => r.url === OWN && r.filters.some(f => f.until && (f['#p'] || []).includes(MAILBOX)));
-        expect(pages.length).toBeGreaterThan(0);                       // it had to page back for it
+        // v4.0 (the transport): our relay is no longer read a window at a time, with a page turned for what lay below
+        // the newest 500. It is asked which boxes this device lacks, and sends exactly those: all 541, the buried one
+        // among them, each once
+        expect(w.log.negs.filter(n => n.url === OWN && n.who === 'Ann').length).toBeGreaterThan(0);
+        const fetched = w.log.reqs.filter(r => r.url === OWN && r.who === 'Ann' && r.filters.some(f => Array.isArray(f.ids)));
+        expect(fetched.length).toBeGreaterThan(1);                     // (in more than one question: it did not stop at the first 200)
+        expect(new Set(fetched.flatMap(r => r.filters.flatMap(f => f.ids || []))).has(old.id)).toBe(true);
+        expect(w.sent(f => f.url === OWN && f.who === 'Ann' && f.type === 'EVENT')).toBe(541);
         nothingNames(w, [A, B]);
     });
 

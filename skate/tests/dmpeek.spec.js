@@ -8,7 +8,7 @@ const { test, expect, NOW_ISO } = require('./fixtures');
 
 const N = new Function(fs.readFileSync(path.join(__dirname, '..', '..', 'assets', 'js', 'nostr.bundle.js'), 'utf8') + '\n; return NostrTools;')();
 globalThis.NostrTools = N;
-const S = require('../projects/js/sealed.js');
+const S = require('./seal').seal;   // chat/core/seal.js, configured as the app configures it
 const RELAY = 'wss://skate-relay.ronishbhatt.com';
 const NOW_S = Math.floor(new Date(NOW_ISO).getTime() / 1000);
 const hex = (b) => Buffer.from(b).toString('hex');
@@ -108,6 +108,7 @@ test.describe('a DM count while Chats is off', () => {
         await expect(page.locator('#chats-badge')).toBeHidden();
         expect(await page.evaluate(() => SkateChat.getRequests().dms.length)).toBe(1);
         await expect(badge(page)).toBeHidden();                                                          // the Chats tab carries it now
+        if (await page.locator('.top-bar').isHidden()) await page.click('#btn-back');                    // (v4.0: on a phone the open conversation has the whole screen: its back arrow leads out to the page's own bar)
         await openMore(page);
         await expect(line).toBeHidden();
         await app.noErrors();

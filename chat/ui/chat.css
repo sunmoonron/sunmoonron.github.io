@@ -1,0 +1,676 @@
+/**
+ * The chat's own sheet (v4.0): everything chat/ui/view.js and chat/ui/kit.js draw.
+ *
+ * It stands alone. Every rule starts with .sc-root (the element the chat is mounted in carries that class, and so
+ * does the kit's layer) or with #sc-layer (what floats above the page: menus, sheets, the question, a photo). So it
+ * styles nothing outside the chat, and it needs no rule of the page it sits in: its buttons, fields, sheets, menus,
+ * chips and notices are all drawn here.
+ *
+ * Colours are tokens (--sc-*), set once on .sc-root: the light ones first, the dark ones under
+ * [data-sc-theme="dark"] (the host sets that attribute; the kit copies it to the layer). A token that names
+ * something the host page may have a colour for takes the host's own variable first (--bg-white, --primary,
+ * --acc-chats ...) and the design's value when there is none: inside the skating app the chat follows the app's
+ * theme by itself, on a bare page it has the design's colours. What each colour is for: the primary is what you tap
+ * or have chosen; amber (the accent) marks what is new or kept; red is only for what cannot be taken back or did not
+ * work; green only says "free"; titles are the icy blue.
+ *
+ * Sizes of words go through --sc-scale (1, 1.18, 1.36: the text size setting, [data-sc-text] on the root), so the
+ * whole chat grows with it, not only the bubbles.
+ *
+ * Inside a host page two things keep its own rules out. What floats is addressed by #sc-layer, which outweighs any
+ * rule made of classes. What stands in the chat's own element carries sc- classes of its own wherever a generic
+ * name (a button, a chip, a hint) would have been styled by the page too. The page's plain element rules (button,
+ * input) weigh the same as the resets below and lose to them by coming first: load this sheet after the page's own.
+ *
+ * The mount element itself is the host's: this sheet gives it colours and a font to hand down, never a box (no
+ * display, position or size), so the page decides where the chat stands and when it shows.
+ */
+
+/* ==================================================================
+   1. Tokens
+   ================================================================== */
+.sc-root {
+    color-scheme: light;
+    --sc-scale: 1; --sc-msg: 15px;
+    /* the host's own, where it has them */
+    --sc-page: var(--bg, #f5f5f5); --sc-surface: var(--bg-white, #ffffff); --sc-text: var(--text, #222222); --sc-muted: var(--text-muted, #666666);
+    --sc-border: var(--border, #dddddd); --sc-primary: var(--primary, #44aa99); --sc-accent: var(--acc-chats, #e08a3c); --sc-danger: var(--danger, #b94545);
+    --sc-other: var(--bubble-other, #ffffff); --sc-card: var(--bubble-shared, #e3f2fd);
+    /* an accent as words is the accent darkened; words on an accent fill are the dark ink */
+    --sc-primary-ink: color-mix(in srgb, var(--sc-primary) 60%, #000); --sc-accent-ink: color-mix(in srgb, var(--sc-accent) 62%, #000);
+    --sc-on-primary: #0d141b; --sc-on-accent: #0d141b; --sc-on-danger: #ffffff; --sc-accent-soft: #fbead9;
+    --sc-link: #1d637a; --sc-title: #1b5f86; --sc-violet-ink: #564582; --sc-free-ink: #1f6b45;
+    --sc-border-strong: #c3ccd5; --sc-mine: #d8f0ea; --sc-mine-edge: #bfe1d8; --sc-card-line: #c5dcee;
+    --sc-canvas: #f1f5f9; --sc-list: #ffffff; --sc-sheet: #f1f5f9; --sc-group: #ffffff;
+    --sc-field: #eef2f6; --sc-field-edge: #d5dce3; --sc-btn: #ffffff;
+    --sc-hair: #e4e9ee; --sc-line: #e4e9ee; --sc-edge: #dfe6ec; --sc-tile: #e9eff5; --sc-skel: #e3e9ef;
+    --sc-q: rgba(13, 20, 27, .05); --sc-chip: #ffffff; --sc-chip-on: #e3f3ef; --sc-bar: #d5ebe6;
+    --sc-scrim: rgba(13, 20, 27, .42); --sc-shadow: rgba(13, 20, 27, .22);
+    --sc-toast: #1f2a35; --sc-toast-text: #f1f5f9; --sc-toast-act: #f3ad62; --sc-knob: #ffffff;
+    /* where a photo is looked at: a dark stage in both themes, with its own buttons */
+    --sc-stage: #070b10; --sc-stage-text: #f1f5f9; --sc-stage-btn: rgba(255, 255, 255, .12); --sc-stage-edge: rgba(255, 255, 255, .24);
+    /* the skate trace under a conversation's bar, and the chip of ice that leads back to the newest message (the skating app's own blue, where it has one) */
+    --sc-scratch: #a9cfe0; --sc-ice-rim: color-mix(in srgb, var(--acc-programs, #2f9fc4) 70%, #fff); --sc-ice-ink: color-mix(in srgb, var(--acc-programs, #2f9fc4) 52%, #000);
+    --sc-ice-a: #eef9ff; --sc-ice-b: #bfe1f5; --sc-ice-glint: rgba(255, 255, 255, .95); --sc-ice-shadow: rgba(8, 24, 38, .28);
+    --sc-av-1: #2b6cb0; --sc-av-2: #1f7a6d; --sc-av-3: #6b4fb3; --sc-av-4: #b0436a;
+    --sc-av-5: #a94f26; --sc-av-6: #3d7a3a; --sc-av-7: #44609a; --sc-av-8: #8a4a9c; --sc-av-ink: #ffffff;
+    /* sizes of words, each times the text size setting */
+    --sc-t22: calc(22px * var(--sc-scale)); --sc-t18: calc(18px * var(--sc-scale)); --sc-t17: calc(17px * var(--sc-scale));
+    --sc-t16: calc(16px * var(--sc-scale)); --sc-t15: calc(15px * var(--sc-scale)); --sc-t14: calc(14px * var(--sc-scale));
+    --sc-t13: calc(13px * var(--sc-scale)); --sc-t12: calc(12px * var(--sc-scale));
+    color: var(--sc-text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+.sc-root[data-sc-theme="dark"] {
+    color-scheme: dark;
+    --sc-page: var(--bg, #0e141b); --sc-surface: var(--bg-white, #18212b); --sc-text: var(--text, #e9eff6); --sc-muted: var(--text-muted, #93a3b4);
+    --sc-border: var(--border, #26323f); --sc-primary: var(--primary, #46c6ea); --sc-accent: var(--acc-chats, #f3ad62); --sc-danger: var(--danger, #e57b7b);
+    --sc-other: var(--bubble-other, #202c39); --sc-card: var(--bubble-shared, #143240);
+    --sc-primary-ink: var(--sc-primary); --sc-accent-ink: var(--sc-accent);
+    --sc-on-primary: #0d141b; --sc-on-accent: #0d141b; --sc-on-danger: #0d141b; --sc-accent-soft: #3a2c1c;
+    --sc-link: #46c6ea; --sc-title: #a9d8f5; --sc-violet-ink: #b49df6; --sc-free-ink: #6fd39a;
+    --sc-border-strong: #38485a; --sc-mine: var(--bubble-mine, #163a4d); --sc-mine-edge: transparent; --sc-card-line: #20475a;
+    --sc-canvas: #0e141b; --sc-list: #0e141b; --sc-sheet: #18212b; --sc-group: #202c39;
+    --sc-field: #0e141b; --sc-field-edge: #2b3a49; --sc-btn: #263341;
+    --sc-hair: #26323f; --sc-line: #32414f; --sc-edge: transparent; --sc-tile: #263341; --sc-skel: #18212b;
+    --sc-q: rgba(233, 239, 246, .07); --sc-chip: #18212b; --sc-chip-on: #173543; --sc-bar: #1d4a5f;
+    --sc-scrim: rgba(3, 6, 10, .62); --sc-shadow: rgba(0, 0, 0, .5);
+    --sc-toast: #2a3847; --sc-toast-text: #e9eff6; --sc-toast-act: #f3ad62; --sc-knob: #0d141b;
+    --sc-scratch: #2b4a5e; --sc-ice-rim: #4a86aa; --sc-ice-ink: var(--acc-programs, #52c5ec);
+    --sc-ice-a: #2a4156; --sc-ice-b: #15232f; --sc-ice-glint: rgba(150, 205, 245, .16); --sc-ice-shadow: rgba(0, 0, 0, .55);
+    --sc-av-1: #7fb6ee; --sc-av-2: #6fcfbf; --sc-av-3: #b7a4f7; --sc-av-4: #f19ab8;
+    --sc-av-5: #f0a580; --sc-av-6: #96d48a; --sc-av-7: #a3b7ee; --sc-av-8: #dba3ea; --sc-av-ink: #0d141b;
+}
+/* the text size setting: every word in the chat. (A message's own words: 15, 17 and 19 px. The largest is what it
+   always was; the other two came up a pixel and half a pixel with the new look.) */
+.sc-root[data-sc-text="l"] { --sc-scale: 1.18; --sc-msg: 17px; }
+.sc-root[data-sc-text="xl"] { --sc-scale: 1.36; --sc-msg: 19px; }
+
+/* ==================================================================
+   2. Resets (they weigh what a plain element rule weighs: every class below wins over them)
+   ================================================================== */
+:where(.sc-root) :is(.chats-list-mode, .chats-convo-mode), :where(#sc-layer) { font-size: var(--sc-t15); line-height: 1.34; text-align: left; }
+:where(.sc-root) *, :where(.sc-root) *::before, :where(.sc-root) *::after { box-sizing: border-box; }
+:where(.sc-root) button { appearance: none; -webkit-appearance: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; font: inherit; color: inherit; text-align: inherit; cursor: pointer; transition: none; }
+:where(.sc-root) button:disabled { cursor: default; }
+:where(.sc-root) input, :where(.sc-root) textarea, :where(.sc-root) select { margin: 0; font: inherit; color: inherit; }
+:where(.sc-root) h3, :where(.sc-root) h4, :where(.sc-root) p, :where(.sc-root) ul, :where(.sc-root) li { margin: 0; padding: 0; }
+:where(.sc-root) b, :where(.sc-root) strong { font-weight: 600; }
+:where(.sc-root) a { color: var(--sc-link); text-decoration: underline; text-underline-offset: 2px; }
+.sc-root .hidden { display: none !important; }
+.sc-root button:active { transform: none; }
+.sc-root :focus-visible { outline: 2px solid var(--sc-primary); outline-offset: 2px; }
+
+/* ==================================================================
+   3. The pieces everything is made of
+   ================================================================== */
+.sc-root .sc-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* words for a screen reader only (the "You" of your own messages, what has just arrived) */
+.sc-root .sc-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sc-root .sc-i { display: block; flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sc-root .sc-i-s { width: 16px; height: 16px; stroke-width: 2.2; }
+/* an icon button: 44 px to hit */
+.sc-root .sc-ib { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; color: var(--sc-text); font-size: var(--sc-t16); line-height: 1; }
+@media (hover: hover) { .sc-root .sc-ib:hover { background: var(--sc-q); } }
+/* a word you can tap */
+.sc-root .sc-word { flex: none; min-height: 44px; padding: 0 12px; font-weight: 600; color: var(--sc-link); white-space: nowrap; }
+.sc-root .sc-word-quiet { color: var(--sc-muted); }
+/* buttons */
+.sc-root .sc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 16px; border-radius: 12px; background: var(--sc-btn); box-shadow: inset 0 0 0 1px var(--sc-field-edge); color: var(--sc-text); font-size: var(--sc-t15); line-height: 1.34; font-weight: 700; text-align: center; white-space: nowrap; text-decoration: none; }
+.sc-root .sc-btn-p { background: var(--sc-primary); color: var(--sc-on-primary); box-shadow: none; }
+.sc-root .sc-btn-d { color: var(--sc-danger); }
+.sc-root .sc-btn-dfill { background: var(--sc-danger); color: var(--sc-on-danger); box-shadow: none; }
+.sc-root .sc-btn-wide { display: flex; width: 100%; min-height: 48px; font-size: var(--sc-t16); white-space: normal; }
+.sc-root .sc-btn-s { position: relative; min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: var(--sc-t14); }
+.sc-root .sc-btn-s::after { content: ""; position: absolute; inset: -4px 0; }   /* 36 to look at, 44 to hit */
+.sc-root .sc-btn:disabled { opacity: .5; }
+@media (hover: hover) { .sc-root .sc-btn:not(:disabled):hover { filter: brightness(.97); } .sc-root[data-sc-theme="dark"] .sc-btn:not(:disabled):hover { filter: brightness(1.1); } }
+/* fields: never under 16 px, or an iPhone zooms the page into them. (!important, v4.0: a page may hold every field to
+   16 px on a touch screen with a rule that says so; the chat's own grow with its text size all the same.) */
+.sc-root .sc-input { display: block; width: 100%; min-height: 48px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--sc-field); box-shadow: inset 0 0 0 1px var(--sc-field-edge); color: var(--sc-text); font-size: max(16px, var(--sc-t16)) !important; line-height: 1.375; }
+.sc-root .sc-input::placeholder { color: var(--sc-muted); opacity: 1; }
+.sc-root .sc-input:focus { outline: none; box-shadow: inset 0 0 0 2px var(--sc-primary); }
+/* (that page's rule may be a heavy one, naming every kind of field it leaves out: :is() with an id nobody has weighs more) */
+.sc-root :is(.sc-input, .chat-search-bar input, #sc-none) { font-size: max(16px, var(--sc-t16)) !important; }
+/* one of a few (text size, private or public) */
+.sc-root .sc-seg { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--sc-field); box-shadow: inset 0 0 0 1px var(--sc-field-edge); }
+.sc-root .sc-seg button { position: relative; flex: 1; min-width: 58px; min-height: 32px; padding: 0 10px; border-radius: 8px; font-size: var(--sc-t14); font-weight: 600; color: var(--sc-muted); text-align: center; white-space: nowrap; }
+.sc-root .sc-seg button::after { content: ""; position: absolute; inset: -8px 0; }
+.sc-root .sc-seg button.active { background: var(--sc-btn); color: var(--sc-text); box-shadow: 0 1px 3px -1px var(--sc-shadow), inset 0 0 0 1px var(--sc-field-edge); }
+/* faces: a circle is a person, a rounded square is a place */
+.sc-root .sc-av { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--sc-av-1); color: var(--sc-av-ink); font-size: 17px; line-height: 1; font-weight: 700; }
+.sc-root .sc-av-sq { border-radius: 13px; }
+.sc-root .sc-av-room { background: var(--sc-tile); color: var(--sc-text); font-size: 22px; font-weight: 400; }
+.sc-root .sc-av-s { width: 32px; height: 32px; font-size: 14px; }
+.sc-root .sc-av-s.sc-av-sq { border-radius: 10px; }
+.sc-root .sc-av-s.sc-av-room { font-size: 17px; }
+.sc-root .sc-av-xs { width: 24px; height: 24px; font-size: 11px; }
+.sc-root .sc-c1 { background: var(--sc-av-1); } .sc-root .sc-c2 { background: var(--sc-av-2); } .sc-root .sc-c3 { background: var(--sc-av-3); } .sc-root .sc-c4 { background: var(--sc-av-4); }
+.sc-root .sc-c5 { background: var(--sc-av-5); } .sc-root .sc-c6 { background: var(--sc-av-6); } .sc-root .sc-c7 { background: var(--sc-av-7); } .sc-root .sc-c8 { background: var(--sc-av-8); }
+/* what is new: a number where it is yours, an @ for a mention, a plain dot for a room */
+.sc-root .sc-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--sc-accent); color: var(--sc-on-accent); font-size: 12px; line-height: 20px; font-weight: 700; text-align: center; white-space: nowrap; }
+.sc-root .sc-dot { width: 9px; height: 9px; margin-right: 5px; border-radius: 50%; background: var(--sc-accent); }
+/* small words under or beside something */
+.sc-root .sc-hint { font-size: var(--sc-t13); line-height: 1.38; color: var(--sc-muted); text-wrap: pretty; }
+.sc-root .sc-error { color: var(--sc-danger); }
+.sc-root .sc-label { padding: 4px 4px 6px; font-size: var(--sc-t13); line-height: 1.25; font-weight: 600; color: var(--sc-muted); }
+/* the dot of a person's own colour, and the tag that tells two people of one name apart */
+.sc-root .hue-dot { display: inline-block; flex-shrink: 0; width: 9px; height: 9px; margin: 0 5px 0 0; border-radius: 50%; background: hsl(var(--sc-hue, 200) 65% 52%); vertical-align: baseline; }
+.sc-root .pk-tag { padding: 1px 4px; border-radius: 4px; background: var(--sc-q); color: var(--sc-muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--sc-t12); font-weight: 400; }
+
+/* ==================================================================
+   4. The list of conversations
+   ================================================================== */
+.sc-root .chats-list-mode, .sc-root .chats-convo-mode { position: relative; display: flex; flex-direction: column; flex: 1 1 0%; height: 100%; min-height: 0; background: var(--sc-canvas); color: var(--sc-text); }
+/* the bar at the top (the list's and a conversation's) */
+.sc-root .sc-bar { flex: none; display: flex; align-items: center; gap: 2px; min-height: 56px; padding: 0 6px; background: var(--sc-surface); border-bottom: 1px solid var(--sc-hair); }
+.sc-root .sc-bar-title { flex: 1; min-width: 0; padding: 0 10px; font-size: var(--sc-t22); line-height: 1.27; font-weight: 700; letter-spacing: -.01em; color: var(--sc-title); }
+/* your name, said on the first visit */
+.sc-root .sc-hello { flex: none; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px 0 16px; background: var(--sc-canvas); border-bottom: 1px solid var(--sc-hair); font-size: var(--sc-t14); line-height: 1.36; }
+.sc-root .sc-hello p { flex: 1; }
+.sc-root .sc-hello-edit { flex-wrap: wrap; gap: 8px; padding: 8px 4px 8px 16px; }
+.sc-root .sc-hello-edit .sc-input { flex: 1 1 140px; width: auto; min-width: 0; min-height: 44px; background: var(--sc-group); }
+.sc-root .sc-hello-edit .sc-btn-s { min-height: 44px; }
+.sc-root .sc-hello-edit .sc-error { flex: 1 0 100%; }
+/* All, Groups, DMs, and what waits */
+.sc-root .sc-chips { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; background: var(--sc-canvas); }
+.sc-root .sc-chip { position: relative; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 12px; border-radius: 15px; background: var(--sc-chip); box-shadow: inset 0 0 0 1px var(--sc-field-edge); color: var(--sc-muted); font-size: var(--sc-t13); font-weight: 600; white-space: nowrap; }
+.sc-root .sc-chip::after { content: ""; position: absolute; inset: -7px 0; }
+.sc-root .sc-chip.active { background: var(--sc-chip-on); box-shadow: inset 0 0 0 1.5px var(--sc-primary); color: var(--sc-primary-ink); }
+.sc-root .sc-chip.has-pending { box-shadow: inset 0 0 0 1.5px var(--sc-accent); color: var(--sc-accent-ink); }
+.sc-root .sc-chip-badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--sc-accent); color: var(--sc-on-accent); font-size: 11px; line-height: 16px; font-weight: 700; text-align: center; }
+/* the rows */
+.sc-root .conversation-list { list-style: none; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 84px; background: var(--sc-list); }
+.sc-root .sc-sec { display: flex; align-items: flex-end; min-height: 34px; padding: 0 16px 7px; background: var(--sc-canvas); font-size: var(--sc-t13); line-height: 1.25; font-weight: 600; color: var(--sc-muted); }
+.sc-root .conv-item { position: relative; display: block; }
+.sc-root .sc-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 16px; background: var(--sc-list); }
+.sc-root .sc-row:focus-visible { outline-offset: -2px; }
+.sc-root .conv-item + .conv-item > .sc-row::before, .sc-root .sc-row-li + .conv-item > .sc-row::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; border-top: 1px solid var(--sc-hair); }
+@media (hover: hover) { .sc-root .conv-item:hover > .sc-row, .sc-root .sc-row-li:hover > .sc-row { background: color-mix(in srgb, var(--sc-primary) 7%, var(--sc-list)); } }
+.sc-root .sc-row-main { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; }
+.sc-root .sc-row-name { display: block; font-size: var(--sc-t16); line-height: 1.32; font-weight: 600; color: var(--sc-text); }
+.sc-root .sc-row-time { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: var(--sc-t12); line-height: 1.34; color: var(--sc-muted); white-space: nowrap; }
+.sc-root .sc-row-time .sc-i-s { width: 14px; height: 14px; stroke-width: 2; }
+.sc-root .sc-row-prev { display: block; font-size: var(--sc-t14); line-height: 1.36; color: var(--sc-muted); }
+.sc-root .sc-row-prev b { font-weight: 400; color: var(--sc-text); }
+.sc-root .sc-row-prev .sc-draft { font-weight: 600; color: var(--sc-accent-ink); }
+.sc-root .sc-row-end { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-height: 20px; }
+.sc-root .sc-row.sc-is-unread .sc-row-prev { color: var(--sc-text); }
+.sc-root .sc-row.sc-is-unread .sc-row-time { color: var(--sc-accent-ink); font-weight: 600; }
+.sc-root .conv-item.is-muted .sc-row { opacity: .6; }
+/* what waits in Pending: read it, then answer */
+.sc-root .pending-item { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px 16px; border-bottom: 1px solid var(--sc-hair); background: var(--sc-list); }
+.sc-root .pending-item .conv-info { flex: 1; min-width: 0; display: block; }
+.sc-root .pending-item .sc-row { display: block; min-height: 0; padding: 0; background: none; }
+.sc-root .pending-item .conv-preview { display: block; font-size: var(--sc-t14); line-height: 1.36; color: var(--sc-muted); overflow-wrap: anywhere; }
+.sc-root .pending-item strong { display: block; font-size: var(--sc-t16); line-height: 1.32; font-weight: 600; overflow-wrap: anywhere; }
+.sc-root .pending-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.sc-root .pending-actions .sc-btn-d { margin-left: auto; background: none; box-shadow: none; padding: 0 8px; }
+.sc-root .conv-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 16px; color: var(--sc-muted); font-size: var(--sc-t13); text-align: center; text-wrap: balance; }
+/* New: low on the right, under the thumb */
+.sc-root .sc-fab { position: absolute; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 3; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 20px 0 16px; border-radius: 16px; background: var(--sc-primary); color: var(--sc-on-primary); font-size: var(--sc-t16); font-weight: 700; box-shadow: 0 8px 20px -8px var(--sc-shadow); }
+/* where the chat's own notices stand: a line of no height that they rise from */
+.sc-root .sc-toast-slot { position: relative; flex: none; height: 0; z-index: 6; }
+
+/* ==================================================================
+   5. A conversation
+   ================================================================== */
+/* the bar: back, then who or where this is. A face, the name and one plain line are one button (44 px to hit). */
+.sc-root .chat-header { position: relative; z-index: 2; }
+.sc-root .sc-bar-h { flex: 1; min-width: 0; display: flex; }
+.sc-root .sc-bar-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px; border-radius: 12px; }
+@media (hover: hover) { .sc-root .sc-bar-main:hover { background: var(--sc-q); } }
+.sc-root .sc-bar-face { flex: none; display: flex; }
+.sc-root .sc-bar-txt { flex: 1; min-width: 0; display: block; }
+.sc-root .sc-bar-name { display: flex; align-items: center; gap: 2px; font-size: var(--sc-t17); line-height: 1.3; font-weight: 700; color: var(--sc-title); }
+.sc-root .sc-bar-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-root .sc-bar-name .sc-i { color: var(--sc-muted); }
+.sc-root .sc-bar-sub { display: block; overflow-wrap: anywhere; font-size: calc(12.5px * var(--sc-scale)); line-height: 1.28; font-weight: 400; color: var(--sc-muted); }
+/* the skate trace: two fine lines under the bar that fade out, as a blade leaves them on new ice */
+.sc-root .chat-header::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 3px; margin-top: 3px; pointer-events: none;
+    background: linear-gradient(90deg, var(--sc-scratch) 0, var(--sc-scratch) 26%, transparent 62%) 0 0 / 100% 1px no-repeat,
+        linear-gradient(90deg, transparent 0, transparent 22px, var(--sc-scratch) 22px, transparent 40%) 0 2px / 100% 1px no-repeat; }
+/* the search and the pinned message, under the bar */
+.sc-root .chat-pin-bar, .sc-root .chat-search-bar { flex: none; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 6px 0 16px; border-bottom: 1px solid var(--sc-hair); background: var(--sc-surface); font-size: var(--sc-t14); line-height: 1.36; }
+.sc-root .chat-pin-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.sc-root .chat-pin-main .sc-i { width: 18px; height: 18px; color: var(--sc-accent-ink); }
+.sc-root .chat-pin-main b { margin-right: 6px; color: var(--sc-accent-ink); }
+.sc-root .chat-pin-until { color: var(--sc-muted); font-size: var(--sc-t12); }
+.sc-root .chat-search-bar input { flex: 1; min-width: 0; min-height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--sc-field); box-shadow: inset 0 0 0 1px var(--sc-field-edge); font-size: max(16px, var(--sc-t16)) !important; }
+.sc-root .chat-search-bar input:focus { outline: none; box-shadow: inset 0 0 0 2px var(--sc-primary); }
+.sc-root .chat-search-count { font-size: var(--sc-t12); color: var(--sc-muted); white-space: nowrap; }
+.sc-root .chat-netbar { flex: none; padding: 8px 16px; background: var(--sc-accent-soft); color: var(--sc-accent-ink); font-size: var(--sc-t13); line-height: 1.38; text-align: center; text-wrap: balance; }
+/* who is here */
+.sc-root .members-bar { flex: none; display: flex; align-items: flex-start; gap: 6px; padding: 8px 12px; background: var(--sc-surface); border-bottom: 1px solid var(--sc-hair); font-size: var(--sc-t12); color: var(--sc-muted); }
+.sc-root .members-hint { padding-top: 6px; }
+.sc-root #members-list { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.sc-root #members-list.expanded { max-height: 96px; overflow-y: auto; }
+.sc-root .member-chip, .sc-root .members-more-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 10px; border-radius: 14px; background: var(--sc-chip); box-shadow: inset 0 0 0 1px var(--sc-field-edge); color: var(--sc-text); font-size: var(--sc-t12); white-space: nowrap; }
+.sc-root .member-chip.is-muted { opacity: .55; }
+.sc-root .members-more-btn { color: var(--sc-accent-ink); font-weight: 600; }
+.sc-root .members-solo { padding-top: 6px; }
+
+/* ---------- the thread ---------- */
+/* Its own box: the way back to the newest message stands in it, so it can never sit on the message box. What the chat
+   scrolls by itself it scrolls at once (no glide), and a short thread stands at the bottom, by the message box. */
+.sc-root .sc-thread { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; background: var(--sc-canvas); }
+/* (Up and down is the browser's to scroll; a finger moving sideways is the chat's: a message drawn to the right is
+   answered. What slides out to the right is cut off there, never a second way to scroll.) */
+.sc-root .chat-messages { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scroll-behavior: auto; touch-action: pan-y pinch-zoom; padding: 8px 12px 10px; background: var(--sc-canvas); }
+.sc-root .chat-messages::before { content: ""; flex: 1 1 0%; }
+.sc-root .chat-messages > * { flex: none; }
+.sc-root .chat-empty { margin: auto 0; padding: 40px 20px; color: var(--sc-muted); font-size: var(--sc-t14); line-height: 1.36; text-align: center; text-wrap: balance; }
+.sc-root .chat-messages:has(> .chat-empty)::before { content: none; }
+.sc-root .chat-day, .sc-root .chat-unread { display: flex; align-items: center; gap: 10px; margin: 12px 0 2px; color: var(--sc-muted); font-size: var(--sc-t12); line-height: 1.34; font-weight: 600; }
+.sc-root .chat-day::before, .sc-root .chat-day::after, .sc-root .chat-unread::before, .sc-root .chat-unread::after { content: ""; flex: 1; border-top: 1px solid var(--sc-border); }
+.sc-root .chat-unread { color: var(--sc-accent-ink); }
+.sc-root .chat-unread::before, .sc-root .chat-unread::after { border-top-color: var(--sc-accent); }
+.sc-root .load-earlier-wrap { text-align: center; }
+.sc-root .load-earlier { min-height: 44px; padding: 0 14px; color: var(--sc-link); font-size: var(--sc-t13); font-weight: 600; }
+.sc-root .load-earlier[disabled] { opacity: .6; }
+/* who can read a public room: said once, at the end of its thread */
+.sc-root .chat-privacy-hint { align-self: center; max-width: 320px; margin: 14px 0 4px; color: var(--sc-muted); font-size: calc(12.5px * var(--sc-scale)); line-height: 1.36; text-align: center; text-wrap: balance; }
+
+/* ---------- a message: one flat element ----------
+   What one person says within five minutes reads as one block (a run). Each message carries its place in its run
+   (run-first, run-mid, run-last, run-alone): the face and the name stand over the first, the bubbles are 2 px apart
+   with their corners closed on the speaker's side, the next run starts 10 px down, and the time stands under the
+   last (your own with how it fared; in a room, someone else's time stands beside their name instead). */
+.sc-root .chat-msg { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; margin-top: 2px; }
+/* the message the keyboard is on (Up and Down go from one to the next): the ring is drawn round its bubble */
+.sc-root .chat-msg:focus { outline: none; }
+.sc-root .chat-msg:focus-visible > .bubble { outline: 2px solid var(--sc-primary); outline-offset: 2px; }
+.sc-root .chat-msg.run-first, .sc-root .chat-msg.run-alone, .sc-root .chat-msg.system { margin-top: 10px; }
+.sc-root .chat-msg.mine { justify-items: end; }
+/* in a room or a group, someone else's words stand beside their face */
+.sc-root .chat-messages:not(.is-dm) .chat-msg:not(.mine):not(.system) { grid-template-columns: 32px minmax(0, 1fr); column-gap: 8px; }
+.sc-root .chat-messages:not(.is-dm) .chat-msg:not(.mine):not(.system) > * { grid-column: 2; }
+.sc-root .chat-messages:not(.is-dm) .chat-msg:not(.mine):not(.system) > .msg-face { grid-column: 1; grid-row: 1 / span 2; align-self: start; margin-top: 1px; }
+.sc-root .msg-face { display: flex; }
+.sc-root .msg-who { display: flex; align-items: baseline; gap: 8px; max-width: 100%; min-height: 18px; padding-left: 2px; font-size: var(--sc-t13); line-height: 1.38; }
+.sc-root .msg-who .sender { position: relative; min-width: 0; display: inline-flex; font-weight: 700; }
+.sc-root .msg-who .sender::after { content: ""; position: absolute; inset: -10px -6px -2px; }   /* 18 px to look at, more to hit */
+.sc-root .msg-who .sender bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) { .sc-root .msg-who .sender:hover { text-decoration: underline; text-underline-offset: 2px; } }
+.sc-root .msg-who time { flex: none; color: var(--sc-muted); font-size: var(--sc-t12); }
+/* a person's own colour, for their name (the same one their face wears) */
+.sc-root .sc-n1 { color: var(--sc-av-1); } .sc-root .sc-n2 { color: var(--sc-av-2); } .sc-root .sc-n3 { color: var(--sc-av-3); } .sc-root .sc-n4 { color: var(--sc-av-4); }
+.sc-root .sc-n5 { color: var(--sc-av-5); } .sc-root .sc-n6 { color: var(--sc-av-6); } .sc-root .sc-n7 { color: var(--sc-av-7); } .sc-root .sc-n8 { color: var(--sc-av-8); }
+/* the bubble. (Above its neighbours, v4.0: the name over it, the reactions and "Delete" under it are 18 px to look at and
+   more to hit, and that "more" reached into the bubble and took taps meant for it.) */
+.sc-root .chat-messages { isolation: isolate; }
+.sc-root .chat-msg .bubble { position: relative; z-index: 1; min-width: 0; max-width: min(85%, 34rem); padding: 7px 11px; border-radius: 16px; background: var(--sc-other); box-shadow: inset 0 0 0 1px var(--sc-edge); color: var(--sc-text); font-size: var(--sc-msg); line-height: 1.34; text-align: left; overflow-wrap: anywhere; word-break: break-word; cursor: pointer; }
+.sc-root .chat-msg.mine .bubble { background: var(--sc-mine); box-shadow: inset 0 0 0 1px var(--sc-mine-edge); }
+.sc-root .chat-msg.run-first .bubble { border-bottom-left-radius: 5px; }
+.sc-root .chat-msg.run-mid .bubble { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }
+.sc-root .chat-msg.run-last .bubble { border-top-left-radius: 5px; }
+.sc-root .chat-msg.mine.run-first .bubble { border-radius: 16px 16px 5px 16px; }
+.sc-root .chat-msg.mine.run-mid .bubble { border-radius: 16px 5px 5px 16px; }
+.sc-root .chat-msg.mine.run-last .bubble { border-radius: 16px 5px 16px 16px; }
+/* its words keep their line breaks, and read right to left where they are written so */
+.sc-root .msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sc-root .chat-msg.emoji-only .msg-text { font-size: 2.1em; line-height: 1.15; }
+.sc-root .msg-edited, .sc-root .msg-late { margin-left: 8px; color: var(--sc-muted); font-size: var(--sc-t12); white-space: nowrap; }
+.sc-root .msg-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.sc-root .mention { color: var(--sc-accent-ink); font-weight: 600; }
+.sc-root mark.mention.me { padding: 1px 4px; border-radius: 5px; background: var(--sc-accent-soft); color: var(--sc-accent-ink); }
+/* the app's own lines (who joined, a timer set): quiet words in the middle */
+.sc-root .chat-msg.system { justify-items: center; }
+.sc-root .chat-msg.system .bubble { max-width: 300px; padding: 0; border-radius: 0; background: none; box-shadow: none; color: var(--sc-muted); font-size: calc(12.5px * var(--sc-scale)); line-height: 1.36; text-align: center; text-wrap: balance; cursor: default; }
+.sc-root .flood-open { min-height: 44px; padding: 0 12px; color: var(--sc-muted); font-size: var(--sc-t13); line-height: 1.38; text-align: center; }
+.sc-root .flood-open b { color: var(--sc-link); font-weight: 600; }
+.sc-root .chat-msg.share .bubble { background: var(--sc-card); box-shadow: inset 0 0 0 1px var(--sc-card-line); }
+.sc-root .chat-msg.guide-share .bubble { box-shadow: inset 3px 0 0 var(--sc-violet-ink), inset 0 0 0 1px var(--sc-card-line); }
+.sc-root .chat-msg.deleted .bubble { background: none; box-shadow: inset 0 0 0 1px var(--sc-border-strong); color: var(--sc-muted); font-style: italic; cursor: default; }
+.sc-root .chat-msg.mentions-me .bubble { box-shadow: inset 3px 0 0 var(--sc-accent), inset 0 0 0 1px var(--sc-edge); }
+.sc-root .chat-msg.is-failed .bubble { box-shadow: inset 0 0 0 1.5px var(--sc-danger); }
+.sc-root .chat-msg.search-match .bubble { box-shadow: 0 0 0 2px color-mix(in srgb, var(--sc-primary) 45%, transparent); }
+.sc-root .chat-msg.search-hit .bubble { box-shadow: 0 0 0 3px var(--sc-primary); }
+@keyframes sc-flash { 0% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--sc-primary) 60%, transparent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+.sc-root .chat-msg.flash .bubble { animation: sc-flash 1.4s ease-out 2; }
+/* its time line, under the last of a run: yours always (the time and a tick, which means sent and never read;
+   "Sending…" at once, wherever it stands), someone else's in a private conversation, and under every photo */
+.sc-root .msg-time { position: relative; display: none; align-items: center; gap: 4px; min-height: 16px; margin-top: 2px; padding: 0 4px; color: var(--sc-muted); font-size: var(--sc-t12); line-height: 1.34; cursor: pointer; }
+/* (a tap on it opens the message's menu; under a photo, where a tap on the picture opens the picture, it is given room to hit) */
+.sc-root .chat-msg.photo-msg > .msg-time::after { content: ""; position: absolute; inset: -6px -10px -12px; }
+.sc-root .msg-time .sc-i { width: 14px; height: 14px; stroke-width: 2.4; color: var(--sc-primary-ink); }
+.sc-root .msg-tick { display: inline-flex; align-items: center; }
+.sc-root .chat-msg.mine.run-last > .msg-time, .sc-root .chat-msg.mine.run-alone > .msg-time, .sc-root .chat-msg.is-pending > .msg-time, .sc-root .chat-msg.photo-msg > .msg-time,
+.sc-root .chat-messages.is-dm .chat-msg.run-last > .msg-time, .sc-root .chat-messages.is-dm .chat-msg.run-alone > .msg-time { display: flex; }
+/* one that did not go out: outlined, and under it what can be done about it */
+.sc-root .msg-fail { display: flex; align-items: center; gap: 6px; min-height: 18px; margin-top: 2px; padding: 0 4px; color: var(--sc-danger); font-size: var(--sc-t13); line-height: 1.38; }
+.sc-root .msg-fail .msg-tick { font-weight: 400; }
+.sc-root .msg-fail button { position: relative; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.sc-root .msg-fail button::after { content: ""; position: absolute; inset: -13px -5px; }   /* 18 px to look at, 44 to hit */
+/* a photo is its own bubble; one this device cannot show says so in words. Its width is a length, never a share of
+   its bubble (the bubble is as wide as the photo makes it): 280 px, or less where the thread is narrow. */
+.sc-root .msg-img { display: block; max-width: min(280px, 60vw); max-height: 320px; border-radius: 12px; cursor: zoom-in; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+@supports (width: 1cqw) { .sc-root .msg-img { max-width: min(280px, 64cqw); } }
+.sc-root .chat-msg.photo-msg .bubble:has(> .msg-img:only-child) { padding: 0; background: none; box-shadow: none; overflow: hidden; }
+.sc-root .chat-msg.photo-msg .bubble:has(> .msg-img:only-child) .msg-img { border-radius: 0; }
+.sc-root .msg-hidden-photo, .sc-root .msg-old-photo { color: var(--sc-muted); font-style: italic; }
+/* reactions: 26 px to look at, 44 to hit */
+.sc-root .reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.sc-root .chat-msg.mine .reacts { justify-content: flex-end; }
+.sc-root .react-chip { position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 9px 0 7px; border-radius: 13px; background: var(--sc-chip); box-shadow: inset 0 0 0 1px var(--sc-field-edge); color: var(--sc-text); font-size: var(--sc-t13); line-height: 1; font-weight: 700; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.sc-root .react-chip::after { content: ""; position: absolute; inset: -9px -2px; }
+.sc-root .react-chip.mine { background: var(--sc-chip-on); box-shadow: inset 0 0 0 1.5px var(--sc-primary); color: var(--sc-primary-ink); }
+/* what a reply answers */
+.sc-root .reply-ref { max-width: 260px; margin-bottom: 5px; padding: 2px 8px; border-left: 3px solid var(--sc-accent); border-radius: 3px 6px 6px 3px; background: var(--sc-q); color: var(--sc-muted); font-size: calc(var(--sc-msg) - 2px); line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.sc-root .reply-ref strong { color: var(--sc-text); }
+.sc-root .reply-ref.gone { cursor: default; }
+.sc-root .reply-refs { margin-bottom: 5px; }
+.sc-root .reply-refs .reply-ref { margin-bottom: 2px; }
+/* stickers: a picture, no bubble */
+.sc-root .chat-msg.sticker-msg .bubble { padding: 0; background: none; box-shadow: none; }
+.sc-root img.sticker { display: block; width: 96px; height: 96px; object-fit: contain; -webkit-user-drag: none; -webkit-touch-callout: none; user-select: none; }
+.sc-root .sticker-words { font-size: 1.05em; }
+/* a poll */
+.sc-root .poll { min-width: 184px; max-width: min(320px, 100%); padding: 3px 0; }
+@supports (width: 1cqw) { .sc-root .poll { min-width: min(220px, calc(85cqw - 88px)); } }   /* (the room there is inside a bubble with a face beside it, and a scroll bar that takes room of its own) */
+.sc-root .poll-q { margin-bottom: 4px; font-weight: 600; }
+.sc-root .poll-opt { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; margin-top: 4px; padding: 0 10px; border-radius: 9px; background: var(--sc-field); color: var(--sc-text); font-size: var(--sc-t14); line-height: 1.3; overflow: hidden; }
+.sc-root .poll-opt:disabled { opacity: .85; }
+.sc-root .poll-bar { position: absolute; top: 0; bottom: 0; left: 0; background: var(--sc-bar); pointer-events: none; transition: width .25s; }
+.sc-root .poll-label { position: relative; flex: 1; min-width: 0; }
+.sc-root .poll-n { position: relative; font-weight: 700; }
+.sc-root .poll-opt.mine { box-shadow: inset 0 0 0 1.5px var(--sc-primary); }
+.sc-root .poll-foot { margin-top: 7px; color: var(--sc-muted); font-size: var(--sc-t12); line-height: 1.34; }
+/* "I'm going", under a shared session */
+.sc-root .going-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--sc-card-line); }
+.sc-root .going-btn { position: relative; display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 10px; background: var(--sc-btn); box-shadow: inset 0 0 0 1px var(--sc-field-edge); color: var(--sc-text); font-size: var(--sc-t14); font-weight: 700; }
+.sc-root .going-btn::after, .sc-root .going-time::after { content: ""; position: absolute; inset: -4px 0; }
+.sc-root .going-btn.on { background: var(--sc-primary); box-shadow: none; color: var(--sc-on-primary); }
+.sc-root .going-time { position: relative; min-height: 36px; padding: 0 4px; color: var(--sc-link); font-size: var(--sc-t13); font-weight: 600; }
+.sc-root .going-who { color: var(--sc-muted); font-size: var(--sc-t13); }
+.sc-root .going-strip { display: flex; align-items: flex-end; gap: 2px; height: 22px; max-width: 260px; margin-top: 8px; }
+.sc-root .going-strip i { flex: 1; min-width: 4px; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--sc-primary) 22%, transparent); }
+.sc-root .going-strip i.n { background: color-mix(in srgb, var(--sc-primary) 60%, transparent); }
+.sc-root .going-strip i.top { background: var(--sc-primary); }
+.sc-root .going-best { margin-top: 3px; color: var(--sc-muted); font-size: var(--sc-t12); }
+/* a group's link, as a card of that group */
+.sc-root .gcard { width: 260px; max-width: 100%; margin: 3px 0 4px; padding: 12px; border-radius: 14px; background: var(--sc-surface); box-shadow: inset 0 0 0 1px var(--sc-hair); color: var(--sc-text); font-size: var(--sc-t14); text-align: left; cursor: default; }
+.sc-root .gcard-words { margin-bottom: 6px; }
+.sc-root .gcard-top { display: flex; align-items: center; gap: 10px; }
+.sc-root .gcard-mark { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; font-size: 15px; font-weight: 700; color: var(--sc-av-ink); }
+.sc-root .gcard-who { display: grid; min-width: 0; line-height: 1.3; }
+.sc-root .gcard-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--sc-t15); }
+.sc-root .gcard-kind { color: var(--sc-muted); font-size: var(--sc-t12); }
+.sc-root .gcard-go { display: block; width: 100%; min-height: 40px; margin-top: 12px; border-radius: 10px; background: var(--sc-primary); color: var(--sc-on-primary); font-weight: 700; text-align: center; }
+.sc-root .gcard-go.in { background: var(--sc-btn); box-shadow: inset 0 0 0 1px var(--sc-field-edge); color: var(--sc-text); }
+/* the way back to the newest message: a six-sided chip of ice, as the skating app's own way to the top of its schedule is.
+   A rim of deeper ice, then the face, lit from the upper left like a facet. A dot on it: something new is below
+   (a number only where the messages are yours). */
+.sc-root .sc-jump { position: absolute; right: 12px; bottom: 10px; z-index: 2; display: grid; place-items: center; width: 46px; height: 52px; color: var(--sc-ice-ink); filter: drop-shadow(0 3px 6px var(--sc-ice-shadow)); }
+.sc-root .sc-jump::before, .sc-root .sc-jump::after { content: ""; position: absolute; clip-path: polygon(50% 0, 100% 24%, 100% 76%, 50% 100%, 0 76%, 0 24%); }
+.sc-root .sc-jump::before { inset: 0; background: var(--sc-ice-rim); }
+.sc-root .sc-jump::after { inset: 1.5px; background: linear-gradient(128deg, var(--sc-ice-glint) 0, var(--sc-ice-glint) 23%, transparent 23.5%), linear-gradient(168deg, var(--sc-ice-a), var(--sc-ice-b)); }
+.sc-root .sc-jump .sc-i { position: relative; z-index: 1; stroke-width: 2.2; }
+.sc-root .sc-jump-new { position: absolute; z-index: 2; top: -5px; right: -5px; }
+.sc-root .sc-jump-new.sc-dot { top: 2px; right: 1px; width: 11px; height: 11px; margin: 0; box-shadow: 0 0 0 2px var(--sc-canvas); }
+/* the arrow that shows where a message is being drawn away from by a finger: far enough, and letting go answers it */
+.sc-root .sc-swipe { position: absolute; left: 10px; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--sc-surface); box-shadow: 0 0 0 1px var(--sc-hair); color: var(--sc-muted); pointer-events: none; }
+.sc-root .sc-swipe .sc-i { width: 18px; height: 18px; stroke-width: 2.2; }
+.sc-root .sc-swipe.on { background: var(--sc-primary); box-shadow: none; color: var(--sc-on-primary); }
+/* (a notice of the chat's own stands over the foot of the thread for a few seconds: the thread makes room for it, so
+   its last message is never under the notice, and the chip steps up out of its way. The view sets the class, and how
+   much room: what the notices that stand there take, one or three.) */
+.sc-root .sc-thread.sc-has-toast .chat-messages { padding-bottom: var(--sc-foot, 70px); }
+.sc-root .sc-thread.sc-has-toast .sc-jump { bottom: var(--sc-foot, 70px); }
+
+/* ---------- a request to answer, a group that closed ---------- */
+.sc-root .chat-request-bar { flex: none; padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--sc-hair); background: var(--sc-surface); }
+.sc-root .chat-request-bar p { margin: 0 4px; font-size: var(--sc-t14); line-height: 1.36; text-wrap: pretty; }
+
+/* ---------- the message box ----------
+   Its last row ("+", the field, Send) never moves: whatever is added stacks above it, with nothing between it and
+   the field it belongs to. */
+.sc-root .sc-composer { flex: none; padding-bottom: env(safe-area-inset-bottom, 0px); border-top: 1px solid var(--sc-hair); background: var(--sc-surface); }
+.sc-root .sc-composer-row { display: flex; align-items: flex-end; gap: 4px; padding: 6px; }
+.sc-root .sc-plus { color: var(--sc-muted); }
+.sc-root .sc-plus.sc-is-open { background: var(--sc-field); color: var(--sc-text); }
+/* the field: one line, growing to five (never under 16 px, or an iPhone zooms the page into it) */
+.sc-root .sc-field { display: block; flex: 1; min-width: 0; min-height: 44px; padding: 11px 14px; border: 0; border-radius: 14px; background: var(--sc-field); box-shadow: inset 0 0 0 1px var(--sc-field-edge); resize: none; overflow-y: hidden; color: var(--sc-text); font-size: max(16px, var(--sc-msg)) !important; line-height: 1.375; overflow-wrap: anywhere; }
+.sc-root .sc-field::placeholder { color: var(--sc-muted); opacity: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-root .sc-field:focus { outline: none; box-shadow: inset 0 0 0 2px var(--sc-primary); }
+/* Send: the primary colour only when there is something to send */
+.sc-root .sc-send { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--sc-primary); color: var(--sc-on-primary); }
+.sc-root .sc-send:disabled { background: none; color: var(--sc-muted); }
+.sc-root .sc-count { padding: 4px 16px 0; color: var(--sc-muted); font-size: var(--sc-t12); line-height: 1.34; text-align: right; }
+.sc-root .sc-count.over { color: var(--sc-danger); font-weight: 600; }
+/* what is being answered, or edited */
+.sc-root .sc-ctx { display: flex; align-items: flex-start; gap: 6px; padding: 8px 4px 0 14px; }
+.sc-root .sc-ctx-main { flex: 1; min-width: 0; padding-left: 10px; border-left: 3px solid var(--sc-accent); }
+.sc-root .sc-ctx-h { font-size: var(--sc-t13); line-height: 1.38; color: var(--sc-text); }
+.sc-root .sc-ctx-h b { font-weight: 700; color: var(--sc-accent-ink); }
+.sc-root .sc-ctx-l { font-size: var(--sc-t14); line-height: 1.43; }
+.sc-root .sc-ctx .sc-ib { margin: -9px 0 -9px; color: var(--sc-muted); }
+.sc-root .reply-chips { display: flex; flex-direction: column; max-height: 106px; overflow-y: auto; }
+.sc-root .reply-chip { flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--sc-text); font-size: var(--sc-t14); line-height: 1.43; }
+.sc-root .reply-chip-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-root .reply-chip-x { flex: none; min-width: 36px; min-height: 28px; border-radius: 8px; color: var(--sc-muted); font-size: var(--sc-t12); text-align: center; }
+/* a photo that waits for Send */
+.sc-root .sc-staged { display: flex; align-items: center; gap: 14px; padding: 10px 14px 2px; color: var(--sc-muted); font-size: var(--sc-t13); line-height: 1.38; }
+.sc-root .sc-staged p { text-wrap: pretty; }
+.sc-root .sc-thumb { position: relative; flex: none; width: 72px; height: 72px; }
+.sc-root .sc-thumb img { display: block; width: 72px; height: 72px; border-radius: 12px; object-fit: cover; }
+.sc-root .sc-thumb button { position: absolute; top: -6px; right: -6px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--sc-toast); color: var(--sc-toast-text); box-shadow: 0 0 0 2px var(--sc-surface); }
+.sc-root .sc-thumb button::after { content: ""; position: absolute; inset: -10px; }   /* 24 px to look at, 44 to hit */
+.sc-root .sc-thumb button .sc-i { width: 14px; height: 14px; stroke-width: 2.6; }
+/* what "+" offers */
+.sc-root .sc-tray { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 8px 8px 2px; }
+.sc-root .sc-tray button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 72px; padding: 0 4px; border-radius: 14px; background: var(--sc-field); color: var(--sc-text); font-size: var(--sc-t13); line-height: 1.25; font-weight: 600; text-align: center; }
+.sc-root .sc-tray button > .sc-i, .sc-root .sc-tray-pic .sc-i { width: 24px; height: 24px; color: var(--sc-primary-ink); }
+.sc-root .sc-tray-pic { display: grid; place-items: center; }
+.sc-root .sc-tray-pic img { display: block; width: 32px; height: 32px; }
+/* while a phone's keyboard is up the conversation stands in what is left of the screen (view.js fitKeyboard sets where) */
+.sc-root .chats-convo-mode.sc-kb { position: fixed; z-index: 30; }
+
+/* ==================================================================
+   6. The layer: what floats above the page
+   ================================================================== */
+/* One box over the whole window that takes no taps itself: only what stands in it does. Above the page's own sheets,
+   so a question of the chat's is never behind one of them. */
+#sc-layer { position: fixed; inset: 0; z-index: 1400; pointer-events: none; }
+#sc-layer > * { pointer-events: auto; }
+#sc-layer .sc-backdrop { position: fixed; inset: 0; z-index: 39; background: var(--sc-scrim); }
+/* a menu: hung from what was tapped ... */
+#sc-layer .sc-menu { position: fixed; z-index: 40; display: flex; flex-direction: column; min-width: 200px; max-width: 280px; max-height: min(70vh, 520px); max-height: min(70dvh, 520px); overflow-y: auto; overscroll-behavior: contain; padding: 4px; border-radius: 14px; background: var(--sc-group); box-shadow: 0 0 0 1px var(--sc-hair), 0 12px 32px -8px var(--sc-shadow); color: var(--sc-text); }
+#sc-layer .sc-grab { display: none; flex: none; width: 36px; height: 4px; margin: 8px auto 2px; border-radius: 2px; background: var(--sc-border-strong); }
+#sc-layer .popover-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 36px; margin-bottom: 2px; padding: 0 0 0 10px; border-bottom: 1px solid var(--sc-line); }
+#sc-layer .popover-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sc-muted); font-size: var(--sc-t13); font-weight: 600; letter-spacing: 0; }
+#sc-layer .popover-close { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 10px; background: none; color: var(--sc-muted); font-size: var(--sc-t13); }
+/* a message's menu is headed by the message: who, when (to the minute) and how it fared, then how it begins */
+#sc-layer .popover-head.has-peek { align-items: flex-start; padding: 6px 0 6px 10px; }
+#sc-layer .popover-peek { flex: 1; min-width: 0; }
+#sc-layer .msg-peek { color: var(--sc-text); font-size: var(--sc-t14); line-height: 1.43; }
+/* (the name, then when: on one line where both fit, the time under the name where they do not; neither is cut for the other) */
+#sc-layer .msg-peek-who { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; min-width: 0; }
+#sc-layer .msg-peek-who b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+#sc-layer .msg-peek-who time { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sc-muted); font-size: var(--sc-t12); }
+/* rows that belong together stand as one block; a fine line parts it from the next (what cannot be taken back comes last, apart) */
+#sc-layer .popover-group { flex: none; display: flex; flex-direction: column; }
+#sc-layer .popover-group + .popover-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--sc-line); }
+#sc-layer .popover-item { flex: none; display: block; width: 100%; min-height: 40px; padding: 9px 10px; border: 0; border-radius: 9px; background: none; color: var(--sc-text); font-size: var(--sc-t15); line-height: 1.34; text-align: left; }
+#sc-layer .popover-item:hover, #sc-layer .popover-close:hover, #sc-layer .popover-close:focus-visible { background: var(--sc-q); color: var(--sc-text); }
+#sc-layer .popover-item.danger:hover { color: var(--sc-danger); }
+#sc-layer .popover-item.danger { color: var(--sc-danger); }
+#sc-layer .popover-heading { padding: 8px 10px 4px; color: var(--sc-muted); font-size: var(--sc-t13); font-weight: 600; }
+#sc-layer .popover-hint { display: block; color: var(--sc-muted); font-size: var(--sc-t13); font-weight: 400; }
+#sc-layer .popover-reacts { flex: none; display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; padding: 4px; border-bottom: 1px solid var(--sc-line); }
+#sc-layer .react-pick { display: grid; place-items: center; min-height: 38px; border-radius: 10px; font-size: 22px; line-height: 1; }
+@media (hover: hover) { #sc-layer .react-pick:hover { background: var(--sc-q); } }
+#sc-layer .react-pick.active { background: var(--sc-chip-on); box-shadow: inset 0 0 0 1.5px var(--sc-primary); }
+#sc-layer .popover-who { display: grid; gap: 4px; padding: 6px 12px 8px; border-bottom: 1px solid var(--sc-line); color: var(--sc-text); font-size: var(--sc-t14); line-height: 1.4; }
+#sc-layer .popover-who-row { display: flex; align-items: baseline; gap: 8px; }
+#sc-layer .popover-who-emoji { flex: none; width: 22px; text-align: center; }
+/* ... and on a phone the same menu is a sheet from the bottom: a line to pull, then (in a message's menu) the message, the
+   reactions 48 px each, who reacted, and the rows 50 px tall in rounded blocks with the dangerous one last and apart */
+#sc-layer .sc-menu.as-sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto; min-width: 0; max-width: 560px; margin: 0 auto; max-height: min(86vh, 100% - 40px); max-height: min(86dvh, 100% - 40px); padding: 0 12px calc(14px + env(safe-area-inset-bottom, 0px)); border-radius: 20px 20px 0 0; background: var(--sc-sheet); box-shadow: 0 -12px 32px -12px var(--sc-shadow); }
+#sc-layer .sc-menu.as-sheet .sc-grab { display: block; margin: 8px auto 6px; }
+#sc-layer .sc-menu.as-sheet .popover-head { min-height: 44px; margin-bottom: 4px; padding: 0 0 0 14px; border-bottom: 0; }
+#sc-layer .sc-menu.as-sheet .popover-head.has-peek { padding: 2px 0 0 14px; margin-bottom: 8px; }
+#sc-layer .sc-menu.as-sheet .popover-title { font-size: var(--sc-t14); }
+#sc-layer .sc-menu.as-sheet .popover-close { width: 44px; height: 44px; margin: -2px -6px 0 0; }
+#sc-layer .sc-menu.as-sheet .popover-group { margin: 0 0 12px; padding: 0; border: 0; border-radius: 14px; background: var(--sc-group); box-shadow: inset 0 0 0 1px var(--sc-hair); overflow: hidden; }
+#sc-layer .sc-menu.as-sheet .popover-group:last-child { margin-bottom: 0; }
+#sc-layer .sc-menu.as-sheet .popover-item { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 50px; padding: 7px 14px; border-radius: 0; background: none; font-size: var(--sc-t16); line-height: 1.32; }
+#sc-layer .sc-menu.as-sheet .popover-item + .popover-item::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; border-top: 1px solid var(--sc-line); }
+#sc-layer .sc-menu.as-sheet .popover-item:hover { background: none; }
+#sc-layer .sc-menu.as-sheet .popover-item:active { background: var(--sc-q); }
+#sc-layer .sc-menu.as-sheet .popover-item:focus-visible { outline-offset: -2px; }
+#sc-layer .sc-menu.as-sheet .popover-reacts { gap: 2px; margin-bottom: 10px; padding: 4px 8px; border-bottom: 0; border-radius: 14px; background: var(--sc-group); box-shadow: inset 0 0 0 1px var(--sc-hair); }
+#sc-layer .sc-menu.as-sheet .react-pick { min-height: 48px; border-radius: 12px; font-size: 26px; }
+#sc-layer .sc-menu.as-sheet .popover-who { padding: 0 14px 12px; border-bottom: 0; }
+/* the larger sheets: from the bottom on a phone, a panel in the middle from 768 px */
+#sc-layer .modal-overlay { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-end; justify-content: center; padding: 0; background: var(--sc-scrim); }
+#sc-layer .sc-sheet-box { position: relative; width: 100%; max-width: 560px; max-height: min(88vh, 100% - 24px); max-height: min(88dvh, 100% - 24px); overflow-y: auto; overscroll-behavior: contain; padding: 22px 16px calc(16px + env(safe-area-inset-bottom, 0px)); border-radius: 20px 20px 0 0; background: var(--sc-sheet); box-shadow: 0 -12px 32px -12px var(--sc-shadow); color: var(--sc-text); }
+#sc-layer .sc-sheet-box::before { content: ""; position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--sc-border-strong); }
+#sc-layer .sc-sheet-h { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 -10px 8px 10px; }
+#sc-layer .sc-sheet-h h3 { flex: 1; min-width: 0; font-size: var(--sc-t18); line-height: 1.34; font-weight: 700; color: var(--sc-title); }
+#sc-layer .sc-sheet-h .sc-ib { color: var(--sc-muted); }
+#sc-layer .sc-sheet-box > p { margin: 0 4px 12px; font-size: var(--sc-t14); line-height: 1.4; }
+#sc-layer .sc-sheet-box > .sc-btn-wide { margin-top: 12px; }
+#sc-layer .sc-hr { height: 0; margin: 16px 0 10px; border: 0; border-top: 1px solid var(--sc-line); }
+@media (min-width: 768px) {
+    #sc-layer .modal-overlay { align-items: center; padding: 20px; }
+    #sc-layer .sc-sheet-box { max-width: 420px; max-height: 85vh; padding-top: 14px; padding-bottom: 16px; border-radius: 20px; box-shadow: 0 16px 48px -12px var(--sc-shadow); }
+    #sc-layer .sc-sheet-box::before { content: none; }
+}
+/* grouped rows in a sheet: label left, value right */
+#sc-layer .sc-group { margin: 0 0 12px; border-radius: 14px; background: var(--sc-group); box-shadow: inset 0 0 0 1px var(--sc-hair); overflow: hidden; }
+#sc-layer .sc-item { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 50px; padding: 7px 14px; font-size: var(--sc-t16); line-height: 1.32; }
+#sc-layer .sc-item + .sc-item::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; border-top: 1px solid var(--sc-line); }
+#sc-layer .sc-item-l { flex: 1 1 auto; min-width: 0; }
+#sc-layer .sc-item .sc-input { flex: 1 1 150px; width: auto; min-width: 0; min-height: 44px; }
+#sc-layer .sc-item .sc-btn-s { min-height: 44px; }
+#sc-layer .sc-item .sc-error { flex: 1 0 100%; }
+#sc-layer .sc-seg { flex: none; }
+/* a question: only for what cannot be undone */
+#sc-layer .sc-confirm { z-index: 30; }
+#sc-layer .sc-confirm-box { padding-left: 20px; padding-right: 20px; }
+#sc-layer .sc-confirm-box h3 { margin-top: 6px; font-size: calc(19px * var(--sc-scale)); line-height: 1.32; font-weight: 700; color: var(--sc-text); overflow-wrap: anywhere; }
+#sc-layer .sc-confirm-box p { margin: 6px 0 0; color: var(--sc-muted); font-size: var(--sc-t15); line-height: 1.4; overflow-wrap: anywhere; text-wrap: pretty; }
+#sc-layer .sc-confirm-box .sc-input { margin-top: 14px; }
+#sc-layer .sc-confirm-row { display: grid; gap: 8px; margin-top: 18px; }
+/* a photo, large */
+#sc-layer .sc-viewer { z-index: 30; display: flex; flex-direction: column; align-items: stretch; padding: 0; background: var(--sc-stage); }
+#sc-layer .sc-viewer-bar { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: calc(8px + env(safe-area-inset-top, 0px)) 8px 8px; }
+#sc-layer .sc-viewer .sc-btn { background: var(--sc-stage-btn); box-shadow: inset 0 0 0 1px var(--sc-stage-edge); color: var(--sc-stage-text); }
+/* (on a phone the two buttons are wide and at the foot of the screen, under the thumb; a tap beside the picture closes it too) */
+@media (pointer: coarse), (max-width: 599px) {
+    #sc-layer .sc-viewer { flex-direction: column-reverse; }
+    #sc-layer .sc-viewer-bar { padding: 8px 12px calc(12px + env(safe-area-inset-bottom, 0px)); }
+    #sc-layer .sc-viewer-bar .sc-btn { flex: 1; min-height: 48px; font-size: var(--sc-t16); }
+    #sc-layer .sc-viewer-stage { padding-top: env(safe-area-inset-top, 0px); }
+}
+/* (every finger on the picture is the viewer's own: two pull it larger, one moves it about. Nothing glides.) */
+#sc-layer .sc-viewer-stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; touch-action: none; }
+#sc-layer .sc-viewer-stage img { max-width: 100%; max-height: 100%; cursor: zoom-in; transform-origin: 50% 50%; -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
+#sc-layer .sc-viewer.zoomed .sc-viewer-stage img { cursor: zoom-out; }
+/* who reacted, over a chip */
+#sc-layer .react-tip { position: fixed; z-index: 45; max-width: min(320px, calc(100vw - 16px)); padding: 6px 10px; border-radius: 10px; background: var(--sc-toast); color: var(--sc-toast-text); font-size: var(--sc-t12); line-height: 1.35; box-shadow: 0 4px 14px var(--sc-shadow); pointer-events: none; }
+/* notices: inside the chat, just over whatever stands at its bottom; on the layer while a sheet is open */
+.sc-root .sc-toasts { position: absolute; left: 12px; right: 12px; bottom: 8px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.sc-root .chats-list-mode .sc-toasts { bottom: 84px; }
+#sc-layer > .sc-toasts { position: fixed; z-index: 50; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); max-width: 420px; margin: 0 auto; pointer-events: none; }
+.sc-root .sc-toast { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 4px 0 16px; border-radius: 12px; background: var(--sc-toast); color: var(--sc-toast-text); font-size: var(--sc-t15); line-height: 1.34; box-shadow: 0 10px 24px -10px var(--sc-shadow); pointer-events: auto; opacity: 0; transform: translateY(8px); transition: opacity .2s ease, transform .2s ease; }
+.sc-root .sc-toast.show { opacity: 1; transform: none; }
+.sc-root .sc-toast-error { box-shadow: inset 4px 0 0 var(--sc-danger), 0 10px 24px -10px var(--sc-shadow); }
+.sc-root .sc-toast .toast-words { flex: 1; min-width: 0; padding: 8px 0; overflow-wrap: anywhere; }
+.sc-root .sc-toast.toast-click .toast-words { text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.sc-root .sc-toast button { flex: none; min-width: 44px; min-height: 44px; padding: 0 14px; color: var(--sc-toast-text); font-weight: 700; }
+.sc-root .sc-toast .toast-action { color: var(--sc-toast-act); }
+
+/* ==================================================================
+   7. What the sheets hold (New, invite people, a poll, an invite, the question about a link, share, chat settings)
+   ================================================================== */
+#sc-layer #linkwarn-modal { z-index: 20; }   /* over the poll maker */
+#sc-layer #linkwarn-text { margin: 4px 4px 16px; font-size: var(--sc-t15); line-height: 1.5; overflow-wrap: anywhere; }
+/* a row of answers (the first is the one to take) */
+#sc-layer .settings-inline { display: flex; gap: 8px; }
+#sc-layer .settings-inline input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--sc-field); box-shadow: inset 0 0 0 1px var(--sc-field-edge); color: var(--sc-text); font-size: max(16px, var(--sc-t16)) !important; }
+#sc-layer .settings-inline input:focus { outline: none; box-shadow: inset 0 0 0 2px var(--sc-primary); }
+#sc-layer .settings-inline button { flex: 1; min-height: 48px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--sc-btn); box-shadow: inset 0 0 0 1px var(--sc-field-edge); color: var(--sc-text); font-size: var(--sc-t15); font-weight: 700; text-align: center; }
+#sc-layer .settings-inline button.btn-primary { flex: 2; background: var(--sc-primary); box-shadow: none; color: var(--sc-on-primary); }
+#sc-layer .settings-inline input + button.btn-primary { flex: none; }
+/* rooms, and public groups */
+#sc-layer #discover-rooms { display: flex; flex-direction: column; gap: 8px; }
+#sc-layer .room-card { position: relative; display: flex; align-items: center; gap: 12px; min-height: 56px; margin: 0; padding: 8px 12px; border-radius: 14px; background: var(--sc-group); box-shadow: inset 0 0 0 1px var(--sc-hair); cursor: pointer; }
+#sc-layer .room-card.joined { box-shadow: inset 0 0 0 1.5px var(--sc-primary); }
+#sc-layer .room-emoji { flex: none; font-size: 24px; line-height: 1; }
+#sc-layer .room-info { flex: 1; min-width: 0; }
+#sc-layer .room-name { font-size: var(--sc-t16); font-weight: 600; overflow-wrap: anywhere; }
+#sc-layer .room-desc { color: var(--sc-muted); font-size: var(--sc-t13); }
+#sc-layer .room-members { color: var(--sc-primary-ink); font-size: var(--sc-t12); font-weight: 600; }
+#sc-layer .room-cta { flex: none; color: var(--sc-muted); font-size: var(--sc-t13); white-space: nowrap; }
+#sc-layer .room-leave { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--sc-muted); font-size: var(--sc-t13); }
+#sc-layer #discover-public { display: flex; flex-direction: column; gap: 8px; }
+#sc-layer .public-disclaimer { margin: 0 4px 10px; }
+/* a new group */
+#sc-layer .create-group-card { display: grid; gap: 10px; padding: 14px; border-radius: 14px; background: var(--sc-group); box-shadow: inset 0 0 0 1px var(--sc-hair); }
+#sc-layer .create-group-card p { margin: 0 0 16px; }
+/* people to invite, or to remove */
+#sc-layer .invite-pick-list { list-style: none; max-height: min(50vh, 360px); margin: 10px 0; overflow-y: auto; border-radius: 14px; background: var(--sc-group); box-shadow: inset 0 0 0 1px var(--sc-hair); }
+#sc-layer .invite-pick-row { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 8px 12px; border-bottom: 1px solid var(--sc-line); }
+#sc-layer .invite-pick-row:last-child { border-bottom: 0; }
+#sc-layer .invite-pick-row input { flex: none; width: 22px; height: 22px; accent-color: var(--sc-primary); }
+#sc-layer .invite-pick-row label { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font-size: var(--sc-t15); cursor: pointer; }
+#sc-layer .invite-where { flex-basis: 100%; padding-left: 14px; color: var(--sc-muted); font-size: var(--sc-t12); }
+#sc-layer .invite-pick-list .conv-empty { padding: 20px 14px; }
+/* a poll in the making */
+#sc-layer .poll-opts-edit { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+#sc-layer .sc-check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 6px 0 2px; font-size: var(--sc-t15); cursor: pointer; }
+#sc-layer .sc-check input { flex: none; width: 22px; height: 22px; accent-color: var(--sc-primary); }
+/* an invite to say yes to */
+#sc-layer .invite-name { margin: 0 4px 12px; font-size: var(--sc-t17); font-weight: 700; overflow-wrap: anywhere; }
+#sc-layer .sc-field-row { display: grid; gap: 6px; margin: 0 0 12px; }
+#sc-layer .sc-field-row > span { padding: 0 4px; font-size: var(--sc-t13); font-weight: 600; }
+#sc-layer .invite-error { min-height: 18px; margin: 0 4px 8px; }
+/* where to share to */
+#sc-layer .share-dest-list { max-height: min(50vh, 360px); padding-bottom: 0; border-radius: 14px; background: var(--sc-group); box-shadow: inset 0 0 0 1px var(--sc-hair); }
+#sc-layer .share-dest-list .sc-row { background: none; }
+
+/* ==================================================================
+   8. Panels a menu can hold (stickers, the time you will be there)
+   ================================================================== */
+/* The picker fits its menu: the head and the pack tabs stay put and only the stickers scroll. Every pack shows in the
+   same box (a set height: three rows and a peek at the fourth), so switching packs moves nothing and the menu, held
+   by its bottom edge over the button, stays on it. */
+#sc-layer .sc-menu:has(.sticker-picker) { overflow: hidden; }
+#sc-layer .sticker-picker { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+#sc-layer .sticker-grid { flex: 0 1 auto; display: grid; grid-template-columns: repeat(3, 68px); grid-auto-rows: 68px; align-content: start; gap: 4px; height: 246px; min-height: 0; padding: 2px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; }
+#sc-layer .sticker-packs { flex: none; display: flex; gap: 4px; margin-bottom: 4px; padding: 0 2px 6px; border-bottom: 1px solid var(--sc-line); overflow-x: auto; overflow-y: hidden; }
+#sc-layer .sticker-pack { position: relative; flex: none; width: 48px; height: 48px; padding: 3px; border-radius: 12px; opacity: .5; filter: saturate(.6); transition: opacity .15s, filter .15s; }
+#sc-layer .sticker-pack img, #sc-layer .sticker-pick img { display: block; width: 100%; height: 100%; }
+#sc-layer .sticker-pack.on { opacity: 1; filter: none; }
+#sc-layer .sticker-pack.on::after { content: ""; position: absolute; left: 9px; right: 9px; bottom: -5px; height: 3px; border-radius: 2px; background: var(--sc-primary); }
+#sc-layer .sticker-pack:hover { opacity: .85; filter: none; }
+#sc-layer .sticker-pack:focus-visible, #sc-layer .sticker-pick:focus-visible { outline: 2px solid var(--sc-primary); outline-offset: -2px; opacity: 1; filter: none; }
+#sc-layer .sticker-pick { width: 68px; height: 68px; padding: 3px; border-radius: 12px; }
+#sc-layer .sticker-pick:hover, #sc-layer .sticker-pick:focus-visible { background: var(--sc-chip-on); }
+/* (on a phone the sheet is as wide as the screen: the stickers spread over it) */
+#sc-layer .sc-menu.as-sheet .sticker-grid { grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); justify-items: center; height: 300px; }
+#sc-layer .going-pick { display: grid; gap: 8px; padding: 4px 6px 8px; }
+#sc-layer .going-hint, #sc-layer .going-note { color: var(--sc-muted); font-size: var(--sc-t13); line-height: 1.38; }
+#sc-layer .going-note { padding-top: 6px; border-top: 1px solid var(--sc-line); }
+#sc-layer .going-slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+#sc-layer .going-slot { min-height: 36px; padding: 0 2px; border-radius: 9px; background: var(--sc-field); box-shadow: inset 0 0 0 1px var(--sc-field-edge); color: var(--sc-text); font-size: var(--sc-t13); text-align: center; }
+#sc-layer .going-slot.on { background: var(--sc-primary); box-shadow: none; color: var(--sc-on-primary); font-weight: 700; }
+#sc-layer .going-go, #sc-layer .going-all, #sc-layer .going-clear { min-height: 40px; padding: 0 10px; border-radius: 10px; font-size: var(--sc-t14); text-align: center; }
+#sc-layer .going-go { background: var(--sc-primary); color: var(--sc-on-primary); font-weight: 700; }
+#sc-layer .going-go:disabled { opacity: .5; }
+#sc-layer .going-all { box-shadow: inset 0 0 0 1.5px var(--sc-primary); color: var(--sc-text); }
+#sc-layer .going-clear { box-shadow: inset 0 0 0 1px var(--sc-field-edge); color: var(--sc-muted); }
+#sc-layer .sc-menu.as-sheet .going-slot { min-height: 44px; }
+
+/* ==================================================================
+   9. For people who asked for less motion
+   ================================================================== */
+@media (prefers-reduced-motion: reduce) {
+    .sc-root .sc-toast, .sc-root .poll-bar, #sc-layer .sticker-pack { transition: none; }
+    .sc-root .sc-toast { transform: none; }
+    .sc-root .chat-msg { transition: none !important; }       /* (a message drawn aside by a finger does not slide, there or back) */
+    .sc-root .chat-msg.flash .bubble { animation: none; box-shadow: 0 0 0 3px var(--sc-primary); }
+}

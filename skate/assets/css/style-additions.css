@@ -16,6 +16,11 @@
  *  5. New components: conversation list, popover menus, reply bars &
  *     quoted refs, comment threads, jump-to-latest pill, hue dots.
  *  6. Dark-mode fixes for colors style.css hardcoded (#fafafa chat bg…).
+ *
+ * v4.0: the chat's own rules (its list, its conversation view, quoted replies, the member chips, the room cards)
+ * left this sheet for chat/ui/chat.css, which the page adds after its three sheets when the chat is first wanted.
+ * What the rest of the app uses too stays here: buttons, the Chats panel's own box, filter chips' badges, the reply
+ * bar (the guides have one), popovers, hue dots and key tags, the flash of a row someone was sent to.
  */
 
 /* ========== Accent tokens ========== */
@@ -46,8 +51,6 @@ body.dark-mode {
     box-shadow: 0 12px 40px rgba(0,0,0,0.25);
 }
 .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-.modal-sub { margin: 12px 0 8px; font-size: 13px; }
-.modal-hr { margin: 16px 0; border: none; border-top: 1px solid var(--border); }
 
 /* Onboarding — the fork (v1, kept) */
 
@@ -136,24 +139,7 @@ body.dark-mode {
 }
 .pow-hint { font-size: 11px; color: var(--text-muted); margin-top: 8px; }
 
-/* ========== Chat basics (v1, kept) ========== */
-.msg-time {
-    display: inline-block; margin-left: 8px;
-    font-size: 10px; color: var(--text-muted);
-    vertical-align: bottom;
-}
-.msg-tick { font-size: 10px; margin-left: 3px; }
-.msg-tick.pending { opacity: 0.7; }
-.msg-tick.failed { color: var(--danger); font-weight: 600; }
-
-.chat-online { font-size: 11px; color: var(--tap-primary); margin-left: 8px; }
-.online-dot {
-    display: inline-block; width: 7px; height: 7px;
-    border-radius: 50%; background: var(--success);
-    margin-right: 3px;
-    animation: online-pulse 2.4s ease-in-out infinite;
-}
-@keyframes online-pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+/* ========== Buttons (v1, kept) ========== */
 
 .btn-primary {
     background: var(--primary); color: var(--ink-on);
@@ -183,27 +169,6 @@ body.dark-mode {
 
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
-.member-chip {
-    display: inline-flex; align-items: center; gap: 4px;
-    background: var(--bg-white); border: 1px solid var(--border);
-    border-radius: 14px; padding: 3px 9px; font-size: 12px;
-    cursor: pointer; transition: border-color 0.15s, background 0.15s;
-}
-.member-chip::after { content: '💬'; font-size: 10px; opacity: 0; margin-left: 2px; transition: opacity 0.15s; }
-.member-chip:hover { border-color: var(--acc-chats); }
-.member-chip:hover::after { opacity: 1; }
-.member-chip.is-muted { opacity: 0.55; }
-.members-hint { font-size: 11px; color: var(--text-muted); }
-.members-solo { color: var(--text-muted); font-size: 12px; }
-.chat-msg .sender { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
-.chat-msg .sender:hover { color: var(--tap-chats); text-decoration: underline; }
-
-.room-card { cursor: pointer; position: relative; transition: border-color 0.15s; }
-.room-card:hover { border-color: var(--acc-chats); }
-.room-cta { font-size: 12px; color: var(--text-muted); align-self: center; white-space: nowrap; }
-.room-card:hover .room-cta { color: var(--tap-chats); }
-.room-leave { position: absolute; top: 6px; right: 6px; min-width: 26px; min-height: 26px; padding: 2px 6px; font-size: 11px; }
-
 /* ========== Hue dots + pubkey tags ========== */
 .hue-dot {
     display: inline-block; width: 9px; height: 9px; border-radius: 50%;
@@ -215,68 +180,19 @@ body.dark-mode {
     background: var(--bg); border-radius: 4px; padding: 1px 4px;
 }
 
-/* ========== Chats panel: list mode ========== */
+/* ========== Chats panel: its own box (what is in it is chat/ui/chat.css) ========== */
 .view-panel.panel-chats { padding: 0; }
+/* v4.0: once the chat is mounted (it marks the panel .sc-root) its own bar says "Chats": the column's small title would say it twice */
+.view-panel.panel-chats.sc-root > .panel-title { display: none; }
 .view-panel.panel-chats.active { display: flex; flex-direction: column; overflow: hidden; }
-.chats-list-mode { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.chats-list-header {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 12px 14px 6px;
-}
-.chats-list-header h3 { font-size: 15px; }
-#chat-filters { padding: 0 14px 8px; margin-bottom: 0; }
+/* v4.0: the one line the panel holds until the chat's own code and sheet are here: "Loading chat…", or that it could
+   not load. It looks as it did when it stood in the chat's empty list (.conversation-list and .conv-empty there). */
+.chat-wait { list-style: none; flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border); }
+.chat-wait li { padding: 28px 16px; text-align: center; color: var(--text-muted); font-size: 13px; display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .chip-badge {
     display: inline-block; background: var(--danger-fill); color: #fff;
     border-radius: 8px; font-size: 10px; min-width: 15px; text-align: center;
     padding: 0 4px; margin-left: 3px;
-}
-.conversation-list {
-    list-style: none; flex: 1; min-height: 0; overflow-y: auto;
-    border-top: 1px solid var(--border);
-}
-.conv-item {
-    display: flex; align-items: center; gap: 10px;
-    padding: 11px 14px;
-    border-bottom: 1px solid var(--border);
-    cursor: pointer;
-    transition: background 0.12s;
-}
-.conv-item:hover { background: color-mix(in srgb, var(--acc-chats) 7%, var(--bg-white)); }
-.conv-item.unread .conv-info strong { font-weight: 700; }
-.conv-item.is-muted { opacity: 0.55; }
-.conv-icon { font-size: 20px; width: 26px; text-align: center; flex-shrink: 0; }
-.conv-icon .hue-dot { width: 14px; height: 14px; margin: 0; }
-.conv-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.conv-info strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conv-preview { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conv-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0; }
-.conv-time { font-size: 10px; color: var(--text-muted); }
-.conv-online { font-size: 11px; color: var(--tap-primary); }
-.conv-empty { padding: 28px 16px; text-align: center; color: var(--text-muted); font-size: 13px; display: flex; flex-direction: column; gap: 10px; align-items: center; }
-.dm-unread-badge {
-    background: var(--danger-fill); color: #fff; font-size: 10px;
-    min-width: 17px; height: 17px; border-radius: 9px;
-    line-height: 17px; text-align: center; padding: 0 4px;
-}
-
-/* ========== Chats panel: conversation mode ========== */
-.chats-convo-mode { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
-.chats-convo-mode .chat-header { flex-shrink: 0; }
-.chat-header-info { flex: 1; min-width: 0; }
-.chat-header-info h3 { display: flex; align-items: center; gap: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chats-convo-mode .chat-messages { flex: 1; min-height: 0; overflow-y: auto; }
-.chats-convo-mode .members-bar { flex-shrink: 0; }
-.chats-convo-mode .chat-input-bar { flex-shrink: 0; }
-
-/* dark-mode fix: style.css hardcoded #fafafa here */
-.chat-messages { background: var(--bg); }
-
-.jump-pill {
-    position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%);
-    background: var(--acc-chats); color: var(--ink-on);
-    border-radius: 16px; padding: 6px 14px; font-size: 12px;
-    box-shadow: 0 4px 14px rgba(0,0,0,0.25);
-    z-index: 5; cursor: pointer;
 }
 
 /* Reply composer bar + quoted refs */
@@ -292,22 +208,8 @@ body.dark-mode {
 .reply-bar .btn-icon { min-width: 24px; min-height: 24px; padding: 1px 5px; font-size: 11px; }
 #guide-reply-bar { border-radius: var(--radius); border: 1px solid var(--border); border-left: 3px solid var(--acc-guides); background: color-mix(in srgb, var(--acc-guides) 10%, var(--bg-white)); margin-bottom: 8px; }
 
-.reply-ref {
-    font-size: 11px; color: var(--text-muted);
-    border-left: 3px solid var(--acc-chats);
-    background: color-mix(in srgb, var(--acc-chats) 8%, transparent);
-    border-radius: 4px;
-    padding: 3px 7px; margin-bottom: 5px;
-    cursor: pointer;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px;
-}
-.reply-ref:hover { color: var(--text); }
-
 .share-open { color: var(--tap-primary); font-size: 12px; cursor: pointer; font-weight: 600; }
 .share-open:hover { text-decoration: underline; }
-.chat-msg .bubble { cursor: pointer; }
-.chat-msg.system .bubble { cursor: default; }
-.guide-share .bubble { border-left: 3px solid var(--acc-guides); }
 
 /* ========== Popover menus ========== */
 .popover {
@@ -328,13 +230,8 @@ body.dark-mode {
 .popover-item:hover { background: var(--bg); }
 .popover-item.danger { color: var(--danger); }
 
-/* ========== Invite / discover modals ========== */
-.invite-name { font-size: 17px; font-weight: 700; margin: 6px 0 12px; }
+/* ========== The error line of a window (a group's invite, the backup's password) ========== */
 .invite-error { color: var(--danger); min-height: 14px; }
-.create-group-card input { display: block; width: 100%; margin-bottom: 8px; padding: 9px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); }
-#discover-rooms { display: flex; flex-direction: column; gap: 8px; }
-.share-dest-list { max-height: 300px; border-top: none; }
-.share-dest-list .conv-item { border-radius: var(--radius); border: 1px solid var(--border); margin-bottom: 6px; }
 
 /* ========== Panel accents & titles ==========
    NOTE: no unscoped `.view-panel { position: relative }` here — that
@@ -363,10 +260,6 @@ body.dark-mode {
 .panel-programs, .panel-guides {
     background: var(--bg);
     background: linear-gradient(180deg, color-mix(in srgb, var(--panel-acc) 6%, var(--bg)), var(--bg) 160px);
-}
-.panel-chats .chats-list-header, .panel-chats .chat-header {
-    background: var(--bg-white);
-    background: linear-gradient(180deg, color-mix(in srgb, var(--panel-acc) 8%, var(--bg-white)), var(--bg-white));
 }
 
 /* tab accents so mobile gets the same color language */
@@ -424,7 +317,6 @@ body.dark-mode .program-item:active { background: var(--bg); }
 .program-actions button { border: 1px solid var(--border); background: var(--bg-white); }
 .program-actions button:hover { border-color: var(--acc-programs); }
 @media (prefers-reduced-motion: reduce) {
-    .online-dot { animation: none; }
     .program-item.flash, .chat-msg.flash .bubble { animation: none; }
     * { transition-duration: 0.01ms !important; }
 }

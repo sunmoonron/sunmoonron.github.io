@@ -1,6 +1,7 @@
-// v3.43 sealed chat (projects/js/sealed.js) in plain Node: the hash code agrees with Node's own crypto,
-// the right key opens a box and no other does, a box shows nothing of who, to whom, or what about,
-// and the biggest photo part still fits a relay's 64 KB event after two layers of encryption.
+// v3.43 sealed chat in plain Node (v4.0: chat/core/seal.js, configured as the skating app configures it, see
+// ../seal.js): the hash code agrees with Node's own crypto, the right key opens a box and no other does, a box
+// shows nothing of who, to whom, or what about, and the biggest photo part still fits a relay's 64 KB event after
+// two layers of encryption.
 const fs = require('fs');
 const path = require('path');
 const nodeCrypto = require('crypto');
@@ -8,7 +9,8 @@ const { test, expect } = require('@playwright/test');
 
 const N = new Function(fs.readFileSync(path.join(__dirname, '..', '..', '..', 'assets', 'js', 'nostr.bundle.js'), 'utf8') + '\n; return NostrTools;')();
 globalThis.NostrTools = N;
-const S = require('../../projects/js/sealed.js');
+const S = require('../seal').seal;
+const { oldPing } = require('../trust-tools');
 
 const person = () => { const sk = N.generateSecretKey(); return { sk, pk: N.getPublicKey(sk) }; };
 const groupKey = (secretHex) => { const sk = N.utils.hexToBytes(secretHex); return N.nip44.getConversationKey(sk, N.getPublicKey(sk)); };
@@ -60,7 +62,7 @@ test.describe('sealed boxes', () => {
         expect(S.trial(toB, [], a.sk)).toBeNull();
     });
 
-    test('a group post opens with the group key only; a ping too, and only while fresh', () => {
+    test('a group post opens with the group key only; an old app\'s ping is known for what it is, and the seal itself makes and opens none any more', () => {
         const a = person(), b = person();
         const g1 = { gid: 'aaaaaaaaaaaa', secret: N.utils.bytesToHex(N.generateSecretKey()) };
         const g2 = { gid: 'bbbbbbbbbbbb', secret: N.utils.bytesToHex(N.generateSecretKey()) };
@@ -79,19 +81,17 @@ test.describe('sealed boxes', () => {
         // the seal opened with the wrong group key: nothing
         expect(S.unseal(hit.json, () => keys[1].sealKey)).toBeNull();
 
-        const ping = signed(S.ping(b.sk, g1.gid, keys[0].sealKey, { from: 'B', s: 'on' }));
-        expect(ping.kind).toBe(21059);
-        expect(ping.created_at).toBeGreaterThanOrEqual(nowS() - 2);    // relays drop ephemeral events older than a minute: never blurred
-        expect(JSON.stringify(ping)).not.toContain(b.pk);
-        const ph = S.trial(ping, keys, null);
-        expect(ph && ph.gid).toBe(g1.gid);
-        const p = S.unping(ph.json, g1.gid);
-        expect(p.pubkey).toBe(b.pk);
-        expect(p.c).toEqual({ from: 'B', s: 'on' });
-        expect(S.unping(ph.json, g2.gid)).toBeNull();                  // claims to be for another group
-        const inner = JSON.parse(ph.json);
-        const stale = N.finalizeEvent({ kind: inner.kind, created_at: nowS() - 600, tags: inner.tags, content: inner.content }, b.sk);
-        expect(S.unping(JSON.stringify(stale), g1.gid)).toBeNull();
+        // v4.0: presence went in v3.48, and the code that made and read its pings is gone from the seal. The kind stays:
+        // an app that old still sends them, and the chat tells one from a message by it (and passes it over).
+        expect([typeof S.ping, typeof S.unping, S.KIND.PRESENCE]).toEqual(['undefined', 'undefined', undefined]);
+        expect(S.KIND.PING).toBe(21059);
+        const ping = oldPing(b, g1.gid, g1.secret, { from: 'B', s: 'on' });
+        if (ping) {                                                    // (made by the frozen v3.56 seal, while that file is kept)
+            expect(ping.kind).toBe(S.KIND.PING);
+            expect(JSON.stringify(ping)).not.toContain(b.pk);
+            expect((S.trial(ping, keys, null) || {}).gid).toBe(g1.gid); // still told apart as that group's, by a member
+            expect(S.trial(ping, [keys[1]], null)).toBeNull();
+        }
     });
 
     test('boxes are the same size whatever is inside, and the largest photo part still fits 64 KB', () => {

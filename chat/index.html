@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <!-- Nothing runs on this page. Its address is also the skating app's, where people's chats and chat keys are kept, and
+         whatever runs on any page of an address can read them. The page is here so that GitHub Pages does not make one of
+         its own out of README.md: that one loads a script from another site, with no policy at all. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>Sealed chat</title>
+    <style>
+        body { margin: 0; padding: 48px 20px; font: 17px/1.5 system-ui, sans-serif; color: #222; background: #f1f5f9; }
+        main { max-width: 34rem; margin: 0 auto; }
+        h1 { margin: 0 0 8px; font-size: 26px; color: #1b5f86; }
+        a { color: #1b5f86; }
+        @media (prefers-color-scheme: dark) { body { color: #e9eff6; background: #0e141b; } h1, a { color: #a9d8f5; } }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Sealed chat</h1>
+        <p>The chat of <a href="/skate/">Toronto Skating</a>, made so that other pages can use it too.</p>
+        <p><a href="https://github.com/sunmoonron/sunmoonron.github.io/blob/main/chat/README.md">How it works, and how to put it on a page</a></p>
+    </main>
+</body>
+</html>

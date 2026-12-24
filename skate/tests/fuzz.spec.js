@@ -84,7 +84,7 @@ async function check(page) {
         if (wide > 1) bad.push(`the page is ${wide}px wider than the screen`);
         // nothing may lie on top of a bar's buttons (a notice did, for 2 to 7 seconds: "Filters sometimes does not open")
         const open = [...document.querySelectorAll('.modal-overlay')].filter(m => !m.classList.contains('hidden'));
-        const menu = $('popover') && !$('popover').classList.contains('hidden');
+        const menu = ['popover', 'sc-popover'].some(id => $(id) && !$(id).classList.contains('hidden'));      // (v4.0: the chat's menus are its own)
         const buttons = !open.length ? ['search-input', 'btn-filters', 'btn-list', 'btn-cal', 'btn-rinks', 'btn-free', 'btn-more'] : open[0].id === 'filters-modal' ? ['btn-filters-close', 'btn-filters-reset', 'btn-filters-apply'] : [];
         if (!menu) for (const id of buttons) {
             const n = $(id), r = n && n.getBoundingClientRect();
@@ -201,7 +201,7 @@ const nonsense = (page) => page.evaluate(() => {
 });
 /** Whatever is open is closed the way a reader would (Escape; then its own x), and the schedule is in front. → what would not close */
 async function home(page) {
-    const open = () => page.evaluate(() => [...document.querySelectorAll('.modal-overlay:not(.hidden), #popover:not(.hidden), .more-menu:not(.hidden), .gate-backdrop, .tour-card')].filter(n => n.getBoundingClientRect().width).map(n => n.id || n.className));
+    const open = () => page.evaluate(() => [...document.querySelectorAll('.modal-overlay:not(.hidden), #popover:not(.hidden), #sc-popover:not(.hidden), .more-menu:not(.hidden), .gate-backdrop, .tour-card')].filter(n => n.getBoundingClientRect().width).map(n => n.id || n.className));
     for (let i = 0; i < 5 && (await open()).length; i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(60); }
     const stuck = await open();
     if (stuck.length) return `Escape does not close ${stuck.join(', ')}`;

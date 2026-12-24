@@ -7,11 +7,17 @@ const isPhone = (testInfo) => testInfo.project.name.startsWith('phone');
 
 test.describe('schedule', () => {
     test('boots from data, renders cards, loads no community code, logs no errors', async ({ page, app }) => {
+        // v4.0: every address the page asks for, by path, written down as it asks. (The page's own list of them,
+        // performance.getEntriesByType('resource'), is empty under the frozen clock these tests run on, so the check
+        // below it used to pass whatever was loaded.)
+        const asked = [];
+        page.on('request', (r) => { try { asked.push(new URL(r.url()).pathname); } catch { /* not an address with a path */ } });
         await app.open();
         expect(await page.locator('.program-item').count()).toBeGreaterThanOrEqual(6);
         await expect(page.locator('#status-data')).toContainText('sessions');
-        const files = await page.evaluate(() => performance.getEntriesByType('resource').map(e => e.name.split('/').pop().split('?')[0]));
-        expect(files.filter(f => /nostr|chat-v2|guides|devchat|moderation|profanity/.test(f))).toEqual([]);
+        expect(asked.filter(f => f.endsWith('/skate/projects/js/app.js')).length).toBe(1);   // (the list is real)
+        // nothing of the chat: not its core (v4.0: it lives in /chat/), not what this app tells it (chat-host.js), not the rest
+        expect(asked.filter(f => /^\/chat\/|nostr|chat-v2|chat-host|guides|devchat|moderation|profanity/.test(f))).toEqual([]);
         await expect(card(page, 'Shinny: Adult')).toHaveCount(0);                 // hockey is off for a new visitor
         await expect(card(page, 'Paul Coffey Arena')).toHaveCount(0);             // Toronto only by default
         await app.noErrors();

@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const { test, expect, NOW_ISO, prepare } = require('./fixtures');
 const { world, N, OWN } = require('./relay-world');
 globalThis.NostrTools = N;
-const S = require('../projects/js/sealed.js');
+const S = require('./seal').seal;   // chat/core/seal.js, configured as the app configures it
 
 const NOW = new Date(NOW_ISO).getTime();
 const NOW_S = Math.floor(NOW / 1000);
@@ -75,6 +75,9 @@ test.describe('chat features (v3.45)', () => {
         // the thread redraws under the pointer (a fourth reaction lands): the card follows, with the new names
         const D = person('Dee');
         const d = await device(browser, w, D);
+        // (her app has the message before she reacts to it: since the transport's rebuild a device first asks its relay
+        // which boxes it lacks, so the room is there a moment after the relay is, not in the same breath)
+        await expect.poll(async () => (await roomMsgs(d.page, gid)).some(m => m.id === id), { timeout: 15000 }).toBe(true);
         await d.page.evaluate(([g, i]) => SkateChat.react('group', g, i, '😂'), [gid, id]);
         await expect(chip).toHaveText('😂 4', { timeout: 15000 });
         await expect(a.page.locator('#react-tip')).toBeVisible();
@@ -83,7 +86,7 @@ test.describe('chat features (v3.45)', () => {
         await expect(a.page.locator('#react-tip')).toBeHidden();
         // the message menu lists them too
         await a.page.locator(`.chat-msg[data-mid="${id}"] .bubble`).click();
-        await expect(a.page.locator('#popover .popover-who-row')).toHaveText(/😂\s*You, (Ben|Cal|Dee), (Ben|Cal|Dee) and (Ben|Cal|Dee)/);
+        await expect(a.page.locator('#sc-popover .popover-who-row')).toHaveText(/😂\s*You, (Ben|Cal|Dee), (Ben|Cal|Dee) and (Ben|Cal|Dee)/);
         await a.page.keyboard.press('Escape');
         // a phone: holding the chip shows the names and does not take the reaction back; a quick tap does
         await openConv(c, 'group', gid);
@@ -115,7 +118,7 @@ test.describe('chat features (v3.45)', () => {
         // through the menu and the message box, like a person would
         await expect(a.page.locator(`.chat-msg[data-mid="${id}"]`)).toBeVisible();
         await a.page.locator(`.chat-msg[data-mid="${id}"] .bubble`).click();
-        await a.page.locator('#popover .popover-item', { hasText: 'Edit' }).click();
+        await a.page.locator('#sc-popover .popover-item', { hasText: 'Edit' }).click();
         await expect(a.page.locator('#chat-reply-bar')).toBeVisible();
         await expect(a.page.locator('#chat-reply-label')).toHaveText('✏️ Editing your message');
         await expect(a.page.locator('#chat-input')).toHaveValue('see you at 6');
@@ -123,11 +126,11 @@ test.describe('chat features (v3.45)', () => {
         await a.page.keyboard.press('Enter');
         await expect(a.page.locator('#chat-reply-bar')).toBeHidden();
         await expect(a.page.locator(`.chat-msg[data-mid="${id}"] .bubble`)).toContainText('see you at 7');
-        await expect(a.page.locator(`.chat-msg[data-mid="${id}"] .msg-edited`)).toHaveText(' · edited');
+        await expect(a.page.locator(`.chat-msg[data-mid="${id}"] .msg-edited`)).toHaveText('edited');   // (v4.0: the word, after the message's own words; it followed the time, with a dot between)
         await expect.poll(() => dmMsgs(b.page, A.pk), { timeout: 15000 }).toEqual([expect.objectContaining({ id, text: 'see you at 7', edited: true })]);
         // an edit left half-done does not follow you into another conversation
         await a.page.locator(`.chat-msg[data-mid="${id}"] .bubble`).click();
-        await a.page.locator('#popover .popover-item', { hasText: 'Edit' }).click();
+        await a.page.locator('#sc-popover .popover-item', { hasText: 'Edit' }).click();
         await expect(a.page.locator('#chat-reply-bar')).toBeVisible();
         const X = person('Xan');
         await a.page.evaluate((pk) => SkateApp.Actions.startDm(pk, 'Xan'), X.pk);
@@ -162,12 +165,21 @@ test.describe('chat features (v3.45)', () => {
         const w = world();
         const A = person('Ann'), B = person('Ben');
         const a = await device(browser, w, A), b = await device(browser, w, B);
+        // v4.0: Photo is one of the things "+" offers, where a photo may be sent at all
         await openConv(a, 'group', await generalId(a.page));
+        await a.page.click('#btn-chat-plus');
+        await expect(a.page.locator('#btn-chat-poll')).toBeVisible();
         await expect(a.page.locator('#btn-chat-photo')).toBeHidden();
         await a.page.evaluate((pk) => SkateApp.Actions.startDm(pk, 'Ben'), B.pk);
+        await a.page.click('#btn-chat-plus');
         await expect(a.page.locator('#btn-chat-photo')).toBeVisible();
+        // v4.0: a picked photo waits above the box (it was sent the moment it was picked) and goes out with Send
         await a.page.locator('#chat-photo-file').setInputFiles({ name: 'rink.png', mimeType: 'image/png', buffer: PNG });
-        await expect.poll(async () => (await dmMsgs(b.page, A.pk)).map(m => [m.type, /^data:image\/jpeg;base64,/.test(m.src || '')]), { timeout: 20000 }).toEqual([['image', true]]);
+        await expect(a.page.locator('#chat-staged img')).toBeVisible({ timeout: 15000 });
+        expect((await dmMsgs(a.page, B.pk)).length).toBe(0);
+        await a.page.click('#btn-send');
+        // (v4.0: of a photo from someone still in Pending nothing is kept but that there is one: its pixels come when Ben accepts)
+        await expect.poll(async () => (await dmMsgs(b.page, A.pk)).map(m => [m.type, /^data:image\/jpeg;base64,/.test(m.src || '')]), { timeout: 20000 }).toEqual([['image', false]]);
         // the sender's copy settles once its last box is confirmed (Ben may already have the photo by then)
         await expect.poll(async () => (await dmMsgs(a.page, B.pk))[0].id, { timeout: 20000 }).not.toMatch(/^local_/);
         const [pa] = await dmMsgs(a.page, B.pk), [pb] = await dmMsgs(b.page, A.pk);
@@ -179,7 +191,8 @@ test.describe('chat features (v3.45)', () => {
         await expect(b.page.locator('.msg-img')).toHaveCount(0);
         await expect(b.page.locator('.msg-hidden-photo')).toHaveCount(1);
         await b.page.click('#btn-req-accept');
-        await expect(b.page.locator('.msg-img')).toHaveCount(1);
+        await expect(b.page.locator('.msg-img')).toHaveCount(1, { timeout: 20000 });
+        expect((await dmMsgs(b.page, A.pk)).map(m => [m.type, /^data:image\/jpeg;base64,/.test(m.src || '')])).toEqual([['image', true]]);
         await a.app.noErrors(); await b.app.noErrors();
     });
 

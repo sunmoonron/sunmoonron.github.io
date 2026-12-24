@@ -5,7 +5,7 @@
 const { test, expect, prepare, NOW_ISO } = require('./fixtures');
 const { world, N } = require('./relay-world');
 globalThis.NostrTools = N;
-const S = require('../projects/js/sealed.js');
+const S = require('./seal').seal;   // chat/core/seal.js, configured as the app configures it
 
 const hex = (b) => Buffer.from(b).toString('hex');
 const person = (name) => { const sk = N.generateSecretKey(); return { sk, pk: N.getPublicKey(sk), name }; };
@@ -106,7 +106,7 @@ test.describe('chat v3.56: the edges', () => {
         await a.box.fill('fine words'); await a.box.press('Enter');
         const id = await a.idOf(a.gen, 'fine words');
         await row(a, 'fine words').locator('.bubble').click();
-        await a.page.locator('#popover .popover-item', { hasText: 'Reply' }).click();
+        await a.page.locator('#sc-popover .popover-item', { hasText: 'Reply' }).click();
         await a.box.fill('something rude I typed for a while'); await a.box.press('Enter');
         await expect(a.box).toHaveValue('something rude I typed for a while');
         await expect(a.page.locator('#chat-reply-bar')).toBeVisible();          // still an answer
@@ -193,8 +193,8 @@ test.describe('chat v3.56: the edges', () => {
         // what never went out: Delete in its menu
         await a.page.evaluate(() => SkateChat.sendMessage('never left'));
         await row(a, 'never left').locator('.bubble').click();
-        await expect(a.page.locator('#popover .popover-item', { hasText: 'Retry send' })).toBeVisible();
-        await a.page.locator('#popover .popover-item', { hasText: 'Delete' }).click();
+        await expect(a.page.locator('#sc-popover .popover-item', { hasText: 'Retry send' })).toBeVisible();
+        await a.page.locator('#sc-popover .popover-item', { hasText: 'Delete' }).click();
         await expect(row(a, 'never left')).toHaveCount(0);
         await noAnswer(a, false);
         expect(await a.page.evaluate(([i, m]) => SkateChat.unsend('group', i, m), [a.gen, id])).toBe(true);
@@ -220,8 +220,8 @@ test.describe('chat v3.56: the edges', () => {
         const st = a.page.locator('.sticker-msg').last();
         await expect(st).toHaveAttribute('data-mid', /^[0-9a-f]{64}$/, { timeout: 15000 });
         await st.locator('.bubble').click();
-        await expect(a.page.locator('#popover .popover-item', { hasText: 'Unsend' })).toBeVisible();
-        await expect(a.page.locator('#popover .popover-item', { hasText: 'Edit' })).toHaveCount(0);
+        await expect(a.page.locator('#sc-popover .popover-item', { hasText: 'Unsend' })).toBeVisible();
+        await expect(a.page.locator('#sc-popover .popover-item', { hasText: 'Edit' })).toHaveCount(0);
         await a.app.noErrors();
     });
 

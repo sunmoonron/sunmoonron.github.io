@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const { test, expect, NOW_ISO, prepare } = require('./fixtures');
 const { world, N, OWN, MAILBOX } = require('./relay-world');
 globalThis.NostrTools = N;
-const S = require('../projects/js/sealed.js');
+const S = require('./seal').seal;   // chat/core/seal.js, configured as the app configures it
 
 const NOW = new Date(NOW_ISO).getTime();
 const NOW_S = Math.floor(NOW / 1000);
@@ -94,8 +94,9 @@ test.describe('chat v3.46', () => {
         await d.page.evaluate((pk) => { SkateChat.startDm(pk, 'Ben'); return SkateChat.sendDm('buy my skates'); }, B.pk);
         await expect(b.page.locator('#cf-pending')).toHaveText('Pending (1)', { timeout: 15000 });
         await toList(b, 'pending');
-        b.page.once('dialog', (x) => x.accept());
         await b.page.locator('#conversation-list .pending-item [data-block]').click();
+        await expect(b.page.locator('#sc-confirm-title')).toHaveText('Block Dee?');     // v4.0: the chat's own question sheet (it was the browser's)
+        await b.page.click('#sc-confirm-ok');
         await expect(b.page.locator('#cf-pending')).toBeHidden();
         await d.page.evaluate(() => SkateChat.sendDm('buy them now'));
         await b.page.waitForTimeout(2500);
@@ -105,8 +106,13 @@ test.describe('chat v3.46', () => {
         await e.page.evaluate((pk) => { SkateChat.startDm(pk, 'Ben'); return SkateChat.sendDm('hey'); }, B.pk);
         await expect(b.page.locator('#cf-pending')).toHaveText('Pending (1)', { timeout: 15000 });
         await toList(b, 'pending');
+        // v4.0: gone at once, with Undo for five seconds; the chat is told when that notice ends
         await b.page.locator('#conversation-list .pending-item [data-req-no]').click();
         await expect(b.page.locator('#cf-pending')).toBeHidden();
+        await expect(b.page.locator('#sc-toasts .sc-toast')).toHaveText('Request deletedUndo');
+        expect(await b.page.evaluate(() => SkateChat.getRequests().count)).toBe(1);
+        await b.page.evaluate(() => SealedChat.kit.flushUndo());      // (as when the five seconds are up)
+        expect(await b.page.evaluate(() => SkateChat.getRequests().count)).toBe(0);
         await e.page.evaluate(() => SkateChat.sendDm('hey again'));
         await expect(b.page.locator('#cf-pending')).toHaveText('Pending (1)', { timeout: 15000 });
         await a.app.noErrors(); await b.app.noErrors();
@@ -124,7 +130,7 @@ test.describe('chat v3.46', () => {
         // through the group menu
         await openConv(a, 'group', groupId);
         await a.page.click('#btn-chat-menu');
-        await a.page.locator('#popover .popover-item', { hasText: 'Invite people' }).click();
+        await a.page.locator('#sc-popover .popover-item', { hasText: 'Invite people' }).click();
         await expect(a.page.locator('#invite-pick-modal')).toBeVisible();
         await expect(a.page.locator('#invite-pick-list .invite-pick-row')).toHaveCount(2);
         await expect(a.page.locator('#invite-pick-list')).toContainText('General Chat');
@@ -154,6 +160,9 @@ test.describe('chat v3.46', () => {
         await expect(b.page.locator('#conversation-list .pending-item')).toContainText('Sunday crew');
         await b.page.locator('[data-invite-no]').click();
         await expect(b.page.locator('#cf-pending')).toBeHidden();
+        await expect(b.page.locator('#sc-toasts .sc-toast')).toHaveText('Invite declinedUndo');   // v4.0: at once, with Undo
+        await b.page.evaluate(() => SealedChat.kit.flushUndo());
+        expect(await b.page.evaluate(() => SkateChat.getRequests().count)).toBe(0);
         expect(await b.page.evaluate((g) => !!SkateChat.getState().groups[g], second.groupId)).toBe(false);
         await a.app.noErrors(); await b.app.noErrors(); await c.app.noErrors();
     });
@@ -203,9 +212,9 @@ test.describe('chat v3.46', () => {
         expect(await c.page.evaluate(async () => (await SkateChat.fetchListings()).length)).toBe(0);
         // Ann takes it off the list: a newcomer no longer finds it; Ben stays in
         await openConv(a, 'group', gid);
-        a.page.once('dialog', (x) => x.accept());
         await a.page.click('#btn-chat-menu');
-        await a.page.locator('#popover .popover-item', { hasText: 'Take off the public list' }).click();
+        await a.page.locator('#sc-popover .popover-item', { hasText: 'Take off the public list' }).click();
+        await a.page.click('#sc-confirm-ok');                                    // v4.0: the chat's own question sheet
         await expect(a.page.locator('.toast')).toContainText('Taken off the public list', { timeout: 100000 });
         const D = person('Dee');
         const d = await device(browser, w, D);
@@ -221,12 +230,15 @@ test.describe('chat v3.46', () => {
         const { groupId, invite } = await a.page.evaluate(() => SkateChat.createGroup({ name: 'Photo crew' }));
         await b.page.evaluate(async (url) => { await SkateChat.acceptInvite(SkateChat.parseInviteHash(new URL(url).hash)); }, invite.url);
         await openConv(a, 'group', groupId);
+        await a.page.click('#btn-chat-plus');                    // v4.0: Photo is one of the things "+" offers
         await expect(a.page.locator('#btn-chat-photo')).toBeVisible();
-        const png = crypto.randomBytes(30000).toString('base64');
+        const png = require('./trust-tools').jpeg(640, 480, { more: 30000 });   // (v4.0: a real picture's first bytes, then anything: the chat reads a photo's size from them)
         expect(await a.page.evaluate(([g, d]) => SkateChat.sendGroupImage(g, 'data:image/jpeg;base64,' + d), [groupId, png])).toBe(true);
         await expect.poll(() => b.page.evaluate((g) => (SkateChat.getState().groups[g]?.messages || []).filter(m => m.type === 'image').map(m => m.data?.src?.length || 0), groupId), { timeout: 20000 }).toEqual([('data:image/jpeg;base64,' + png).length]);
         const gen = await generalId(a.page);
         await openConv(a, 'group', gen);
+        await a.page.click('#btn-chat-plus');
+        await expect(a.page.locator('#btn-chat-poll')).toBeVisible();
         await expect(a.page.locator('#btn-chat-photo')).toBeHidden();
         // someone crafts photo parts for General anyway: every app drops them
         const sk = N.utils.hexToBytes(GENERAL_SECRET);
@@ -248,9 +260,9 @@ test.describe('chat v3.46', () => {
         // Ann sets an hour through the conversation menu
         await openConv(a, 'dm', B.pk);
         await a.page.click('#btn-chat-menu');
-        await a.page.locator('#popover .popover-item', { hasText: 'Disappearing messages' }).click();
-        await a.page.locator('#popover .popover-item', { hasText: 'After 1 hour' }).click();
-        await expect(a.page.locator('#chat-status-text')).toContainText('disappears after 1 hour', { timeout: 15000 });
+        await a.page.locator('#sc-popover .popover-item', { hasText: 'Disappearing messages' }).click();
+        await a.page.locator('#sc-popover .popover-item', { hasText: 'After 1 hour' }).click();
+        await expect(a.page.locator('#chat-status-text')).toHaveText('Private · messages disappear after 1 hour', { timeout: 15000 });   // (v4.0: the one plain line under the name)
         await expect.poll(() => b.page.evaluate((pk) => SkateChat.ttlOf('dm', pk), A.pk), { timeout: 15000 }).toBe(3600);
         expect(await b.page.evaluate((pk) => SkateChat.getState().dmThreads[pk].messages.some(m => m.system && /disappear after 1 hour/.test(m.text)), A.pk)).toBe(true);
         const before = w.events(OWN).length;

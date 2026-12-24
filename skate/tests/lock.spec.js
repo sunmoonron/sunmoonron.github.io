@@ -104,7 +104,7 @@ test.describe('the lock', () => {
         });
         expect(mined.at).toBe(1700000000);
         expect(mined.bits).toBeGreaterThanOrEqual(8);
-        if (worker) expect((await worker).url()).toContain('projects/js/pow-worker.js');
+        if (worker) expect((await worker).url()).toContain('projects/js/chat-miner.js');   // v4.0: the app's own address for the chat core's miner (chat/core/pow-worker.js)
         // a picture the app makes on the device
         expect(await page.evaluate(() => new Promise((res) => {
             const c = document.createElement('canvas'); c.width = c.height = 4;
@@ -116,19 +116,25 @@ test.describe('the lock', () => {
         await app.noErrors();
     });
 
-    test('a message still goes out when the proof-of-work worker cannot start', async ({ page, context }) => {
-        const app = await prepare(page, context, { settings: { showChats: true } });
-        await context.route('**/pow-worker.js*', (route) => route.abort());
-        await app.open();
-        await page.waitForFunction(() => window.SkateMod && window.NostrTools, null, { timeout: 25000 });
-        const mined = await page.evaluate(async () => {
-            const t = (n) => ({ kind: 1, created_at: 1700000000 + n, tags: [], content: 'x' + n, pubkey: '0'.repeat(64) });
-            const all = await Promise.race([Promise.all([SkateMod.mine(t(1), 8), SkateMod.mine(t(2), 8)]), new Promise(r => setTimeout(() => r(null), 8000))]);
-            const later = all && await SkateMod.mine(t(3), 8);
-            return all && [...all, later].map(e => [e.created_at - 1700000000, SkateMod.eventPow(e) >= 8]);
+    // v4.0: the miner is two files: the app's own address for it (chat-miner.js) and the chat core's miner, which that
+    // one loads (chat/core/pow-worker.js). Either can be lost on the way.
+    for (const [lost, what] of [['chat-miner.js', 'its own file is lost'], ['pow-worker.js', 'the file it loads is lost']]) {
+        test(`a message still goes out when the proof-of-work worker cannot start (${what})`, async ({ page, context }) => {
+            const app = await prepare(page, context, { settings: { showChats: true } });
+            let refused = 0;
+            await context.route(`**/${lost}*`, (route) => { refused++; return route.abort(); });
+            await app.open();
+            await page.waitForFunction(() => window.SkateMod && window.NostrTools, null, { timeout: 25000 });
+            const mined = await page.evaluate(async () => {
+                const t = (n) => ({ kind: 1, created_at: 1700000000 + n, tags: [], content: 'x' + n, pubkey: '0'.repeat(64) });
+                const all = await Promise.race([Promise.all([SkateMod.mine(t(1), 8), SkateMod.mine(t(2), 8)]), new Promise(r => setTimeout(() => r(null), 8000))]);
+                const later = all && await SkateMod.mine(t(3), 8);
+                return all && [...all, later].map(e => [e.created_at - 1700000000, SkateMod.eventPow(e) >= 8]);
+            });
+            expect(mined).toEqual([[1, true], [2, true], [3, true]]);
+            expect(refused).toBe(1);                                    // (asked for once, and not again: the work is done on the page from then on)
         });
-        expect(mined).toEqual([[1, true], [2, true], [3, true]]);
-    });
+    }
 
     test('a message does not wait behind a long piece of work (listing a public group, publishing a guide)', async ({ page, context }) => {
         const app = await prepare(page, context, { settings: { showChats: true } });

@@ -1,3 +1,6 @@
+// FROZEN at v3.56. Kept only for browser tabs opened before v4.0: their app.js still asks for this file by this
+// name, and it has to match that app, so nothing here changes. The live code is chat/core/engine.js; the app no
+// longer loads this file. It can be deleted after 2027-01-31.
 /**
  * SkateChat v3 — same relay plumbing as v2, reworked group/DM surface.
  *
