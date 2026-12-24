@@ -153,6 +153,22 @@ test.describe('pages that changed shape', () => {
         expect(day('2026-12-28')).toEqual([['10:00', '22:00', undefined, undefined]]);
     });
 
+    test('Harbourfront on the day itself: "Today" is written where the date was', () => {
+        const page = file('venues/harbourfront-2026-12-24.html');
+        const day = (html, today, d) => on(V.READERS.harbourfront(html, { today, daysAhead: 14 }).sessions, d).map(s => [s.start, s.end, s.note, s.unsure]);
+        expect(page).not.toContain('December 24<');                             // the date is gone from the page
+        expect(day(page, '2026-12-24', '2026-12-24')).toEqual([['10:00', '17:00', 'Christmas Eve hours', undefined]]);
+        expect(day(page, '2026-12-24', '2026-12-25')).toEqual([['10:00', '17:00', 'Christmas Day hours', undefined]]);
+        expect(day(page, '2026-12-24', '2026-12-31')).toEqual([['10:00', '23:59', 'New Year\'s Eve hours, open until 1:00am', undefined]]);
+        // the next days, as the page will write them
+        const xmas = page.replace('>Today<', '>Thursday, December 24<').replace('>Friday, December 25<', '>Today<');
+        expect(day(xmas, '2026-12-25', '2026-12-25')).toEqual([['10:00', '17:00', 'Christmas Day hours', undefined]]);
+        const eve = page.replace('>Friday, December 25<', '>Tomorrow<');
+        expect(day(eve, '2026-12-24', '2026-12-25')).toEqual([['10:00', '17:00', 'Christmas Day hours', undefined]]);
+        // the same page still served the morning after: Thursday's "Today" says nothing about Friday
+        expect(day(page.replace(/<div class="rink-day-exception"><div class="rink-exception-date">Friday, December 25[\s\S]*?<\/div><\/div>/, ''), '2026-12-25', '2026-12-25')).toEqual([['10:00', '23:00', undefined, 'Christmas Day']]);
+    });
+
     test('Evergreen: hours in the group titles, a remark beside a date, and today\'s closure notice', () => {
         const r = V.READERS.evergreen(file('venues/evergreen-2026-12-23.html'), ctx);
         expect(r.state).toBe('open');

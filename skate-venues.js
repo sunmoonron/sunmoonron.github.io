@@ -585,12 +585,17 @@ function harbourfront(body, win) {
     if (!table) return unknown(win, 'The page says the rink is open, but its hours table is missing.', { quote, season });
     const rules = [];
     const special = new Map();                                       // "Thursday, December 24 / Holiday Hours: 10:00am – 5:00pm" → that date's own hours
-    let unreadable = 0;
+    let unreadable = 0, under = new Set();                           // `under`: the weekday row the special lines stand beneath
     for (const cells of tableRows(table.inner)) {
         if (cells.length === 1) {
             let date = null;
             for (const line of lines(cells[0].html)) {
-                const day = monthDay(line);
+                // On the day itself the page writes "Today" where the date was. (2026-12-24: that read as no holiday hours at all,
+                // and a rink that closed at 5 stood in the app until 10.) It counts beneath today's own weekday only: a page
+                // kept by a cache still says it the morning after.
+                const word = /^(?:today|tonight|tomorrow)\b/i.exec(line);
+                if (word) { const d = addDays(win.today, /^tomorrow/i.test(word[0]) ? 1 : 0); date = !under.size || under.has(weekdayOf(d)) ? d : null; if (date) special.set(date, null); }
+                const day = word ? null : monthDay(line);
                 if (day) { date = day.year ? ymd(day.year, day.month, day.day) : inSeason(day.month, day.day, win.today); if (date && day.weekday !== null && weekdayOf(date) !== day.weekday) date = null; if (date) special.set(date, null); }
                 const range = date ? lateRange(line) : null;
                 if (range) special.set(date, { start: range.start, end: range.end, note: `${(holidayOf(date) || { name: 'Holiday' }).name} hours${range.late ? `, open until ${range.late}` : ''}` });
@@ -602,6 +607,7 @@ function harbourfront(body, win) {
         const hours = plain(cells[1].html);
         const range = timeRange(hours);
         if (!days.size || (!range && !/^closed\b/i.test(hours))) { unreadable++; continue; }
+        under = days;
         if (range) days.forEach((day) => rules.push({ day, start: range.start, end: range.end }));
     }
     if (unreadable || !rules.length) return unknown(win, 'The page says the rink is open, but its hours table could not be read.', { quote, season });

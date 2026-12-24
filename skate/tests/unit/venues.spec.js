@@ -709,7 +709,7 @@ test.describe('mccormick', () => {
 /* ---------------------------------------------------------------- every reader ---------------------------------------------------------------- */
 
 const OWN = {
-    harbourfront: ['harbourfront-2026-11-21.html', 'harbourfront-2026-01-18.html', 'harbourfront-2026-07-17.html', 'harbourfront-2026-12-23.html'],
+    harbourfront: ['harbourfront-2026-11-21.html', 'harbourfront-2026-01-18.html', 'harbourfront-2026-07-17.html', 'harbourfront-2026-12-23.html', 'harbourfront-2026-12-24.html'],
     bentway: ['bentway-2026-11-21.json'],
     evergreen: ['evergreen-2026-11-21.html', 'evergreen-2025-12-09.html', 'evergreen-2026-07-16.html', 'evergreen-2026-12-23.html'],
     mattamy: ['mattamy-2026-11-21.html', 'mattamy-2025-12-04.html'],
