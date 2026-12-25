@@ -320,6 +320,18 @@ test.describe('what else a rink says: news, a banner, a town\'s notice, a city\'
         expect(V1('<p>Outdoor rinks 2026</p>')).toBe(null);
     });
 
+    test('George Bell: a poster on Instagram, entered by hand, replaces those days and no others', async () => {
+        const cfg = S.georgebell, weekly = [['2026-12-24', '15:00', '16:00'], ['2026-12-24', '16:00', '17:00'], ['2026-12-26', '19:00', '20:00'], ['2026-12-29', '15:00', '16:00'], ['2026-12-31', '15:00', '16:00'], ['2027-01-02', '19:00', '20:00']].map(([d, s, e]) => row(d, s, e));
+        const r = await pipe.withNotices('georgebell', cfg, weekly, EVE, { get: pages({}) });
+        expect(r.records.map(p => `${p['Start Date']} ${p['Start Time']}-${p['End Time']} ${p.Activity || ''}`.trim())).toEqual(['2026-12-24 10:00-12:00 Family Skate: All Ages', '2026-12-26 19:00-20:00', '2026-12-29 15:00-16:00 Public Skating: Adults',
+            '2026-12-31 12:00-14:00 Family Skate: All Ages', '2027-01-01 14:00-16:00 Family Skate: All Ages', '2027-01-02 19:00-20:00']);
+        const jan1 = r.records.find(p => p['Start Date'] === '2027-01-01');
+        expect(jan1).toMatchObject({ Source: 'georgebell', 'Location ID': 3488, Paid: false, LocationName: 'George Bell Arena', 'Day of Week': 'Friday' });
+        expect('Holiday' in jan1).toBe(false);
+        // over: nothing of it is left in January
+        expect((await pipe.withNotices('georgebell', cfg, [row('2027-01-05', '15:00', '16:00')], '2027-01-03', { get: pages({}) })).records).toHaveLength(1);
+    });
+
     test('a notice that cannot be read changes nothing', async () => {
         const rows = [row(EVE, '11:00', '12:00', { Holiday: 'Christmas Eve' })];
         for (const get of [pages({ 'wp-json': new Error('HTTP 503') }), pages({ 'wp-json': '<html>not json</html>' }), pages({ 'wp-json': '[]' }), pages({ 'wp-json': '[null,{"date":"x"}]' })]) expect(brief(await pipe.withNotices('leaside-public', S['leaside-public'], rows, EVE, { get }))).toEqual(['2026-12-24 11:00-12:00 ?']);

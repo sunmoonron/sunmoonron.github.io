@@ -509,7 +509,16 @@ const EXTERNAL_SOURCES = {
         // board's own site says the arena reopened on October 10 (2026) and lists weekly skates.
         // While that sentence is on the board's home page, a City notice of that kind posted
         // before the reopening is shown as a grey note instead of cancelling every session.
-        reopened: { on: '2026-10-10', url: 'https://georgebellarena.com/', says: /opened for regular activities\s+October\s+10/i, notice: /construction|improvements/i }
+        reopened: { on: '2026-10-10', url: 'https://georgebellarena.com/', says: /opened for regular activities\s+October\s+10/i, notice: /construction|improvements/i },
+        // Its changes are posted on Instagram only (instagram.com/georgebellarena; the page says "check Instagram for details"),
+        // which no program can read. TO DO BEFORE EVERY HOLIDAY AND BREAK: open it, and enter what a poster says here.
+        // These days replace the weekly hours. From the poster "Holiday Skates" of December 21, 2026 (read December 24).
+        notices: [{ kind: 'hand', from: 'its Instagram, December 21', days: {
+            '2026-12-24': [{ start: '10:00', end: '12:00', activity: 'Family Skate: All Ages' }],
+            '2026-12-29': [{ start: '15:00', end: '16:00', activity: 'Public Skating: Adults', ageMin: 18 }],
+            '2026-12-31': [{ start: '12:00', end: '14:00', activity: 'Family Skate: All Ages' }],
+            '2027-01-01': [{ start: '14:00', end: '16:00', activity: 'Family Skate: All Ages' }]
+        } }]
     },
     'mccormick': {
         kind: 'venue', reader: 'mccormick',
@@ -5022,6 +5031,7 @@ function previousSources() {
  *   banner  a page whose short lines are looked through: "The Skate Trail will open at 5pm today (Dec 24)"
  *   town    a town's newsroom, its newest "What's open and closed" post
  *   list    one place on a city's list of holiday hours
+ *   hand    dated sessions somebody read where no program can (a poster on Instagram): they replace that day's
  * (the texts are read by skate-venues.js: noticeDays, townDays, listedPlace)
  */
 const NOTICE_DAYS = 75;                 // an announcement older than this is about something that is over
@@ -5051,6 +5061,7 @@ const NOTICES = {
         const t = VENUE_WORDS.townDays(page, { today, written, names: Object.fromEntries(Object.entries(cfg.venues || {}).filter(([, v]) => v.match).map(([name, v]) => [name, v.match])) });
         return { days: t.all, byName: t.byName, where: 'town' };
     },
+    async hand(n) { return { days: new Map(), hand: n.days, where: n.from }; },
     async list(n, { get, today }) { return { days: new Map(), place: VENUE_WORDS.listedPlace(await get(n.url), n.place, { today }), where: 'city' }; }
 };
 async function withNotices(key, cfg, records, today = torontoDateStr(), { get = httpGetText } = {}) {
@@ -5061,6 +5072,14 @@ async function withNotices(key, cfg, records, today = torontoDateStr(), { get = 
         try { r = await NOTICES[n.kind](n, { get, today, cfg }); }
         catch (e) { console.warn(`   ⚠️ ${key}: what it says at ${n.url} could not be read (${errorText(e)})`); continue; }
         const done = { gone: 0, cut: 0, sure: 0 };
+        if (r.hand) {
+            const last = addDays(today, (cfg.daysAhead || 14) - 1), days = Object.keys(r.hand).filter(d => d >= today && d <= last);
+            if (!days.length) continue;
+            const made = venueRecords(key, cfg, days.flatMap(date => r.hand[date].map(s => ({ date, ...s })))).records;
+            rows = [...rows.filter(p => !days.includes(p['Start Date'])), ...made].sort((a, b) => (a['Start Date'] + a['Start Time']).localeCompare(b['Start Date'] + b['Start Time']));
+            console.log(`   📣 from ${r.where}: ${days.length} days as posted there (${days.map(d => d.slice(5)).join(', ')})`);
+            continue;
+        }
         rows = rows.map(p => {
             const date = p['Start Date'], { Holiday, ...known } = p;
             if (r.place) {              // the list speaks for the holidays only
