@@ -1013,6 +1013,21 @@ hidden, never plain. A rink with nothing listed carries its page's reason as
 `why` (`addWhy`). Not to be trusted: a table a page hides (Brampton's outdoor
 page has an old holiday table in an `ms-hide` block).
 
+**What a rink says beside its schedule (`notices`, 2026-12-24).** The schedule
+page holds the usual hours; what changes them is announced elsewhere, or in
+words that only make sense that day. On Christmas Eve the app had Harbourfront
+open until 10 (it closed at 5: on the day itself its page writes "Today" where
+the date was), three Leaside skates cancelled in a news post, a skate in Whitby
+on Christmas Day (the Town shuts every arena), the Bentway from noon (a banner:
+"will open at 5pm today"), and George Bell's usual hours (its holiday skates were
+a poster on Instagram). A source now lists where it announces changes, read after
+its schedule by `withNotices`: `posts` (a WordPress news feed), `banner`, `town`
+(a newsroom's "What's open and closed"), `list` (one place on a city's list of
+holiday hours) and `hand` (dated sessions somebody read where no program can). The
+texts are read by `noticeDays`, `townDays` and `listedPlace` in `skate-venues.js`.
+A notice that cannot be read changes nothing. When a page names the holidays with
+other hours, the ones it does not name are as usual.
+
 **The live cross-check (`live-check.json`, v3.1) — the Malvern lesson.**
 The City's open-data drop-in export is refreshed *weekly* and lags the
 live registration system: on 2026-09-14 it still listed "Leisure Skate:
