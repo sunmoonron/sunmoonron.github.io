@@ -1,6 +1,6 @@
 {
- "generatedAt": "2026-12-20T18:10:34.978Z",
- "checkedAt": "2026-12-20T18:10:34.978Z",
+ "generatedAt": "2026-12-25T17:09:27.865Z",
+ "checkedAt": "2026-12-25T17:09:27.865Z",
  "van": {
   "name": "Skate Lending Library",
   "by": "City of Toronto, with Desjardins",
@@ -12,61 +12,6 @@
   "modified": null,
   "asOf": "2026-11-27",
   "stops": [
-   {
-    "date": "2026-12-20",
-    "from": "12:00",
-    "to": "18:00",
-    "id": null,
-    "place": "Trinity-Bellwoods Outdoor Rink",
-    "address": "790 Queen St W",
-    "lat": 43.645468123,
-    "lng": -79.413884193,
-    "rink": "241"
-   },
-   {
-    "date": "2026-12-21",
-    "from": "10:00",
-    "to": "16:00",
-    "id": null,
-    "place": "North Toronto Memorial Outdoor Rink",
-    "address": "200 Eglinton Ave W",
-    "lat": 43.706105834,
-    "lng": -79.40462301,
-    "rink": "189"
-   },
-   {
-    "date": "2026-12-22",
-    "from": "10:00",
-    "to": "16:00",
-    "id": null,
-    "place": "Dennis Flynn Park",
-    "address": "370 The West Mall",
-    "lat": 43.641588485,
-    "lng": -79.566149754,
-    "rink": "2642"
-   },
-   {
-    "date": "2026-12-23",
-    "from": "10:00",
-    "to": "16:00",
-    "id": null,
-    "place": "Greenwood Park",
-    "address": "150 Greenwood Ave",
-    "lat": 43.669638096,
-    "lng": -79.328165388,
-    "rink": "70"
-   },
-   {
-    "date": "2026-12-24",
-    "from": "10:00",
-    "to": "14:00",
-    "id": null,
-    "place": "Colonel Samuel Smith Park",
-    "address": "3145 Lake Shore Blvd W",
-    "lat": 43.59809522,
-    "lng": -79.515281063,
-    "rink": "466"
-   },
    {
     "date": "2026-12-26",
     "from": "10:00",
