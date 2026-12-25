@@ -332,6 +332,12 @@ test.describe('what else a rink says: news, a banner, a town\'s notice, a city\'
         expect((await pipe.withNotices('georgebell', cfg, [row('2027-01-05', '15:00', '16:00')], '2027-01-03', { get: pages({}) })).records).toHaveLength(1);
     });
 
+    test('McCormick: a construction site this winter says so, unless it lists skates again', () => {
+        const why = (programs) => { const r = [{ locationid: String(S.mccormick.locationId), name: 'McCormick Arena' }]; pipe.addWhy(r, programs, { mccormick: { state: 'closed', note: 'No new schedule is posted.' } }, { mccormick: S.mccormick }); return r[0].why; };
+        expect(why([])).toContain('closed for construction');
+        expect(why([{ Source: 'mccormick', 'Location ID': S.mccormick.locationId }])).toBeUndefined();
+    });
+
     test('a notice that cannot be read changes nothing', async () => {
         const rows = [row(EVE, '11:00', '12:00', { Holiday: 'Christmas Eve' })];
         for (const get of [pages({ 'wp-json': new Error('HTTP 503') }), pages({ 'wp-json': '<html>not json</html>' }), pages({ 'wp-json': '[]' }), pages({ 'wp-json': '[null,{"date":"x"}]' })]) expect(brief(await pipe.withNotices('leaside-public', S['leaside-public'], rows, EVE, { get }))).toEqual(['2026-12-24 11:00-12:00 ?']);

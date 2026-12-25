@@ -522,6 +522,8 @@ const EXTERNAL_SOURCES = {
     },
     'mccormick': {
         kind: 'venue', reader: 'mccormick',
+        // Why nothing is listed, when its page does not say (read by hand; forgotten by itself after `until`, or once it lists sessions)
+        closedFor: { until: '2027-08-31', says: 'It is closed for construction this winter: the boards and the ice are out (its Instagram, November 30, 2026).' },
         url: 'https://www.mccormickarena.com/page2.html',
         daysAhead: 28,
         activity: 'Public Skating',
@@ -1764,7 +1766,8 @@ function addWhy(rinks, programs, external, sources = EXTERNAL_SOURCES) {
     Object.entries(sources).forEach(([key, cfg]) => {
         const s = external && external[key];
         if (!s) return;
-        const say = s.state === 'failed' ? (s.okAt ? `Its page has not been readable since ${monthDay(torontoDateStr(new Date(s.okAt)))}.` : 'Its page could not be read.')
+        const say = cfg.closedFor && torontoDateStr() <= cfg.closedFor.until ? cfg.closedFor.says
+            : s.state === 'failed' ? (s.okAt ? `Its page has not been readable since ${monthDay(torontoDateStr(new Date(s.okAt)))}.` : 'Its page could not be read.')
             : s.state === 'dormant' ? '' : s.state === 'none' || (!s.note && s.quote) ? (s.quote ? `Its page says: “${s.quote}”` : '') : s.note || '';
         const ids = cfg.venues && !(s.venues || []).length ? Object.keys(cfg.venues).map(name => [venueKey(key, name), say]) : cfg.venueList || cfg.venues ? (s.venues || []).map(v => [v.key, [v.status, v.reason].filter(x => x && !/^[\s\u200b-]*$/.test(x)).join(': ')]) : [[cfg.locationId ? String(cfg.locationId) : `ext-${key}`, say]];
         ids.forEach(([id, text]) => {
