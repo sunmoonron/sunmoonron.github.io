@@ -613,8 +613,106 @@ function harbourfront(body, win) {
     if (unreadable || !rules.length) return unknown(win, 'The page says the rink is open, but its hours table could not be read.', { quote, season });
     const sessions = weekly(win, rules, { ...(season || {}), skip: new Set(special.keys()) });
     special.forEach((h, date) => { if (h) sessions.push({ date, ...h }); });          // a date with a line of its own but no hours in it is not listed
+    // The page names the holidays with other hours (24, 25, 31). One it does not name, in among them or right beside them
+    // (26, January 1), has the usual ones: that is said, not guessed.
+    const named = [...special.keys()].sort();
+    if (named.length) sessions.forEach((s) => { if (s.unsure && s.date >= addDays(named[0], -1) && s.date <= addDays(named[named.length - 1], 1)) delete s.unsure; });
     return reading(win, 'open', `The page says the rink is open${season ? ` until ${nice(season.to)}` : ''}; the hours are its weekly Rink Hours${special.size ? ' and its holiday hours' : ''}.`,
         { quote, season, sessions });
+}
+
+/* ================= what else a rink says: a banner, a news post, a town's holiday notice =================
+ * A schedule page holds the usual hours. What changes them is said somewhere else. On December 24, 2026 the app listed
+ * three skates in Leaside that a news post had cancelled two days before, a skate in Whitby on Christmas Day (the Town had
+ * announced every arena closed) and the Bentway from noon (a banner across its site: "The Skate Trail will open at 5pm today
+ * (Dec 24), due to weather"). These read such a text → what it changes on which day; the pipeline applies it.
+ */
+const SAID_OFF = /\b(?:(?:is|are|be|been|remains?|stays?)\s+(?:now\s+|also\s+)?(?:closed|cancell?ed)|will\s+not\s+(?:take\s+place|run|open|operate|be\s+(?:open|offered|held|running))|closed\s+(?:today|tonight|tomorrow|for\s+the\s+day|due|all\s+day|on))\b|\bno\s+(?:[a-z-]+\s+){0,3}(?:skat\w+|shinny)\b/i;
+const SAID_ON = /\b(?:(?:proceeds?|runs?|continues?|goes?\s+ahead|take\s+place|takes\s+place|operates?)\s+(?:as|per|on\s+its)\s+(?:scheduled|usual|planned|normal|our\s+(?:normal|regular))|will\s+(?:still\s+)?take\s+place\s+on|regular\s+(?:hours|schedule)\s+(?:applies|apply|on))\b/i;
+const SAID_AGAIN = /(?:\s*(?:,|;|and|but)?\s*(?:it|we|they)?\s*(?:will\s+|to\s+|'ll\s+)?)\b(?:resum\w*|re-?open\w*|welcom\w+\s+back|return(?:s|ing)?|(?:is|are|be)\s+back)\b/i;
+const NOT_ICE = /\b(?:rentals?|concessions?|sharpening|lessons?|camps?|pool|swim\w*|aquatic\w*|library|market|registration)\b/i;
+const TODAY_WORD = /\b(?:today|tonight|this\s+(?:morning|afternoon|evening))\b/i;
+
+/** A month and day in a post written on `written`, with no year: the next such day from two weeks before it. */
+function sinceWritten(month, day, written) {
+    const y = dateParts(written)[0], d = ymd(y, month, day);
+    return d && d >= addDays(written, -14) ? d : ymd(y + 1, month, day);
+}
+
+/**
+ * A notice about a rink → Map(date → { off } | { on } | { from } | { until }, each with its `quote`). Sentence by sentence:
+ * "Thursday 11am adult public skating is cancelled on December 24th and 31st" · "Saturday all-ages public skating will
+ * proceed as scheduled on December 26th" · "The Skate Trail will open at 5pm today (Dec 24)". One that says when things
+ * resume changes nothing. The days are the ones right after the words, or else the ones before them ("our skating on
+ * February 2nd is cancelled"). "Today" counts only without a date beside it, or with today's; and not at all on a page that
+ * says "today (Dec 24)" on the 25th: nobody has taken that notice down. Skate rentals, lessons and the pool are not the
+ * ice. The first notice about a day stands (they come newest first). Pure.
+ */
+function noticeDays(text, { today, resolve, about = /\b(?:skat\w*|rink|trail|shinny|ice)\b/i } = {}) {
+    const out = new Map();
+    if (!isDate(today)) return out;
+    const near = resolve || ((month, day) => inSeason(month, day, today));
+    const all = sentences(String(text || '').replace(/\s+/g, ' ').replace(/([a-z0-9]):\s*(?=[A-Z])/g, '$1. ').slice(0, 20000)).slice(0, 200);
+    const old = all.some((s) => { if (!TODAY_WORD.test(s)) return false; const d = closureDates(s, near); return d.size > 0 && !d.has(today); });
+    for (const whole of all) {
+        const s = whole.split(SAID_AGAIN)[0];                                    // "… is cancelled on March 21st and will resume on March 28th"
+        if (!s || !about.test(s) || NOT_ICE.test(s)) continue;
+        const verb = SAID_OFF.exec(s) || SAID_ON.exec(s);
+        const after = verb ? closureDates(s.slice(verb.index), near) : new Set();
+        const dates = after.size ? after : closureDates(s, near);
+        if (!dates.size && !old) { if (TODAY_WORD.test(s)) dates.add(today); else if (/\btomorrow\b/i.test(s)) dates.add(addDays(today, 1)); }
+        if (!dates.size) continue;
+        const opens = /\b(?:open(?:s|ing)?\b[^.;]{0,24}?\bat|(?:delayed|closed)\s+until|start(?:s|ing)?\s+at)\s+(.{1,14})/i.exec(s), closes = /\bclos(?:e|es|ing)\b[^.;]{0,24}?\b(?:at|by)\s+(.{1,14})/i.exec(s);
+        const from = opens && clockTime(opens[1]), until = closes && clockTime(closes[1]);
+        const what = from || until ? { ...(from ? { from } : {}), ...(until ? { until } : {}) } : SAID_OFF.test(s) ? { off: true } : SAID_ON.test(s) ? { on: true } : null;
+        if (what) dates.forEach((d) => { if (!out.has(d)) out.set(d, { ...what, quote: clip(whole, 200) }); });
+    }
+    return out;
+}
+
+/**
+ * A town's "what's open and closed over the holidays" → { all: Map, byName: { name: Map } } in the same terms. `names` is
+ * { name: RegExp }. "All Town recreation facilities … will be closed on Friday, December 25 and Saturday, December 26" is
+ * every rink; "Iroquois Park Sports Centre and Fieldgate Sports Complex will close at 4 p.m." those two, on the day the
+ * sentence before it named. The library's days and the pool's are theirs. Pure.
+ */
+function townDays(html, { today, written = today, names = {} } = {}) {
+    const all = new Map(), byName = {}, near = (month, day) => sinceWritten(month, day, written);
+    let last = new Set();
+    for (const line of lines(visibleHtml(html)).slice(0, 4000)) for (const s of sentences(line.slice(0, 3000))) {
+        const own = closureDates(s, near);
+        if (own.size) last = own;
+        const closes = /\bclos(?:e|es|ing)\s+(?:early\s+)?at\s+(.{1,14})/i.exec(s), until = closes && clockTime(closes[1]);
+        const shut = /\b(?:be|is|are|remain)\s+closed\b/i.test(s);
+        if (!until && !shut) continue;
+        const dates = own.size ? own : last;
+        if (shut && /\ball\s+(?:other\s+)?(?:town|city|municipal|recreation|indoor)\b[^.]*\b(?:facilit(?:y|ies)|arenas?|community\s+centres?|recreation\s+centres?)\b/i.test(s)) {
+            if (own.size) own.forEach((d) => { if (!all.has(d)) all.set(d, { off: true, quote: clip(s, 200) }); });
+            continue;
+        }
+        for (const [name, re] of Object.entries(names)) if (re.test(s)) dates.forEach((d) => { const m = (byName[name] ||= new Map()); if (!m.has(d)) m.set(d, until ? { until, quote: clip(s, 200) } : { off: true, quote: clip(s, 200) }); });
+    }
+    return { all, byName };
+}
+
+/**
+ * One place in a city's list of holiday hours: its name on a line, "Open" or "Closed" under it, then hours or dates.
+ * "Mississauga Celebration Square skating rink, … / Open / 10 a.m. to 10 p.m. weather permitting" → { start, end, closed: Set }
+ * (null when the place is not on the list, or the list is not this winter's). Pure.
+ */
+function listedPlace(html, name, { today } = {}) {
+    const l = lines(visibleHtml(html)), at = l.findIndex((x) => name.test(x));
+    if (at < 0 || !isDate(today) || !l.some((x) => x.includes(String(seasonYear(today))) || x.includes(String(seasonYear(today) + 1)))) return null;
+    const out = { start: null, end: null, closed: new Set(), quote: clip(l[at], 120) };
+    let mode = '';
+    for (const x of l.slice(at + 1, at + 14)) {
+        if (/^(?:open|closed)$/i.test(x)) { mode = x.toLowerCase(); continue; }
+        const range = timeRange(x), dates = closureDates(x, (month, day) => inSeason(month, day, today));
+        if (!range && !dates.size) break;                                        // the next place on the list
+        if (mode === 'closed') dates.forEach((d) => out.closed.add(d));
+        else if (mode === 'open' && range && !dates.size) { out.start = range.start; out.end = range.end; }
+    }
+    return out.start || out.closed.size ? out : null;
 }
 
 /* ================= 2. The Bentway skate trail ================= */
@@ -1259,5 +1357,6 @@ module.exports = {
     READERS,
     // helpers, exported for the unit spec
     visibleHtml, plain, lines, elements, strip, tableRows, decodeEntities, timeRange, timeRanges, clockTime, daySet, fullDates, closureDates,
-    ymd, addDays, weekdayOf, seasonYear, inSeason, inSpan, rinkWording, NO_OUTDOOR_ICE_MONTHS, holidayOf, offDates
+    ymd, addDays, weekdayOf, seasonYear, inSeason, inSpan, rinkWording, NO_OUTDOOR_ICE_MONTHS, holidayOf, offDates,
+    noticeDays, townDays, listedPlace, sinceWritten
 };

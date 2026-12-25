@@ -149,7 +149,7 @@ test.describe('pages that changed shape', () => {
         expect(day('2026-12-24')).toEqual([['10:00', '17:00', 'Christmas Eve hours', undefined]]);
         expect(day('2026-12-25')).toEqual([['10:00', '17:00', 'Christmas Day hours', undefined]]);
         expect(day('2026-12-31')).toEqual([['10:00', '23:59', 'New Year\'s Eve hours, open until 1:00am', undefined]]);
-        expect(day('2026-12-26')).toEqual([['10:00', '23:00', undefined, 'Boxing Day']]);
+        expect(day('2026-12-26')).toEqual([['10:00', '23:00', undefined, undefined]]);          // the page names the 24th, 25th and 31st: this one is as usual
         expect(day('2026-12-28')).toEqual([['10:00', '22:00', undefined, undefined]]);
     });
 
@@ -257,3 +257,75 @@ test.describe('Aurora: the weeks between two terms are on a page of their own', 
         expect(Date.now() - t0).toBeLessThan(3000);
     });
 });
+
+test.describe('what else a rink says: news, a banner, a town\'s notice, a city\'s list (Christmas Eve 2026)', () => {
+    const EVE = '2026-12-24';
+    const row = (date, start, end, more = {}) => ({ 'Start Date': date, 'Start Time': start, 'End Time': end, LocationName: 'x', PriceNote: '', ...more });
+    const pages = (map) => async (url) => { for (const [k, v] of Object.entries(map)) if (url.includes(k)) { if (v instanceof Error) throw v; return v; } throw new Error(`HTTP 404 ${url}`); };
+    const brief = (r) => r.records.map(p => `${p['Start Date']} ${p['Start Time']}-${p['End Time']}${p.Holiday ? ' ?' : ''}`);
+
+    test('Leaside: three skates cancelled by a news post, one confirmed by it', async () => {
+        const get = pages({ 'wp-json': file('venues/leaside-posts-2026-12-24.json') });
+        const adults = ['2026-12-24', '2026-12-29', '2026-12-31', '2027-01-05', '2027-01-07'].map((d, i) => row(d, '11:00', '12:00', i === 0 || i === 2 ? { Holiday: 'x' } : {}));
+        const a = await pipe.withNotices('leaside-public', S['leaside-public'], adults, EVE, { get });
+        expect(brief(a)).toEqual(['2027-01-05 11:00-12:00', '2027-01-07 11:00-12:00']);
+        expect(a.said).toEqual(['Thursday 11am adult public skating is cancelled on December 24th and 31st.', 'Tuesday 11am adult public skating is cancelled on December 22nd and 29th.']);
+        const all = await pipe.withNotices('leaside-community', S['leaside-community'], [row('2026-12-26', '17:15', '19:15', { Holiday: 'Boxing Day' }), row('2027-01-02', '17:15', '19:15')], EVE, { get });
+        expect(brief(all)).toEqual(['2026-12-26 17:15-19:15', '2027-01-02 17:15-19:15']);       // "from December 22nd through January 2nd:" is not a cancellation
+    });
+    test('two winters of that arena\'s posts: tournaments, a commercial shoot, another year\'s holidays', () => {
+        const posts = JSON.parse(file('venues/leaside-posts-2026-12-24.json'));
+        const of = (date) => { const p = posts.find(q => q.date.startsWith(date)), t = [p.title, p.content].map(c => V.lines(c.rendered).map(l => (/[.!?:]$/.test(l) ? l : l + '.')).join(' ')).join(' '); return Object.fromEntries([...V.noticeDays(t, { today: date, resolve: (m, d) => V.sinceWritten(m, d, date) })].map(([d, w]) => [d, w.off ? 'off' : 'on'])); };
+        expect(of('2026-03-18')).toEqual({ '2026-03-21': 'off' });                               // "And we look forward to welcoming back our community skaters on March 28th"
+        expect(of('2026-02-26')).toEqual({ '2026-02-28': 'off' });
+        expect(of('2025-01-28')).toEqual({ '2025-02-02': 'off' });
+        expect(of('2024-12-19')).toEqual({ '2024-12-22': 'on', '2024-12-29': 'on', '2025-01-05': 'on', '2024-12-24': 'off', '2024-12-26': 'off', '2024-12-31': 'off', '2025-01-02': 'off' });
+        expect(of('2024-11-21')).toEqual({ '2024-11-26': 'off', '2024-11-28': 'on' });
+        expect(of('2026-09-17')).toEqual({});                                                    // a job posting
+    });
+
+    test('the Bentway: opens at 5 that day because of the weather, on a banner; forgotten the next morning, it means nothing', async () => {
+        const get = pages({ 'thebentway.ca': file('venues/bentway-home-2026-12-24.html') }), rows = [row(EVE, '12:00', '21:00'), row('2026-12-25', '12:00', '21:00')];
+        const r = await pipe.withNotices('bentway', S.bentway, rows, EVE, { get });
+        expect(brief(r)).toEqual(['2026-12-24 17:00-21:00', '2026-12-25 12:00-21:00']);
+        expect(r.records[0].PriceNote).toContain('will open at 5pm today (Dec 24), due to weather');
+        expect(brief(await pipe.withNotices('bentway', S.bentway, rows.slice(1), '2026-12-25', { get }))).toEqual(['2026-12-25 12:00-21:00']);
+        const day = (text, today = EVE) => Object.fromEntries([...V.noticeDays(text, { today })].map(([d, { quote, ...w }]) => [d, w]));
+        expect(day('The rink is closed today due to rain.')).toEqual({ [EVE]: { off: true } });
+        expect(day('The rink will be closed tomorrow.')).toEqual({ '2026-12-25': { off: true } });
+        expect(day('The skate trail will close early at 6pm tonight.')).toEqual({ [EVE]: { until: '18:00' } });
+        expect(day('Opening of the rink is delayed until 2 p.m. today.')).toEqual({ [EVE]: { from: '14:00' } });
+        for (const none of ['Skate rentals are closed today.', 'The rink is open today!', 'The pool is closed today.', 'The rink may close without notice in warm weather.', 'Skating lessons are cancelled today.', '']) expect(day(none)).toEqual({});
+    });
+
+    test('Whitby: the Town shuts every arena on Christmas Day and New Year\'s Day; the library\'s days and the pool\'s are theirs', async () => {
+        const get = pages({ '/newsroom/': '<a href="/news/posts/calling-all-holiday-homes/">x</a><a href="/news/posts/2026-holiday-season-what-s-open-and-closed/">x</a>', 'open-and-closed': file('towns/whitby-open-closed-2026.html') });
+        const at = (LocationName) => ({ LocationName });
+        const rows = [row('2026-12-25', '12:00', '14:00', { ...at('Fieldgate Sports Complex'), Holiday: 'Christmas Day' }), row('2026-12-27', '13:00', '14:15', at('Fieldgate Sports Complex')), row('2026-12-31', '12:00', '14:00', { ...at('Iroquois Park Sports Centre'), Holiday: 'New Year\'s Eve' }),
+            row('2026-12-31', '15:00', '16:30', at('Iroquois Park Sports Centre')), row('2026-12-31', '20:00', '22:00', at('Iroquois Park Sports Centre')), row('2026-12-31', '20:00', '22:00', at('McKinney Centre')), row('2027-01-01', '12:00', '14:00', at('Fieldgate Sports Complex')), row('2027-01-08', '12:00', '14:00', at('Fieldgate Sports Complex'))];
+        const r = await pipe.withNotices('whitby', S.whitby, rows, EVE, { get });
+        expect(brief(r)).toEqual(['2026-12-27 13:00-14:15', '2026-12-31 12:00-14:00 ?', '2026-12-31 20:00-22:00', '2027-01-08 12:00-14:00']);      // Iroquois closes at 4 that day; McKinney is not named
+        expect(r.records[2].LocationName).toBe('McKinney Centre');
+        // no such post (or last winter's): nothing changes
+        expect((await pipe.withNotices('whitby', S.whitby, rows, EVE, { get: pages({ '/newsroom/': '<p>news</p>' }) })).records).toHaveLength(rows.length);
+        expect((await pipe.withNotices('whitby', S.whitby, rows, '2027-12-24', { get })).records).toHaveLength(rows.length);
+    });
+
+    test('Celebration Square: on the City\'s own holiday list, open 10 to 10', async () => {
+        const list = file('towns/mississauga-holiday-hours-2026.html'), rows = [row('2026-12-25', '10:00', '22:00', { Holiday: 'Christmas Day' }), row('2026-12-28', '10:00', '22:00')];
+        expect(brief(await pipe.withNotices('mississauga-square', S['mississauga-square'], rows, EVE, { get: pages({ 'holiday-hours': list }) }))).toEqual(['2026-12-25 10:00-22:00', '2026-12-28 10:00-22:00']);
+        const V1 = (html, today = EVE) => V.listedPlace(html, /celebration square.*rink/i, { today });
+        expect(V1(list)).toMatchObject({ start: '10:00', end: '22:00' });
+        expect(V1(list, '2028-12-24')).toBe(null);                                               // last winter's list
+        expect(V1('<p>Outdoor rinks 2026</p>')).toBe(null);
+    });
+
+    test('a notice that cannot be read changes nothing', async () => {
+        const rows = [row(EVE, '11:00', '12:00', { Holiday: 'Christmas Eve' })];
+        for (const get of [pages({ 'wp-json': new Error('HTTP 503') }), pages({ 'wp-json': '<html>not json</html>' }), pages({ 'wp-json': '[]' }), pages({ 'wp-json': '[null,{"date":"x"}]' })]) expect(brief(await pipe.withNotices('leaside-public', S['leaside-public'], rows, EVE, { get }))).toEqual(['2026-12-24 11:00-12:00 ?']);
+        const t0 = Date.now();
+        V.noticeDays('the rink is closed on December 24 '.repeat(20000), { today: EVE }); V.townDays('<p>all town facilities will be closed on December 24. '.repeat(20000), { today: EVE }); V.listedPlace('<p>celebration square rink<p>open'.repeat(20000), /celebration/i, { today: EVE });
+        expect(Date.now() - t0).toBeLessThan(4000);
+    });
+});
+

@@ -392,6 +392,8 @@ const EXTERNAL_SOURCES = {
         season: { from: '10-01', to: '04-30', lead: 45 },
         paid: true, price: 3, priceNote: '',
         unverified: true,
+        // "Additional hours may be added during holidays … check this website under News & Events" (nothing there since 2023)
+        notices: [{ kind: 'posts', url: 'https://larrygrossmanforesthillarena.com/wp-json/wp/v2/posts?per_page=10&_fields=date,title,content', about: /skat/i }],
         infoUrl: 'https://larrygrossmanforesthillarena.com/recreational-skating-hours/'
     },
     'leaside-public': {
@@ -399,6 +401,8 @@ const EXTERNAL_SOURCES = {
         url: 'https://leasidegardens.com/arenas/public-skate-times/',
         section: { from: /Public Skating Drop-In/i, to: /Adult Shinny/i },
         only: /ADULTS ONLY/i,
+        // Its cancellations (holidays, tournaments) are news posts, not on the schedule page (withNotices)
+        notices: [{ kind: 'posts', url: 'https://leasidegardens.com/wp-json/wp/v2/posts?per_page=10&_fields=date,title,content', about: /skat/i }],
         daysAhead: 28,
         activity: 'Public Skating: Adults 18+',
         ageMin: 18,
@@ -414,6 +418,7 @@ const EXTERNAL_SOURCES = {
         url: 'https://leasidegardens.com/arenas/public-skate-times/',
         section: { from: /Public Skating Drop-In/i, to: /Adult Shinny/i },
         only: /Community Skate/i,
+        notices: [{ kind: 'posts', url: 'https://leasidegardens.com/wp-json/wp/v2/posts?per_page=10&_fields=date,title,content', about: /skat/i }],
         daysAhead: 28,
         activity: 'Community Skate: All Ages',
         locationName: 'Leaside Memorial Community Gardens',
@@ -567,6 +572,8 @@ const EXTERNAL_SOURCES = {
         season: { from: '12-01', to: '03-15', lead: 45 },
         paid: false, unverified: true,
         priceNote: '',
+        // "The Skate Trail will open at 5pm today (Dec 24), due to weather": a banner across its site, on no schedule
+        notices: [{ kind: 'banner', url: 'https://thebentway.ca/' }],
         infoUrl: 'https://thebentway.ca/event/winter-skating/'
     },
     'evergreen': {
@@ -695,6 +702,8 @@ const EXTERNAL_SOURCES = {
     'mississauga-square': {
         kind: 'venue', reader: 'mississaugaSquare',
         url: 'https://www.mississauga.ca/arts-and-culture/locations/celebration-square/venue-info/',
+        // The City's own list of holiday hours names this rink ("Open / 10 a.m. to 10 p.m. weather permitting")
+        notices: [{ kind: 'list', url: 'https://www.mississauga.ca/contact-us/holiday-hours-for-city-services-and-facilities/', place: /celebration square.*rink/i }],
         daysAhead: 14,
         activity: 'Public Skating (Free)',
         locationName: 'Celebration Square Rink',
@@ -891,6 +900,8 @@ const EXTERNAL_SOURCES = {
         ],
         ageRules: [{ match: /adult|ladies/i, ageMin: 18 }, { match: /parent and tot/i, ageMax: 7 }],
         priceNote: (price) => (price === 0 ? '' : 'Adult skate $5.12, shinny $7.69, HST extra'),
+        // "2026 Holiday Season – What's Open And Closed": which days every arena is shut, and early closings
+        notices: [{ kind: 'town', url: 'https://www.whitby.ca/newsroom/', link: /href="([^"]*holiday-season[^"]*open-and-closed[^"]*)"/i }],
         venues: {
             'Iroquois Park Sports Centre': { match: /iroquois/i,  address: '500 Victoria St W',   district: 'Whitby', postalCode: 'L1N 9B4', lat: 43.8638, lng: -78.9536 },
             'McKinney Centre':             { match: /mckinney/i,  address: '222 McKinney Dr',     district: 'Whitby', postalCode: 'L1R 3M4', lat: 43.9036, lng: -78.9564 },
@@ -2745,7 +2756,8 @@ async function fetchLiveCheck(programs) {
  * ExtLocationKey — the client's locKey uses it so two Markham venues
  * don't collapse into one "location" in scopes/locator/map.
  */
-const { holidayOf, offDates, inSeason } = require('./skate-venues.js');
+const VENUE_WORDS = require('./skate-venues.js');
+const { holidayOf, offDates, inSeason } = VENUE_WORDS;
 /**
  * v3.57: `unsure` is the name of a holiday the session falls on when all there is to go by is a weekly timetable: the
  * app then says "Call to confirm" instead of vouching for it. A date the venue gives hours for itself has none.
@@ -5003,11 +5015,83 @@ function previousSources() {
     try { return JSON.parse(fs.readFileSync(path.join(OUTPUT_DIR, 'meta.json'), 'utf8')).sources || {}; } catch { return {}; }
 }
 
+/* ================= What else a rink says =================
+ * `notices` of a source: where it announces changes when that is not its schedule page. Read after the schedule and applied
+ * to the sessions that came from it; one that cannot be read changes nothing and never fails the source.
+ *   posts   a WordPress site's news (JSON): "… is cancelled on December 24th and 31st"
+ *   banner  a page whose short lines are looked through: "The Skate Trail will open at 5pm today (Dec 24)"
+ *   town    a town's newsroom, its newest "What's open and closed" post
+ *   list    one place on a city's list of holiday hours
+ * (the texts are read by skate-venues.js: noticeDays, townDays, listedPlace)
+ */
+const NOTICE_DAYS = 75;                 // an announcement older than this is about something that is over
+const asSentences = (lines) => lines.map(l => (/[.!?:]$/.test(l) ? l : `${l}.`)).join(' ');
+const NOTICES = {
+    async posts(n, { get, today }) {
+        const days = new Map(), posts = JSON.parse(await get(n.url));
+        for (const p of (Array.isArray(posts) ? posts : []).slice(0, 20)) {
+            const written = String((p && p.date) || '').slice(0, 10);
+            if (!/^\d{4}-\d\d-\d\d$/.test(written) || written > today || written < addDays(today, -NOTICE_DAYS)) continue;
+            const text = [p.title, p.content].map(x => asSentences(VENUE_WORDS.lines(String((x && x.rendered) || '').slice(0, 60000)))).join(' ');
+            VENUE_WORDS.noticeDays(text, { today: written, resolve: (m, d) => VENUE_WORDS.sinceWritten(m, d, written), about: n.about })
+                .forEach((w, d) => { if (!days.has(d)) days.set(d, w); });
+        }
+        return { days, where: 'news' };
+    },
+    async banner(n, { get, today }) {
+        const lines = VENUE_WORDS.lines(VENUE_WORDS.visibleHtml(await get(n.url))).filter(l => l.length <= 240);
+        return { days: VENUE_WORDS.noticeDays(asSentences(lines), { today, about: n.about }), where: 'site' };
+    },
+    async town(n, { get, today, cfg }) {
+        const m = n.link.exec(await get(n.url));
+        if (!m) return { days: new Map() };
+        const page = await get(new URL(m[1].replace(/&amp;/g, '&'), n.url).href);
+        const written = VENUE_WORDS.fullDates(VENUE_WORDS.lines(VENUE_WORDS.visibleHtml(page)).filter(l => l.length < 40).join(' · ')).find(d => d <= today && d > addDays(today, -NOTICE_DAYS));
+        if (!written) return { days: new Map() };
+        const t = VENUE_WORDS.townDays(page, { today, written, names: Object.fromEntries(Object.entries(cfg.venues || {}).filter(([, v]) => v.match).map(([name, v]) => [name, v.match])) });
+        return { days: t.all, byName: t.byName, where: 'town' };
+    },
+    async list(n, { get, today }) { return { days: new Map(), place: VENUE_WORDS.listedPlace(await get(n.url), n.place, { today }), where: 'city' }; }
+};
+async function withNotices(key, cfg, records, today = torontoDateStr(), { get = httpGetText } = {}) {
+    let rows = records;
+    const said = new Set(), outdoors = (cfg.kinds || []).includes('outdoor');
+    for (const n of cfg.notices || []) {
+        let r;
+        try { r = await NOTICES[n.kind](n, { get, today, cfg }); }
+        catch (e) { console.warn(`   ⚠️ ${key}: what it says at ${n.url} could not be read (${errorText(e)})`); continue; }
+        const done = { gone: 0, cut: 0, sure: 0 };
+        rows = rows.map(p => {
+            const date = p['Start Date'], { Holiday, ...known } = p;
+            if (r.place) {              // the list speaks for the holidays only
+                if (!Holiday) return p;
+                if (r.place.closed.has(date)) { done.gone++; return null; }
+                if (!r.place.start) return p;
+                done.sure++;
+                return { ...known, 'Start Time': r.place.start, 'End Time': r.place.end };
+            }
+            const w = r.days.get(date) || (r.byName && r.byName[p.LocationName] && r.byName[p.LocationName].get(date));
+            if (!w) return p;
+            const start = p['Start Time'], end = p['End Time'], late = end <= start;               // (one that ends after midnight)
+            if (w.off || (w.from && !late && w.from >= end) || (w.until && w.until <= start)) { said.add(w.quote); done.gone++; return null; }
+            if (w.on) { if (Holiday) done.sure++; return known; }
+            const cut = (w.from && w.from > start) || (w.until && (late || w.until < end));
+            if (!cut) return p;
+            said.add(w.quote);
+            if (!outdoors) { done.gone++; return null; }                                         // an hour's program in a building that closes before its end does not run
+            done.cut++;
+            return { ...known, 'Start Time': w.from && w.from > start ? w.from : start, 'End Time': w.until && (late || w.until < end) ? w.until : end, PriceNote: [`“${w.quote}”`, p.PriceNote].filter(Boolean).join(' ') };
+        }).filter(Boolean);
+        if (done.gone || done.cut || done.sure) console.log(`   📣 its ${r.where} says otherwise: ${done.gone} taken off, ${done.cut} with other hours, ${done.sure} confirmed${said.size ? ` · “${[...said][0]}”` : ''}`);
+    }
+    return { records: rows, said: [...said].slice(0, 3) };
+}
+
 /**
  * One source, one run → { ok, state, records, at, okAt, … }. Never throws.
  * `fetcher` and `salvage` are injectable for the tests.
  */
-async function readSource(key, cfg, was = {}, today = torontoDateStr(), { fetcher = FETCHERS[cfg.kind], salvage = salvageExisting, nowMs = Date.now() } = {}) {
+async function readSource(key, cfg, was = {}, today = torontoDateStr(), { fetcher = FETCHERS[cfg.kind], salvage = salvageExisting, nowMs = Date.now(), get = httpGetText } = {}) {
     const now = new Date(nowMs).toISOString();
     const base = { at: now, okAt: was.okAt || null };
     const phase = seasonPhase(cfg, today);
@@ -5021,7 +5105,9 @@ async function readSource(key, cfg, was = {}, today = torontoDateStr(), { fetche
         const res = Array.isArray(out) ? { records: out } : (out || { records: [] });
         const keep = {};
         ['note', 'quote', 'season', 'venues', 'manual', 'edited'].forEach(k => { if (res[k] && (!Array.isArray(res[k]) || res[k].length)) keep[k] = res[k]; });
-        return { ...base, okAt: now, ok: true, state: res.state || 'ok', records: res.records || [], ...keep };
+        const after = await withNotices(key, cfg, res.records || [], today, { get });
+        if (after.said.length) keep.note = [keep.note, `It also says: ${after.said.map(q => `“${q}”`).join(' ')}`].filter(Boolean).join(' ').slice(0, 600);
+        return { ...base, okAt: now, ok: true, state: res.state || 'ok', records: after.records, ...keep };
     } catch (e) {
         // In the weeks before a season, a page with no schedule on it yet is "not posted", not a failure.
         if (phase && phase.phase === 'lead' && e && e.code === 'EMPTY') {
@@ -6282,7 +6368,7 @@ module.exports = { parseLendingPage, parseLendingFeed, lendingCalendarId, lendin
     parseNaturalIcePage, winterOf, fetchNaturalIce, fetchVenue, stripHtml,
     fetchExternalSources, networkUp, waitForNetwork, settleNetwork, errorText, neverAnswered, sourceSite, keptResult, fetchManual, sitemapLastmod,
     calendarPictures, checkCalendarReading, fetchCalendarImage, CANLAN_PROGRAMS,
-    addWhy, ajaxPrices, gradesIn, parseProgramTables, readSheet, whitbyOneOffs, fetchScraped, keptAfterFailure, icsEsc,
+    addWhy, withNotices, ajaxPrices, gradesIn, parseProgramTables, readSheet, whitbyOneOffs, fetchScraped, keptAfterFailure, icsEsc,
     toRanges, dateRangeIn, datesIn, agesFromLabel, parseDayGridText, parseAuroraPage, parseAuroraHoliday, fetchAurora, listedDates, parseWhitbyPage, parseUoftPage, expandWeekly,
     seasonPhase, readSource, sourceMeta, venueRecords, manualRecords, runReader, foldTwinRinks, markSuperseded, sentenceFrom, rinkSeasonal, RINK_AKA, RINK_TWINS,
     verifyReading, readAlerts, fetchAlerts, readerKey, readerWants, readerUserMessage, readerCreds, readerTiers, readerErrorKind, readerScrub, READER_SCHEMA, READER_VERSION, inferKinds, inOutdoorLull,
