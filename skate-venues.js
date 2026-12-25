@@ -671,28 +671,29 @@ function noticeDays(text, { today, resolve, about = /\b(?:skat\w*|rink|trail|shi
 }
 
 /**
- * A town's "what's open and closed over the holidays" → { all: Map, byName: { name: Map } } in the same terms. `names` is
+ * A town's "what's open and closed over the holidays" → { all: Map, byName: { name: Map }, notes: Map } in the same terms
+ * (`notes`: a day all programs are said to be cancelled while the buildings are open, in its own words). `names` is
  * { name: RegExp }. "All Town recreation facilities … will be closed on Friday, December 25 and Saturday, December 26" is
  * every rink; "Iroquois Park Sports Centre and Fieldgate Sports Complex will close at 4 p.m." those two, on the day the
  * sentence before it named. The library's days and the pool's are theirs. Pure.
  */
 function townDays(html, { today, written = today, names = {} } = {}) {
-    const all = new Map(), byName = {}, near = (month, day) => sinceWritten(month, day, written);
+    const all = new Map(), byName = {}, notes = new Map(), near = (month, day) => sinceWritten(month, day, written);
     let last = new Set();
     for (const line of lines(visibleHtml(html)).slice(0, 4000)) for (const s of sentences(line.slice(0, 3000))) {
         const own = closureDates(s, near);
         if (own.size) last = own;
         const closes = /\bclos(?:e|es|ing)\s+(?:early\s+)?at\s+(.{1,14})/i.exec(s), until = closes && clockTime(closes[1]);
-        const shut = /\b(?:be|is|are|remain)\s+closed\b/i.test(s);
+        const shut = /\b(?:be|is|are|remain)\s+closed\b/i.test(s), dates = own.size ? own : last;
+        if (!shut && /\ball\b[^.]*\bprograms?\b[^.]*\bcancell?ed\b/i.test(s)) { dates.forEach((d) => { if (!notes.has(d)) notes.set(d, clip(s, 160)); }); continue; }
         if (!until && !shut) continue;
-        const dates = own.size ? own : last;
         if (shut && /\ball\s+(?:other\s+)?(?:town|city|municipal|recreation|indoor)\b[^.]*\b(?:facilit(?:y|ies)|arenas?|community\s+centres?|recreation\s+centres?)\b/i.test(s)) {
             if (own.size) own.forEach((d) => { if (!all.has(d)) all.set(d, { off: true, quote: clip(s, 200) }); });
             continue;
         }
         for (const [name, re] of Object.entries(names)) if (re.test(s)) dates.forEach((d) => { const m = (byName[name] ||= new Map()); if (!m.has(d)) m.set(d, until ? { until, quote: clip(s, 200) } : { off: true, quote: clip(s, 200) }); });
     }
-    return { all, byName };
+    return { all, byName, notes };
 }
 
 /**

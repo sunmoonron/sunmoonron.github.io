@@ -199,7 +199,8 @@ test.describe('pages that changed shape', () => {
         const pages = { [S['brampton-outdoor'].url]: table, [S['brampton-outdoor'].holiday.url]: file('venues/brampton-holiday-hours-2026-12-23.html') };
         const out = await pipe.fetchVenue('brampton-outdoor', { ...S['brampton-outdoor'], also: [], retryMs: 0 }, { get: async (u) => pages[u], reader: async (n, body, c) => V.READERS[n](body, c), today: TODAY });
         const xmas = on(out.records, '2026-12-25').map(r => [r.LocationName, r['Start Time'], r['End Time'], r.Holiday || null]);
-        expect(xmas).toEqual([['Boreham Park Rink', '10:00', '22:00', 'Christmas Day'], ['Gage Park Skating Trail', '12:00', '19:00', null]]);
+        // the City names the four rinks with holiday hours: Boreham is not one of them and keeps its own
+        expect(xmas).toEqual([['Boreham Park Rink', '10:00', '22:00', null], ['Gage Park Skating Trail', '12:00', '19:00', null]]);
         // the holiday page down: the rinks stay listed, not vouched for
         const down = await pipe.fetchVenue('brampton-outdoor', { ...S['brampton-outdoor'], also: [], retryMs: 0 }, { get: async (u) => { if (u !== S['brampton-outdoor'].url) throw new Error('HTTP 503'); return table; }, reader: async (n, body, c) => V.READERS[n](body, c), today: TODAY });
         expect(on(down.records, '2026-12-25').map(r => r.Holiday)).toEqual(['Christmas Day', 'Christmas Day']);
@@ -306,6 +307,7 @@ test.describe('what else a rink says: news, a banner, a town\'s notice, a city\'
         const r = await pipe.withNotices('whitby', S.whitby, rows, EVE, { get });
         expect(brief(r)).toEqual(['2026-12-27 13:00-14:15', '2026-12-31 12:00-14:00 ?', '2026-12-31 20:00-22:00', '2027-01-08 12:00-14:00']);      // Iroquois closes at 4 that day; McKinney is not named
         expect(r.records[2].LocationName).toBe('McKinney Centre');
+        expect(r.records[1].PriceNote).toBe('The town\'s notice for that day: “All Town recreation programs will be cancelled.”');      // still on the skating page: both are said
         // no such post (or last winter's): nothing changes
         expect((await pipe.withNotices('whitby', S.whitby, rows, EVE, { get: pages({ '/newsroom/': '<p>news</p>' }) })).records).toHaveLength(rows.length);
         expect((await pipe.withNotices('whitby', S.whitby, rows, '2027-12-24', { get })).records).toHaveLength(rows.length);

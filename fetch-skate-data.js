@@ -4236,9 +4236,11 @@ async function fetchVenue(sourceKey, cfg, { get = httpGetText, reader = runReade
             const h = await read(cfg.holiday.reader, cfg.holiday.url);
             const nameOf = (v) => (venueFor(cfg, sourceKey, v) || {}).name;
             const windows = new Map((h.sessions || []).map(w => [`${nameOf(w.venue)}|${w.date}`, w]));
+            const spoken = new Set((h.sessions || []).map(w => w.date));
             if (windows.size) open = sessions.map(s => {
                 const w = windows.get(`${nameOf(s.venue)}|${s.date}`);
-                if (!w) return s;
+                // "The following holiday hours apply to Chinguacousy Park, Gage Park, …": on those dates the rinks it does not name keep their own
+                if (!w) return spoken.has(s.date) ? { ...s, unsure: undefined } : s;
                 const start = s.start > w.start ? s.start : w.start, end = s.end < w.end ? s.end : w.end;
                 return start < end ? { ...s, start, end, unsure: undefined, note: [s.note, `${(holidayOf(s.date) || { name: 'Holiday' }).name} hours`].filter(Boolean).join('. ') } : null;
             }).filter(Boolean);
@@ -5062,7 +5064,7 @@ const NOTICES = {
         const written = VENUE_WORDS.fullDates(VENUE_WORDS.lines(VENUE_WORDS.visibleHtml(page)).filter(l => l.length < 40).join(' · ')).find(d => d <= today && d > addDays(today, -NOTICE_DAYS));
         if (!written) return { days: new Map() };
         const t = VENUE_WORDS.townDays(page, { today, written, names: Object.fromEntries(Object.entries(cfg.venues || {}).filter(([, v]) => v.match).map(([name, v]) => [name, v.match])) });
-        return { days: t.all, byName: t.byName, where: 'town' };
+        return { days: t.all, byName: t.byName, notes: t.notes, where: 'town' };
     },
     async hand(n) { return { days: new Map(), hand: n.days, where: n.from }; },
     async list(n, { get, today }) { return { days: new Map(), place: VENUE_WORDS.listedPlace(await get(n.url), n.place, { today }), where: 'city' }; }
@@ -5093,6 +5095,9 @@ async function withNotices(key, cfg, records, today = torontoDateStr(), { get = 
                 return { ...known, 'Start Time': r.place.start, 'End Time': r.place.end };
             }
             const w = r.days.get(date) || (r.byName && r.byName[p.LocationName] && r.byName[p.LocationName].get(date));
+            // "All Town recreation programs will be cancelled", while the skating page still lists this one: both are shown, neither is decided
+            const remark = Holiday && r.notes && r.notes.get(date);
+            if (remark) p = { ...p, PriceNote: [`The town's notice for that day: “${remark}”`, p.PriceNote].filter(Boolean).join(' ') };
             if (!w) return p;
             const start = p['Start Time'], end = p['End Time'], late = end <= start;               // (one that ends after midnight)
             if (w.off || (w.from && !late && w.from >= end) || (w.until && w.until <= start)) { said.add(w.quote); done.gone++; return null; }
