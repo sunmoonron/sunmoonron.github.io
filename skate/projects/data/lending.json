@@ -1,6 +1,6 @@
 {
- "generatedAt": "2026-12-25T17:09:27.865Z",
- "checkedAt": "2026-12-25T17:09:27.865Z",
+ "generatedAt": "2026-12-27T18:43:58.100Z",
+ "checkedAt": "2026-12-27T18:43:58.100Z",
  "van": {
   "name": "Skate Lending Library",
   "by": "City of Toronto, with Desjardins",
@@ -12,17 +12,6 @@
   "modified": null,
   "asOf": "2026-11-27",
   "stops": [
-   {
-    "date": "2026-12-26",
-    "from": "10:00",
-    "to": "16:00",
-    "id": null,
-    "place": "McCowan District Park",
-    "address": "150 McCowan Rd",
-    "lat": 43.734524334,
-    "lng": -79.237467809,
-    "rink": "1500"
-   },
    {
     "date": "2026-12-27",
     "from": "10:00",
