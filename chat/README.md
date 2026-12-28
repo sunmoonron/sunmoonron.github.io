@@ -59,7 +59,7 @@ one of its own if your page says nothing.
 | `rooms` | `{ key: { name, passphrase, emoji, desc, autoJoin } }`. `autoJoin: false`: it waits under New instead of being there from the start | none |
 | `relays` | a list of `wss://` addresses, or `{ all, own, cleanup, auth }`. `own` is the one that keeps everything, if you run one | three public ones |
 | `theme`, `textSize` | `auto`, `light` or `dark`; `m`, `l` or `xl` | `auto`, `m` |
-| `words` | `{ list: () => [words], allow: [words], remote: [names] }`. The list is checked on the device, everywhere; `remote` sends what is typed in public rooms (never private ones) to an outside filter | no filter |
+| `words` | `{ list: () => [words], allow: [words], remote: [names] }`. The list is checked on the device, everywhere; `remote: ['profanity.dev']` has that service look at what is typed in public rooms (never private ones), with every `@name` taken out first | no filter |
 | `names` | `{ adjectives, nouns, person, group }`: what a newcomer is called until they pick a name | English ones |
 | `reactions`, `labels`, `extras` | the emoji to react with; the words of the menus; more under the `+` beside the message box | the chat's own |
 | `cards` | message types of your own (below) | none |
@@ -67,7 +67,7 @@ one of its own if your page says nothing.
 | `storage` | what everything kept on the device is named after, or the names one by one | the app's id |
 | `settings` | `{ get, set, note, onChange, formatWhen, formatTime }`, to keep the chat's settings with yours | its own store |
 | `toast`, `onUnread`, `title`, `onOpen`, `onError`, `immersive` | your page's side of it: show a notice, hear how much is new, bring the chat on screen, hear of a file that would not load, a conversation opened or left | the chat's own, or nothing |
-| `links` | `false`: the page's address is not looked at for invites (`#i=…`, `#j=…`, `#c=…`), a person's own link (`#u=…`) or a device's (`#link=…`) | on |
+| `links` | `false`: the page's address is not looked at for invites (`#i=…`, `#k=…`, `#j=…`, `#c=…`), a person's own link (`#u=…`) or a device's (`#link=…`) | on |
 | `base`, `lib` | where this folder is, and the NostrTools bundle | beside `sealed-chat.js` |
 
 The rest of what the engine takes (`mailbox`, `ns`, `listing`, `pow`, `inbox`, `legacyUntil`, `backup` and so on) is
@@ -129,10 +129,13 @@ What the outside still shows, said plainly:
 - the address a box came from, and when it arrived (the box's own time is blurred; the moment of arrival is not);
 - how many boxes one connection sent. Someone who also posts in a public room (whose key is public by design) can be
   tied to their connection by that relay, for as long as the connection lasts;
-- that a box has an end time, for disappearing messages;
-- which boxes were later deleted (an unsend is a deletion request for specific boxes);
-- a private message is two boxes sent close together (one for them, one for your other devices) and a photo is a
-  run of parts.
+- that a box will end, for disappearing messages, and roughly when: the box says a time on a coarse grid (15 minutes to 6
+  hours) and up to two steps late, drawn for each box. The real end travels inside, and devices go by that;
+- which boxes were later deleted. An unsend is one request for each box, signed by that box's own key, sent a moment apart
+  with a time from the last two hours. It covers every wording a message had, and a changed vote or "I'm going" deletes the
+  one before it;
+- a private message is two boxes sent close together (one for them, one for your other devices), and a photo is a run of
+  boxes in the second mailbox. Each part has a key of its own and all are one size, so only the moment ties them together.
 
 There is no forward secrecy: keys are long-lived, relays keep boxes, and a key stolen later opens what was said
 before. "Disappearing", "unsend" and "remove someone" are requests that this app and honest relays honour, not
@@ -212,6 +215,7 @@ a form an older app drops without showing anything.**
 | an edit, a vote, "I'm going", a pin, a timer, a photo part in a group, an invite, a group moving to a new key, a note to one's own devices (`sync`) | `{ type: 'react', e: '<a word, not on the palette>', <word>: 1, … }`: older apps drop a reaction they do not know |
 | an unsend | `{ type: 'delete', to }`, then deletion requests (NIP-09) for the boxes, signed by their own one-time keys |
 | a photo | parts `{ type: 'attach', id, part, of, mime, data }` in the second mailbox, then `{ type: 'image', id, mid }` |
+| a group's invite link | `#i=<secret>.<name>.<maker>`; with a password `#k=<id>.<locked secret>.<name>.<maker>`, the lock being PBKDF2-SHA-256 (200,000 rounds) of the password and the id. `#j=` (one round of SHA-256) is how it was before v4.3, and still opens |
 | a group's public listing | kind 30142, addressable, signed by a key made for that listing, with 20 bits of work |
 | what waits at a meeting point | a group box under the key made from the code: `{ type: 'code', secret, name, by, exp, once }`, or parts `{ type: 'link', part, of, exp, d }`. No older app has the key |
 

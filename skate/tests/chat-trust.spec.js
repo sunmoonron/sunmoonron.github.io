@@ -969,7 +969,7 @@ test.describe('chat v4.0, what only one device knows, and times', () => {
         expect((await a.msgs(B.pk)).find(m => m.text === 'so is this').exp).toBe(NOW + DAY * 1000);
         const boxes = w.log.published.slice(sent).map(x => x.ev);
         expect(boxes.length).toBeGreaterThan(0);
-        expect(boxes.every(ev => ev.tags.some(t => t[0] === 'expiration' && t[1] === String(NOW_S + DAY)))).toBe(true);
+        expect(boxes.every(ev => ev.tags.some(t => t[0] === 'expiration' && Number(t[1]) % 3600 === 0 && Number(t[1]) >= NOW_S + DAY && Number(t[1]) <= NOW_S + DAY + 3 * 3600))).toBe(true);   // (v4.3: roughly, on the outside)
         // in a group: an hour; what an app from before v4.0 sends again ten hours late (it keeps its first end, so less
         // than the timer is left); a week; the shortest again; and nothing at all from a message with no end
         const said = async (text, life, when) => {
@@ -1352,9 +1352,10 @@ test.describe('chat v4.0, what only one device knows, and times', () => {
         const a = await device(browser, w, A, { chat });
         const got = await a.page.evaluate(([gid, b]) => {
             const x = SkateChat.getState().groups[gid], t = SkateChat.getState().dmThreads[b], m = x.messages.find(y => y.text === 'dated 2100');
-            return { group: [x.renamedAt, x.ttlAt, x.pinAt, x.lastReadTs, x.roster[b].nameAt, x.roster[b].last], msg: [m.ts, m.editedAt, Object.values(m.reactAt)], thread: [t.lastReadTs, t.nameAt], order: x.messages.map(y => y.text) };
+            return { group: [x.renamedAt, x.ttlAt, x.pinAt, x.lastReadTs, x.roster[b].nameAt], last: 'last' in x.roster[b], msg: [m.ts, m.editedAt, Object.values(m.reactAt)], thread: [t.lastReadTs, t.nameAt], order: x.messages.map(y => y.text) };
         }, [g.gid, B.pk]);
-        expect(got).toEqual({ group: [NOW, NOW, NOW, NOW, NOW, NOW], msg: [NOW, NOW, [NOW]], thread: [NOW, NOW], order: ['see you at 7', 'dated 2100'] });
+        // (v4.3: and when somebody last wrote is not kept with them any more)
+        expect(got).toEqual({ group: [NOW, NOW, NOW, NOW, NOW], last: false, msg: [NOW, NOW, [NOW]], thread: [NOW, NOW], order: ['see you at 7', 'dated 2100'] });
         await expect.poll(async () => JSON.stringify(await a.stored()).includes(String(FAR)), { timeout: 15000 }).toBe(false);
         // a name, a timer and a pin can be changed again; a message from Cal, whose chat was "cleared" in 2100, shows
         await a.page.clock.setFixedTime(new Date(NOW + 60000));

@@ -130,7 +130,7 @@ test.describe('chat v3.53: group cards', () => {
         const A = person('Ann'), B = person('Ben');
         const a = await device(browser, w, A);
         const make = (o) => a.page.evaluate(async (x) => { const r = await SkateChat.createGroup(x); return { gid: r.groupId, url: r.invite.url, secret: SkateChat.getState().groups[r.groupId].secret }; }, o);
-        const rats = await make({ name: 'Rink Rats' }), night = await make({ name: 'Night Crew' }), pub = await make({ name: 'Open Crew', listed: true }), pw = await make({ name: 'Goalies', password: 'puck' });
+        const rats = await make({ name: 'Rink Rats' }), night = await make({ name: 'Night Crew' }), pub = await make({ name: 'Open Crew', listed: true }), pw = await make({ name: 'Goalies', password: 'puck and ice' });
         const ask = a.page.locator('#linkwarn-modal'), box = a.page.locator('#chat-input');
         const type = async (text) => { await box.fill(text); await box.press('Enter'); };
         const texts = (id) => a.page.evaluate((i) => (SkateChat.getState().groups[i] || SkateChat.getState().dmThreads[i]).messages.map(m => m.text), id);

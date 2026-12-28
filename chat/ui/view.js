@@ -248,7 +248,7 @@
                         <button type="button" data-gvis="private" class="active" role="radio" aria-checked="true"><span class="sc-item-l">Private<small>Only people you invite can read it</small></span>${I('check')}</button>
                         <button type="button" data-gvis="public" role="radio" aria-checked="false"><span class="sc-item-l">Public<small>Listed for anyone to find, read and join. Nobody moderates it</small></span>${I('check')}</button>
                     </div>
-                    <input type="text" class="sc-input" id="group-password-input" placeholder="Password (optional)" aria-label="Password (optional)" autocomplete="off">
+                    <input type="text" class="sc-input" id="group-password-input" placeholder="Password, 8 letters or more (optional)" aria-label="Password, 8 letters or more (optional)" autocomplete="off">
                     <button class="sc-btn sc-btn-p sc-btn-wide" id="btn-create-group" type="button">Create group</button>
                 </div>
                 <button class="sc-item sc-fold" type="button" data-fold="join" aria-expanded="false" aria-controls="fold-join"><span class="sc-item-l">Join with a link or a code</span>${I('down')}</button>
@@ -1946,7 +1946,13 @@
                         items.push({ ...A('disappearing', { when: ttlLabel(engine.ttlOf('group', g.id)) }), onClick: () => Actions.pickTimer('group', g.id) });
                         if (g.listed && g.listedBy) items.push({ ...A('unlist'), onClick: async () => {
                             if (!await kit.confirm({ title: 'Take it off the public list?', text: 'People already in it stay. New people can only join with the link or an invite.', ok: 'Take it off', cancel: 'Keep it listed', danger: false })) return;
-                            toast(await engine.unlistGroup(g.id) ? 'Taken off the public list.' : 'The relays did not confirm. Try again.', 'info', 3000);
+                            if (!await engine.unlistGroup(g.id)) return toast('That did not go through. Try again when you are online.', 'info', 3500);
+                            toast('Taken off the public list.', 'info', 3000);
+                            // v4.3: said plainly: whoever found it while it was public has its key, and can read on
+                            if (!engine.startAfresh || !engine.canRemove(g.id)) return;
+                            if (!await kit.confirm({ title: 'Start it afresh as well?', text: 'Anyone who found the group while it was public can still read along. Started afresh, only the people who have written in it come with you. Everyone else needs a new invite.', ok: 'Start afresh', cancel: 'Leave it as it is', danger: false })) return;
+                            try { const r = await engine.startAfresh(g.id); if (r && r.groupId) { Actions.openConversation('group', r.groupId); toast('Done. Only the people in it now can read on.', 'success', 3500); } }
+                            catch (e) { toast(e.message, 'error', 4000); }
                         } });
                         items.push({ ...A('rename'), onClick: async () => {
                             const name = await kit.prompt({ title: 'Rename group', label: 'Group name', value: g.name, placeholder: 'Group name', ok: 'Save', maxlength: 40 });

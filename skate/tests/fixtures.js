@@ -99,7 +99,7 @@ function buildData() {
 }
 
 const DEFAULT_SETTINGS = {
-    setupDone: true, tourDone: true, heartHintDone: true, installSeen: true, mapAsked: true, mapTipDone: true, lastSeenVersion: '4.2',
+    setupDone: true, tourDone: true, heartHintDone: true, installSeen: true, mapAsked: true, mapTipDone: true, lastSeenVersion: '4.3',
     showGuides: false, showChats: false, timeFormat: '12h', freeOnly: false, rinkScope: 'all', myRinks: [], sort: 'time',
     cities: ['Toronto'], typeSel: { leisure: 'all', figure: 'all', other: 'all', adapted: 'all', ringette: 'all', speed: 'all' },
     invisible: false, dmsAllowed: true, notifyDesktop: false
@@ -140,9 +140,8 @@ async function prepare(page, context, { theme = 'light', settings = {} } = {}) {
         return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-cache' }, body: JSON.stringify(body) });
     });
     await context.route('https://api.open-meteo.com/**', (route) => route.abort());
-    // v3.48.1: the third-party word filters answer here ("clean"; a test that wants them strict routes them again)
+    // v3.48.1: the third-party word filter answers here ("clean"; a test that wants it strict routes it again). v4.3: one, where there were two
     await context.route('https://vector.profanity.dev/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"isProfanity":false,"score":0}' }));
-    await context.route('https://www.purgomalum.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/plain', body: 'false' }));
     await context.route('https://tile.openstreetmap.org/**', (route) => route.abort());
     await context.route('https://nominatim.openstreetmap.org/**', (route) => route.fulfill({
         status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },

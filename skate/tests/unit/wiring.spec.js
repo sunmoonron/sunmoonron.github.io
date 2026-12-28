@@ -155,6 +155,8 @@ const policyOf = (html) => {
 // every script of the app: the folder beside the page, and (v4.0) what stands under chat/ at the top of the site
 const SCRIPTS = fs.readdirSync(path.join(ROOT, 'projects', 'js')).filter(f => f.endsWith('.js')).map(f => path.join(ROOT, 'projects', 'js', f)).concat(under(CHAT, '.js'));
 const nameOf = (file) => path.relative(path.join(ROOT, '..'), file);
+// (the chat as it was before v4.0, kept to the letter for tabs opened then, and gone after January: no page of now loads it)
+const FROZEN = ['chat-v2.js', 'sealed.js', 'nostr-core.js', 'moderation.js', 'pow-worker.js'].map(f => path.join(ROOT, 'projects', 'js', f));
 // addresses that are only ever links (a tap leaves the app), never asked for anything by the page
 const LINKS_ONLY = ['calendar.google.com', 'github.com', 'leafletjs.com', 'open-meteo.com', 'open.toronto.ca', 'outlook.live.com', 'sunmoonron.github.io', 'www.google.com', 'www.openstreetmap.org', 'www.toronto.ca'];
 test('the page names every address the app talks to, and no other', () => {
@@ -162,7 +164,7 @@ test('the page names every address the app talks to, and no other', () => {
     const allowed = new Set([...p['connect-src'], ...p['img-src']].filter(x => /^\w+:\/\//.test(x)));
     const used = new Set();
     expect(SCRIPTS.map(nameOf)).toEqual(expect.arrayContaining(['skate/projects/js/app.js', 'chat/ui/view.js']));
-    for (const f of SCRIPTS) for (const m of fs.readFileSync(f, 'utf8').matchAll(/['"`](https|wss):\/\/([a-z0-9.-]+\.[a-z]+)/g)) if (!LINKS_ONLY.includes(m[2])) used.add(`${m[1]}://${m[2]}`);
+    for (const f of SCRIPTS) if (!FROZEN.includes(f)) for (const m of fs.readFileSync(f, 'utf8').matchAll(/['"`](https|wss):\/\/([a-z0-9.-]+\.[a-z]+)/g)) if (!LINKS_ONLY.includes(m[2])) used.add(`${m[1]}://${m[2]}`);
     expect([...used].filter(u => !allowed.has(u)).sort(), 'used by the app, not allowed by the page (index.html), or a link to list in LINKS_ONLY').toEqual([]);
     expect([...allowed].filter(a => !used.has(a)).sort(), 'allowed by the page, not used by the app').toEqual([]);
 });

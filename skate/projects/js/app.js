@@ -3605,16 +3605,16 @@ window.SkateApp = (() => {
     // work (chat-host.js names projects/js/chat-miner.js?v=…, which loads ../chat/core/pow-worker.js?v=…).
     const COMMUNITY_SCRIPTS = [
         '../assets/js/nostr.bundle.js?v=1',
-        'projects/js/chat-host.js?v=1',
-        '../chat/core/guard.js?v=1',
+        'projects/js/chat-host.js?v=2',
+        '../chat/core/guard.js?v=2',
         '../chat/core/pool.js?v=1',
-        '../chat/core/seal.js?v=2',
+        '../chat/core/seal.js?v=3',
         '../chat/core/store.js?v=1',     // v4.0: the tables kept beside the saved chat (what the own relay is still owed, what was looked at)
         '../chat/core/sync.js?v=1',      // v4.0: "which boxes do I lack?" (catching up)
         '../chat/core/meet.js?v=1',      // v4.2: invite codes, a second device
-        '../chat/core/engine.js?v=2',
+        '../chat/core/engine.js?v=3',
         'projects/js/stickers.js?v=4',
-        'projects/js/devchat.js?v=11',
+        'projects/js/devchat.js?v=12',
         'projects/js/guides.js?v=7',
         'projects/js/profanity-list.js?v=1'
     ];
@@ -3671,7 +3671,7 @@ window.SkateApp = (() => {
      * view (projects/js/dmpeek.js: fetched only then). Allow DMs off, or no key: no connection at all, as before.
      * With the chat itself up (a section is on) the same count comes from the chat's own state and nothing is asked.
      */
-    const DM_PEEK_SCRIPT = 'projects/js/dmpeek.js?v=4';
+    const DM_PEEK_SCRIPT = 'projects/js/dmpeek.js?v=5';
     const HOST_SCRIPT = COMMUNITY_SCRIPTS.find(s => s.includes('/chat-host.js'));
     const SEAL_SCRIPT = COMMUNITY_SCRIPTS.find(s => s.includes('/seal.js'));
     /**
@@ -4212,7 +4212,7 @@ window.SkateApp = (() => {
      * (applyTheme, applyChatText), ask it first when Escape is pressed (bind), and step aside on a phone while a
      * conversation is open (host.immersive: the page header and the tabs go, see body.chat-immersive in style-v3.css).
      */
-    const CHAT_SHEET = '../chat/ui/chat.css?v=3', CHAT_KIT = '../chat/ui/kit.js?v=2', CHAT_VIEW = '../chat/ui/view.js?v=3', CHAT_QR = '../chat/ui/qr.js?v=1';
+    const CHAT_SHEET = '../chat/ui/chat.css?v=3', CHAT_KIT = '../chat/ui/kit.js?v=2', CHAT_VIEW = '../chat/ui/view.js?v=4', CHAT_QR = '../chat/ui/qr.js?v=1';
     let chatView = null, chatViewPromise = null;
 
     /** A stylesheet the app adds later (the twin of loadScript): kept once it applies; two callers share one <link>, a failure can be tried again. */
@@ -4244,7 +4244,7 @@ window.SkateApp = (() => {
     function shareCardHtml(m) {
         const loc = m.data.location;
         const town = String(m.data.city || 'Toronto').slice(0, 40);   // rode the wire — clamp it
-        const locLink = loc ? `<a href="${mapsUrl(loc, town)}" target="_blank" rel="noopener" title="Directions in Google Maps">${escapeHtml(loc)} ↗</a>` : '';
+        const locLink = loc ? `<a href="${mapsUrl(loc, town)}" target="_blank" rel="noopener noreferrer" title="Directions in Google Maps">${escapeHtml(loc)} ↗</a>` : '';
         const from = escapeHtml(fmtClock(m.data.time)), to = escapeHtml(fmtClock(m.data.endTime));   // v3.51: escaped like the rest (a "time" sent by anyone was put into the page as it was)
         let content = `<strong>${escapeHtml(m.data.activity)}</strong><br>${locLink}<br>${escapeHtml(m.data.date || '')}${from ? ' · ' + from : ''}${to ? '–' + to : ''}`;
         // Paid heads-up on shared cards (price sanitized — it rode the wire)
@@ -4256,7 +4256,7 @@ window.SkateApp = (() => {
         if (m.data.note) content += `<br><span class="share-note">${escapeHtml(String(m.data.note).slice(0, 120))}</span>`;
         const offUrl = httpOnly(m.data.official);
         // v3.51: the link names where it really goes (the sender's own words used to name it)
-        if (offUrl) content += `<br><a class="share-official" href="${escapeHtml(offUrl)}" target="_blank" rel="noopener">Verify on ${escapeHtml(hostOf(offUrl))} ↗</a>`;
+        if (offUrl) content += `<br><a class="share-official" href="${escapeHtml(offUrl)}" target="_blank" rel="noopener noreferrer">Verify on ${escapeHtml(hostOf(offUrl))} ↗</a>`;
         if (m.data.programId) content += `<br><span class="share-open" data-open-program="${escapeHtml(m.data.programId)}">Open in Programs →</span>`;
         return content;
     }
@@ -4441,7 +4441,7 @@ window.SkateApp = (() => {
         lastRoutedHash = hash;
         if (hash === 'hq') { Actions.openGate(); return; }
         // an invite link needs the chat code to be parsed (and then joined)
-        if (/^(i|j|c|u|link)=/.test(hash) || /^[0-9a-f]{32,}$/i.test(hash)) {   // (v4.2: c: an invite code, u: a person, link: one's own chats from another device)
+        if (/^(i|j|k|c|u|link)=/.test(hash) || /^[0-9a-f]{32,}$/i.test(hash)) {   // (v4.2: c: an invite code, u: a person, link: one's own chats from another device; v4.3: k: a group with a password)
             try { await loadCommunityCode(); await mountChat(); } catch { SkateUI.toast('Could not load the chat code for this invite. Try again online.', 'error', 4000); return; }
         }
         for (const r of CFG.routes) {

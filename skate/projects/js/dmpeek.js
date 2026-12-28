@@ -65,6 +65,11 @@ window.SkateDmPeek = (() => {
                     lastRead[who] = Number(t && t.lastReadTs) || 0;
                     if (t && !(t.request && !t.accepted)) accepted.add(who);
                 }
+                // (v4.3: a conversation deleted or cleared here: what was in it before that is not waiting for anybody)
+                for (const [k, at] of Object.entries(st.gone && typeof st.gone === 'object' ? st.gone : {})) {
+                    const [kind, me, who] = k.split(':');
+                    if (kind === 'dm' && who && me === pk.slice(0, 16)) lastRead[who] = Math.max(lastRead[who] || 0, Number(at) || 0);
+                }
             }
         } catch { /* no saved chat: every DM in the window is new */ }
         try { (JSON.parse(localStorage.getItem(MUTED_KEY) || '[]') || []).forEach(k => muted.add(k)); } catch { /* nobody muted */ }

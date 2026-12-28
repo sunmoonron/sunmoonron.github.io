@@ -4,7 +4,7 @@
  *    config.words     { list: () => [words] (the local list, asked for when first needed),
  *                       allow: [words] (v4.0: entries of that list that are ordinary words where this app is used, a
  *                       surname or a street: they are neither refused nor starred; the default is none),
- *                       remote: ['profanity.dev', 'purgomalum'] (which outside filters may be asked, in that order;
+ *                       remote: ['profanity.dev'] (which outside filters may be asked, in that order;
  *                       the default is none: nothing typed leaves the device unless the host says so) }
  *    config.pow       { chat, comment, vote, guide }: the bits of work for each kind of event (the tiers below)
  *    config.powWorker the address the miner is started from (the default: pow-worker.js beside this file). A page whose
@@ -15,13 +15,12 @@
  *    config.lib       the address of the NostrTools file the page loaded, for the miner to load the same one
  *    config.globals.guard   a name this part is also known by on the page (the skating app: 'SkateMod'))
  *
- * Profanity: three layers, cheapest first.
+ * Profanity: two layers, cheapest first.
  *   1. Local word-boundary check against the host's word list — instant hard block.
  *      (Word-boundary + leetspeak normalization fixes the old substring bug
  *      where innocent words like "class" or "assignment" got flagged.)
- *   2. profanity.dev  — free, open-source, POST JSON  (2.5s budget)
- *   3. PurgoMalum     — free, keyless, GET            (2.5s budget)
- *   Remote layers are best-effort: offline/API-down never blocks chatting.
+ *   2. profanity.dev  — free, open-source, POST JSON  (2.5s budget), and only if the host allows it
+ *   The remote layer is best-effort: offline/API-down never blocks chatting.
  *
  * Spam: NIP-13 proof-of-work. Every publishable event must burn CPU:
  *   chat 8 bits (imperceptible), comments 12, votes 16 (~0.5-2s),
@@ -103,6 +102,7 @@
         const res = await withTimeout(fetch('https://vector.profanity.dev', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            referrerPolicy: 'no-referrer', credentials: 'omit',      // (v4.3: it is told the words, and nothing about the page or the browser)
             body: JSON.stringify({ message: text })
         }), 2500);
         if (!res.ok) throw new Error('bad status');
@@ -110,23 +110,32 @@
         return !!data.isProfanity;
     }
 
-    async function checkPurgoMalum(text) {
-        const url = 'https://www.purgomalum.com/service/containsprofanity?text=' + encodeURIComponent(text.slice(0, 500));
-        const res = await withTimeout(fetch(url), 2500);
-        if (!res.ok) throw new Error('bad status');
-        return (await res.text()).trim() === 'true';
+    /**
+     * v4.3: what an outside filter is shown: the words, with nobody's name in them. names: the names known in this
+     * conversation (one of two words is caught whole); any other "@word" goes the same way.
+     */
+    function unnamed(text, names) {
+        let out = String(text);
+        for (const n of [...new Set(names || [])].filter(n => typeof n === 'string' && n.trim().length > 1).sort((a, b) => b.length - a.length).slice(0, 500)) {
+            if (!out.includes('@')) break;
+            out = out.replace(new RegExp(`@${n.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'giu'), '@someone');
+        }
+        return out.replace(/@(?!someone(?![\p{L}\p{N}_]))[\p{L}\p{N}_][\p{L}\p{N}_.-]*/gu, '@someone');
     }
 
     /**
      * Full check. Returns { ok, reason }.
-     * Local hit -> blocked immediately. Remote APIs consulted next;
-     * if both are unreachable we allow (local list remains the floor).
+     * Local hit: blocked immediately. The outside filters the host allows are asked next;
+     * if none can be reached we allow (the local list remains the floor).
      *
-     * opts.remote=false skips the third-party APIs entirely — used for DMs
+     * opts.remote=false skips the third-party APIs entirely: used for DMs
      * and private groups so private plaintext never leaves the device.
+     * opts.names (v4.3): the people of the conversation: their names never leave either (unnamed).
      */
     // v4.0: the outside filters this file knows how to ask; the host names the ones it allows (config.words.remote)
-    const REMOTE = { 'profanity.dev': checkProfanityDev, purgomalum: checkPurgoMalum };
+    // (v4.3: there was a second one, PurgoMalum, asked when the first did not answer. It takes the words in the address
+    // it is called at, which every proxy and log on the way writes down: gone.)
+    const REMOTE = { 'profanity.dev': checkProfanityDev };
     async function check(text, opts = {}) {
         const remote = opts.remote !== false;
         if (!text || !text.trim()) return { ok: false, reason: 'empty' };
@@ -137,7 +146,7 @@
         for (const name of names) {
             if (!Object.prototype.hasOwnProperty.call(REMOTE, name)) continue;
             try {
-                if (await REMOTE[name](text)) return { ok: false, reason: name };
+                if (await REMOTE[name](unnamed(text, opts.names))) return { ok: false, reason: name };
                 return { ok: true };
             } catch { /* fall through */ }
         }
@@ -281,7 +290,7 @@
     function resetLocal() { local = null; }
 
     // MOST (v4.0): the most bits of work a message is ever given, whatever a relay asks
-    const api = { check, checkLocal, clean, POW, MOST, mine, minePreserve, eventPow, resetLocal };
+    const api = { check, checkLocal, clean, unnamed, POW, MOST, mine, minePreserve, eventPow, resetLocal };
 
     /**
      * v4.0: read the host's configuration: as this file loads (the host sets SealedChat.config first), and again if the

@@ -177,7 +177,7 @@
         // app: family and given names common in Toronto, a community centre and a street that are in the app's own data
         // (Cummer Park, Lucifer Drive), and "tied up". They are neither refused nor starred. Kept short on purpose.
         words: {
-            list: () => window.PROFANITY_LIST, remote: ['profanity.dev', 'purgomalum'],
+            list: () => window.PROFANITY_LIST, remote: ['profanity.dev'],
             allow: ['wang', 'tied up', 'cummer', 'lucifer', 'sanchez', 'lynch', 'noonan', 'pollock', 'bosch', 'weiner', 'dong', 'hui', 'massa',
                 'jerry', 'willie', 'willy', 'paddy', 'mick', 'guido', 'yury', 'ike', 'osama', 'usama']
         },

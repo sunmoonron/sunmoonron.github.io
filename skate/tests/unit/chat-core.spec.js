@@ -51,7 +51,7 @@ test.describe('what the skating app tells the core', () => {
         expect(c.pow).toEqual({ chat: 8, comment: 12, vote: 16, guide: 20 });
         expect(c.reactions).toEqual(['👍', '❤️', '😂', '🔥', '🙏', '⛸️']);
         expect([c.names.person, c.names.group]).toEqual(['Skater', 'Skating Group']);
-        expect(c.words.remote).toEqual(['profanity.dev', 'purgomalum']);
+        expect(c.words.remote).toEqual(['profanity.dev']);
         expect(c.globals).toEqual({ pool: 'SkateNostr', seal: 'SkateSeal', guard: 'SkateMod', engine: 'SkateChat' });
         // the rooms, the name pools and the cut-off date are the ones in the app's config.js
         const page = { window: {} };
@@ -318,15 +318,16 @@ test.describe('the pool and the guard, configured by their host', () => {
     test('the word filter asks only the outside filters its host allows, in the host\'s order; with no host, nobody', async () => {
         const realFetch = globalThis.fetch;
         const calls = [];
-        let answers = [];
+        let answers = [], asked = null;
         globalThis.fetch = async (url, init) => {
-            calls.push([String(url).split('?')[0], init ? init.method : 'GET']);
+            calls.push([String(url), init ? init.method : 'GET']);
+            asked = init;
             const r = answers.shift();
             if (r === undefined || r instanceof Error) throw r || new Error('unreachable');
             return { ok: true, json: async () => r, text: async () => String(r) };
         };
         try {
-            const words = { list: () => ['badword'], remote: ['profanity.dev', 'purgomalum'] };
+            const words = { list: () => ['badword'], remote: ['profanity.dev'] };
             const guard = load(['guard.js'], { words }).guard;
             // the local list is the floor, and never asks anyone
             expect(await guard.check('a b4dw0rd here')).toEqual({ ok: false, reason: 'local' });
@@ -340,18 +341,21 @@ test.describe('the pool and the guard, configured by their host', () => {
             answers = [{ isProfanity: true }];
             expect(await guard.check('hello there')).toEqual({ ok: false, reason: 'profanity.dev' });
             expect(calls).toEqual([['https://vector.profanity.dev', 'POST'], ['https://vector.profanity.dev', 'POST']]);
-            // one that cannot be reached hands over to the next; none reachable: allowed
-            calls.length = 0; answers = [new Error('down'), 'true'];
-            expect(await guard.check('hello there')).toEqual({ ok: false, reason: 'purgomalum' });
-            expect(calls).toEqual([['https://vector.profanity.dev', 'POST'], ['https://www.purgomalum.com/service/containsprofanity', 'GET']]);
-            calls.length = 0; answers = [new Error('down'), new Error('down')];
+            // v4.3: it is told the words and nothing else: not the page they were typed on, no cookie, and nobody's name
+            expect([asked.referrerPolicy, asked.credentials]).toEqual(['no-referrer', 'omit']);
+            answers = [{ isProfanity: false }];
+            expect(await guard.check('see you there @Ann Lee, and @ben! mail me at x@y.org', { names: ['Ann Lee', 'Ann', '', null, 'B(en'] })).toEqual({ ok: true });
+            expect(JSON.parse(asked.body)).toEqual({ message: 'see you there @someone, and @someone! mail me at x@someone' });
+            expect(guard.unnamed('@AnnLee @ann', ['Ann'])).toBe('@someone @someone');
+            // it cannot be reached: allowed
+            calls.length = 0; answers = [new Error('down')];
             expect(await guard.check('hello there')).toEqual({ ok: true });
-            expect(calls.length).toBe(2);
-            // the host's order is kept, and a name the guard does not know is nobody
-            calls.length = 0; answers = ['false'];
-            const one = load(['guard.js'], { words: { list: () => [], remote: ['constructor', 'purgomalum', 'nobody.example'] } }).guard;
+            expect(calls.length).toBe(1);
+            // a name the guard does not know is nobody (v4.3: PurgoMalum too, which was told the words in its address)
+            calls.length = 0; answers = [{ isProfanity: false }];
+            const one = load(['guard.js'], { words: { list: () => [], remote: ['constructor', 'purgomalum', 'nobody.example', 'profanity.dev'] } }).guard;
             expect(await one.check('hello there')).toEqual({ ok: true });
-            expect(calls).toEqual([['https://www.purgomalum.com/service/containsprofanity', 'GET']]);
+            expect(calls).toEqual([['https://vector.profanity.dev', 'POST']]);
             // no host: no list, and nothing typed leaves the device
             calls.length = 0;
             const bare = load(['guard.js']).guard;
@@ -453,7 +457,7 @@ test.describe('no host at all', () => {
         const named = new Set();
         for (const f of FILES) for (const m of fs.readFileSync(path.join(CORE, f), 'utf8').matchAll(/['"`](https|wss):\/\/([a-z0-9.-]+\.[a-z]+)/g)) named.add(`${m[1]}://${m[2]}`);
         expect([...named].filter(a => !allowed.has(a)).sort(), 'named in chat/core, not allowed by the page (skate/index.html)').toEqual([]);
-        // the two word filters (guard.js) and the three default relays (pool.js)
-        expect([...named].sort()).toEqual(['https://vector.profanity.dev', 'https://www.purgomalum.com', 'wss://nos.lol', 'wss://nostr.mom', 'wss://relay.primal.net']);
+        // the word filter (guard.js) and the three default relays (pool.js)
+        expect([...named].sort()).toEqual(['https://vector.profanity.dev', 'wss://nos.lol', 'wss://nostr.mom', 'wss://relay.primal.net']);
     });
 });

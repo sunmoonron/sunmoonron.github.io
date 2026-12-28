@@ -274,8 +274,8 @@ test.describe('chat v3.46', () => {
         expect(fresh.length).toBeGreaterThanOrEqual(2);
         for (const ev of fresh) {
             const exp = Number((ev.tags.find(t => t[0] === 'expiration') || [])[1]);
-            expect(exp).toBeGreaterThan(NOW_S + 3500);
-            expect(exp).toBeLessThan(NOW_S + 3700);
+            // (v4.3: on a grid of a quarter of an hour and a few steps late, never the very end: that would say when it was written)
+            expect([exp % 900, exp >= NOW_S + 3600, exp <= NOW_S + 3600 + 2700]).toEqual([0, true, true]);
         }
         // two hours on: gone from both devices
         for (const p of [a.page, b.page]) { await p.clock.setFixedTime(new Date(NOW + 2 * 3600 * 1000)); await p.evaluate(() => SkateChat._purge()); }

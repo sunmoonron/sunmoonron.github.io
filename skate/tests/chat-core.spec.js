@@ -21,6 +21,9 @@ const hex = (b) => Buffer.from(b).toString('hex');
 const person = () => { const sk = N.generateSecretKey(); return { sk, pk: N.getPublicKey(sk) }; };
 const FROZEN = /\/projects\/js\/(chat-v2|sealed|moderation|nostr-core|pow-worker)\.js/;
 const CORE = /\/chat\/core\/(guard|pool|seal|store|sync|meet|engine)\.js/;
+// (the number behind each file's name is the app's own: read from app.js, not written down here a second time)
+const APP_JS = require('fs').readFileSync(require('path').join(__dirname, '..', 'projects', 'js', 'app.js'), 'utf8');
+const tok = (file) => `${file}?v=${(new RegExp(`${file.split('/').pop().replace('.', '\\.')}\\?v=(\\d+)`).exec(APP_JS) || [])[1]}`;
 /** Every address the page asks for (path and query), written down as it asks. */
 const listen = (page) => { const asked = []; page.on('request', (r) => { try { const u = new URL(r.url()); asked.push(u.pathname + u.search); } catch { /* no path */ } }); return asked; };
 const up = (page) => page.waitForFunction(() => window.SkateChat && SkateChat.booted && SkateNostr.connectedCount() > 0, null, { timeout: 25000 });
@@ -117,7 +120,7 @@ test.describe('the chat core in the app (v4.0)', () => {
         expect(await page.evaluate(() => [SkateChat.importBundle('{"app":"someone-else","v":1}'), SkateChat.getState().favoritesCount])).toEqual([{ ok: false, error: 'not a Toronto Skating backup' }, 0]);
         // what was fetched: the host's file and the seven of the core, once each, and nothing of before v4.0 (store.js and
         // sync.js since the transport's rebuild: the tables kept beside the saved chat, and "which boxes do I lack?")
-        for (const f of ['/skate/projects/js/chat-host.js?v=1', '/chat/core/guard.js?v=1', '/chat/core/pool.js?v=1', '/chat/core/seal.js?v=2', '/chat/core/store.js?v=1', '/chat/core/sync.js?v=1', '/chat/core/meet.js?v=1', '/chat/core/engine.js?v=2']) expect(asked.filter(a => a === f), f).toHaveLength(1);
+        for (const f of [tok('/skate/projects/js/chat-host.js'), tok('/chat/core/guard.js'), tok('/chat/core/pool.js'), tok('/chat/core/seal.js'), tok('/chat/core/store.js'), tok('/chat/core/sync.js'), tok('/chat/core/meet.js'), tok('/chat/core/engine.js')]) expect(asked.filter(a => a === f), f).toHaveLength(1);
         expect(asked.filter(a => a.startsWith('/chat/core/') && !a.includes('pow-worker'))).toHaveLength(7);   // and no other file of the core
         // the two that have no name of the app's are there, and the engine has opened its tables with them
         expect(await page.evaluate(() => [typeof SealedChat.store.open, typeof SealedChat.sync.session])).toEqual(['function', 'function']);
@@ -178,7 +181,7 @@ test.describe('the chat core in the app (v4.0)', () => {
         expect(await told(page)).toEqual(AS_THIS_APP);
         // the others were fetched once, whatever number of tries the lost one took
         expect([...new Set(asked.filter(a => CORE.test(a) || a.includes('chat-host.js')))].sort()).toEqual(
-            ['/chat/core/engine.js?v=2', '/chat/core/guard.js?v=1', '/chat/core/meet.js?v=1', '/chat/core/pool.js?v=1', '/chat/core/seal.js?v=2', '/chat/core/store.js?v=1', '/chat/core/sync.js?v=1', '/skate/projects/js/chat-host.js?v=1']);
+            [tok('/chat/core/engine.js'), tok('/chat/core/guard.js'), tok('/chat/core/meet.js'), tok('/chat/core/pool.js'), tok('/chat/core/seal.js'), tok('/chat/core/store.js'), tok('/chat/core/sync.js'), tok('/skate/projects/js/chat-host.js')]);
         expect(asked.filter(a => /\/(guard|pool|seal|store|sync|meet|chat-host)\.js/.test(a))).toHaveLength(7);
         expect(asked.filter(a => a.includes('/engine.js')).length).toBeGreaterThanOrEqual(2);
         await say(page, app, 'here after a second try');
@@ -218,7 +221,7 @@ test.describe('the chat core in the app (v4.0)', () => {
         expect(reqs[0][0]).toEqual({ kinds: [1059], '#p': [MAILBOX], since: NOW_S - 30 * 86400, limit: 500 });
         // the two files, in that order, and the rest of the chat untouched
         const lazy = asked.filter(a => /chat-host|\/chat\/|nostr\.bundle|dmpeek/.test(a));
-        expect(lazy).toEqual(['/skate/projects/js/dmpeek.js?v=4', '/assets/js/nostr.bundle.js?v=1', '/skate/projects/js/chat-host.js?v=1', '/chat/core/seal.js?v=2']);
+        expect(lazy).toEqual([tok('/skate/projects/js/dmpeek.js'), '/assets/js/nostr.bundle.js?v=1', tok('/skate/projects/js/chat-host.js'), tok('/chat/core/seal.js')]);
         // … the two asked for at once (the seal was on its way before chat-host.js had arrived): one wait after the
         // bundle, as before v4.0, and still run in that order (the seal has this app's mailbox, below)
         expect(steps.slice(0, 2)).toEqual(['asked chat-host', 'asked seal']);

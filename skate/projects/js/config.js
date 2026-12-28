@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '4.2',
+    version: '4.3',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,18 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '4.3', date: '2026-12-27', items: [
+                'Unsending a message takes back every wording it had, not only the last one. The same goes for a vote or an "I\'m going" you changed.',
+                'The servers that pass messages on can tell even less: not when a disappearing message was written, and not which pieces belong to one photo.',
+                'Joining or leaving a public group is nobody\'s business any more: no line says so. Private groups still say who came in.',
+                'A notification goes away when its message is unsent or read. Where messages disappear, it says "New message" and nothing else.',
+                'Someone who floods a room is folded into one line you can open.',
+                'Taking a group off the public list? You can start it afresh, so that whoever found it while it was public reads no further.',
+                'The word filter for public rooms never sees who you are talking to, and one of the two services it asked is gone.',
+                'New group passwords need 8 letters or more, and are far harder to guess. Links you already gave out keep working.'
+            ]
+        },
         {
             v: '4.2', date: '2026-12-27', items: [
                 'Got a new phone? Chat settings, Move to a new phone: scan the code with it and your name, groups and private chats are there too. Use both if you like, groups you join on one show up on the other.',

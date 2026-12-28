@@ -172,7 +172,9 @@ window.SkateDev = (() => {
     /* ---------- sending ---------- */
     function context() {
         const ua = navigator.userAgent.replace(/\s*\([^)]*\)/g, '').slice(0, 80);
-        return `v${window.SkateConfig?.version || '?'} · ${location.pathname}${location.hash} · ${window.innerWidth}×${window.innerHeight} · ${ua}${window.navigator.standalone ? ' · home-screen app' : ''}`;
+        // (v4.3: which kind of link was open, never the link itself: an invite's holds a group's key)
+        const route = (/^#[a-z]{1,8}(?==)/i.exec(location.hash) || [''])[0];
+        return `v${window.SkateConfig?.version || '?'} · ${location.pathname}${route} · ${window.innerWidth}×${window.innerHeight} · ${ua}${window.navigator.standalone ? ' · home-screen app' : ''}`;
     }
 
     async function send() {

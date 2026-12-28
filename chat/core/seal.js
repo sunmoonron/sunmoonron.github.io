@@ -50,6 +50,7 @@
     const BUCKETS = [512, 1024, 2048, 4096, 8192, 14336, 28672];
     const PART = 13500;        // base64 characters of a photo per part (its box: about 27 KB)
     const MAX_PARTS = 40;      // a photo of up to 540 000 characters (the app sends at most 420 000)
+    const FULL = 14336;        // v4.3: the size every part of a photo is padded to, the last one too (opts.min)
     const SKEW = 2 * 86400;    // wrap and seal times are drawn from the last two days (NIP-59)
     const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -180,13 +181,13 @@
 
     // ---------- building ----------
     /** pad the payload so the rumor's JSON is exactly one of BUCKETS long (the field "_" is filler, never read) */
-    function rumorOf(pubkey, kind, tags, payload, createdAt) {
+    function rumorOf(pubkey, kind, tags, payload, createdAt, min = 0) {
         const body = { ...payload };
         delete body._;
         const make = (p) => ({ pubkey, created_at: createdAt, kind, tags, content: JSON.stringify(p) });
         const size = (p) => bytesOf(JSON.stringify({ ...make(p), id: '0'.repeat(64) }));
         const base = size(body);
-        const target = BUCKETS.find(b => b >= base + 10);
+        const target = BUCKETS.find(b => b >= base + 10 && b >= min);
         if (!target) throw new Error('message too large to seal');
         body._ = ' '.repeat(target - base - 10);
         if (size(body) > target) body._ = body._.slice(0, Math.max(0, body._.length - (size(body) - target)));
@@ -197,10 +198,20 @@
     function sealOf(rumor, authorSk, key) {
         return NT().finalizeEvent({ kind: KIND.SEAL, created_at: skewed(), tags: [], content: NT().nip44.encrypt(JSON.stringify(rumor), key) }, authorSk);
     }
+    /**
+     * v4.3: the end a box shows on the outside. Later than the real one, which travels inside and is what devices go
+     * by: up to the next step of a grid, and up to two steps more by chance, drawn for each box. To the second it
+     * gave away when the message was written (the box's own time is blurred on purpose), and which two boxes are the
+     * two copies of one private message.
+     */
+    function outerEnd(exp) {
+        const left = exp - now(), step = left <= 7200 ? 900 : left <= 2 * 86400 ? 3600 : 21600;
+        return (Math.ceil(exp / step) + Math.floor(Math.random() * 3)) * step;
+    }
     function wrapOf(innerJson, key, wrapSk, kind, p, createdAt, exp) {
         // v3.46: a box of a disappearing conversation carries a NIP-40 expiration, so relays drop it then too
         const tags = [['p', p]];
-        if (Number.isInteger(exp) && exp > 0) tags.push(['expiration', String(exp)]);
+        if (Number.isInteger(exp) && exp > 0) tags.push(['expiration', String(outerEnd(exp))]);
         return {
             sk: wrapSk,
             tpl: { kind, pubkey: NT().getPublicKey(wrapSk), created_at: createdAt, tags, content: NT().nip44.encrypt(innerJson, key, keyedNonce(key)) }
@@ -211,29 +222,31 @@
      * A DM: one rumor, sealed and wrapped twice, to them and to me (my other
      * devices and a restored backup read my side from that copy).
      * opts: { at (rumor time, s), p (mailbox tag), label (wrap-key label), selfOnly (an archive copy for me alone),
-     *         peerOnly (v3.46: no copy for me, e.g. an invite), exp (v3.46: NIP-40 expiration, s) }
+     *         peerOnly (v3.46: no copy for me, e.g. an invite), exp (v3.46: when it ends, s; the box says later: outerEnd),
+     *         part (v4.3: which part of a photo: each is signed with a key of its own, so that on a relay they are boxes
+     *         like any others and not "the parts of something"), min (v4.3: padded to this size at least) }
      * → { id, rumor, wraps: [{ to, sk, tpl }] }   (templates unsigned: the caller mines and signs with sk)
      */
     function dm(mySk, myPk, toPk, payload, opts = {}) {
-        const rumor = rumorOf(myPk, KIND.DM, [['p', toPk]], payload, opts.at || now());
-        const label = opts.label || rumor.id;
+        const rumor = rumorOf(myPk, KIND.DM, [['p', toPk]], payload, opts.at || now(), opts.min);
+        const label = opts.label || rumor.id, own = opts.part === undefined ? label : `${label}|${opts.part}`;
         const wraps = [];
         for (const who of opts.selfOnly ? [myPk] : opts.peerOnly ? [toPk] : [toPk, myPk]) {
             const seal = sealOf(rumor, mySk, NT().nip44.getConversationKey(mySk, who));
-            const wsk = wrapSecret(mySk, `${label}|${who}`);
+            const wsk = wrapSecret(mySk, `${own}|${who}`);
             const w = wrapOf(JSON.stringify(seal), NT().nip44.getConversationKey(wsk, who), wsk, KIND.WRAP, opts.p || mailbox(), skewed(), opts.exp);
             wraps.push({ to: who === myPk ? 'me' : who, sk: w.sk, tpl: w.tpl });
         }
-        return { id: rumor.id, rumor, label, wraps };
+        return { id: rumor.id, rumor, label, part: opts.part, wraps };
     }
     /** A group post: sealed under the group key, wrapped under its wrap key; every member opens the one copy. (opts.wsk, v4.2: the key it is signed with outside, where both sides must be able to make it: a drop, meet.js) */
     function group(mySk, myPk, gid, groupKey, payload, opts = {}) {
-        const rumor = rumorOf(myPk, KIND.GROUP, [['g', gid]], payload, opts.at || now());
-        const label = opts.label || rumor.id;
+        const rumor = rumorOf(myPk, KIND.GROUP, [['g', gid]], payload, opts.at || now(), opts.min);
+        const label = opts.label || rumor.id, own = opts.part === undefined ? label : `${label}|${opts.part}`;
         const seal = sealOf(rumor, mySk, groupKey);
-        const wsk = opts.wsk || wrapSecret(mySk, `${label}|g`);
+        const wsk = opts.wsk || wrapSecret(mySk, `${own}|g`);
         const w = wrapOf(JSON.stringify(seal), groupWrapKey(groupKey), wsk, KIND.WRAP, opts.p || mailbox(), skewed(), opts.exp);
-        return { id: rumor.id, rumor, label, wraps: [{ to: 'g', sk: w.sk, tpl: w.tpl }] };
+        return { id: rumor.id, rumor, label, part: opts.part, wraps: [{ to: 'g', sk: w.sk, tpl: w.tpl }] };
     }
 
     // ---------- opening ----------
@@ -288,7 +301,7 @@
     const boxOf = (ev) => ((ev && ev.tags) || []).find(t => t[0] === 'p')?.[1] || null;
 
     const api = {
-        get MAILBOX() { return mailbox(); }, get BULK() { return bulk(); }, KIND, BUCKETS, PART, MAX_PARTS, SKEW,
+        get MAILBOX() { return mailbox(); }, get BULK() { return bulk(); }, KIND, BUCKETS, PART, FULL, MAX_PARTS, SKEW,
         sha256, hmac, hex, groupWrapKey, wrapSecret,
         dm, group, trial, trialDm, unseal, boxOf, nonceOf, matches
     };

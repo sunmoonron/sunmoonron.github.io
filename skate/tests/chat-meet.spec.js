@@ -50,7 +50,7 @@ test.describe('meeting points (v4.2)', () => {
         const box = w.log.published.slice(before).map(x => x.ev).find(e => e.kind === 1059 && e.tags.some(t => t[0] === 'expiration'));
         expect(Object.keys(box).sort()).toEqual(['content', 'created_at', 'id', 'kind', 'pubkey', 'sig', 'tags']);
         const end = Number(box.tags.find(t => t[0] === 'expiration')[1]);
-        expect([end % 21600, end >= (NOW + DAY) / 1000, end <= (NOW + DAY) / 1000 + 3 * 21600]).toEqual([0, true, true]);
+        expect([end % 3600, end >= (NOW + DAY) / 1000, end <= (NOW + DAY) / 1000 + 3 * 3600]).toEqual([0, true, true]);   // (as a message that lasts a day)
         // Ben has the link, and is told what it is before he says yes
         expect(await b.run((h) => SkateChat.peekInvite(SkateChat.parseInviteHash(h)), new URL(code.url).hash)).toEqual({ name: 'Sunday crew', by: 'Ann', joined: null });
         expect(await groups(b)).toEqual([]);

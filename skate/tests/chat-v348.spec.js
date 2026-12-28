@@ -115,7 +115,6 @@ test.describe('chat v3.48', () => {
         // a third-party filter that calls everything a swear, and counts what it is shown
         let shown = 0;
         await a.context.route('https://vector.profanity.dev/**', (r) => { shown++; r.fulfill({ status: 200, contentType: 'application/json', body: '{"isProfanity":true,"score":0.9}' }); });
-        await a.context.route('https://www.purgomalum.com/**', (r) => { shown++; r.fulfill({ status: 200, contentType: 'text/plain', body: 'true' }); });
         const gen = await a.page.evaluate(() => Object.values(SkateChat.getState().publicRooms).find(r => r.roomKey === 'general').id);
         await openConv(a, 'group', gen);
         await a.page.waitForFunction(() => SkateStickers.state === 'ready');
