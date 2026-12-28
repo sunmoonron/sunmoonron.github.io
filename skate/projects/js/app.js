@@ -3611,8 +3611,8 @@ window.SkateApp = (() => {
         '../chat/core/seal.js?v=3',
         '../chat/core/store.js?v=1',     // v4.0: the tables kept beside the saved chat (what the own relay is still owed, what was looked at)
         '../chat/core/sync.js?v=1',      // v4.0: "which boxes do I lack?" (catching up)
-        '../chat/core/meet.js?v=1',      // v4.2: invite codes, a second device
-        '../chat/core/engine.js?v=3',
+        '../chat/core/meet.js?v=2',      // v4.2: invite codes, a second device
+        '../chat/core/engine.js?v=4',
         'projects/js/stickers.js?v=4',
         'projects/js/devchat.js?v=12',
         'projects/js/guides.js?v=7',
@@ -4212,7 +4212,7 @@ window.SkateApp = (() => {
      * (applyTheme, applyChatText), ask it first when Escape is pressed (bind), and step aside on a phone while a
      * conversation is open (host.immersive: the page header and the tabs go, see body.chat-immersive in style-v3.css).
      */
-    const CHAT_SHEET = '../chat/ui/chat.css?v=3', CHAT_KIT = '../chat/ui/kit.js?v=2', CHAT_VIEW = '../chat/ui/view.js?v=4', CHAT_QR = '../chat/ui/qr.js?v=1';
+    const CHAT_SHEET = '../chat/ui/chat.css?v=4', CHAT_KIT = '../chat/ui/kit.js?v=2', CHAT_VIEW = '../chat/ui/view.js?v=5', CHAT_QR = '../chat/ui/qr.js?v=1';
     let chatView = null, chatViewPromise = null;
 
     /** A stylesheet the app adds later (the twin of loadScript): kept once it applies; two callers share one <link>, a failure can be tried again. */
@@ -4854,26 +4854,12 @@ window.SkateApp = (() => {
         $('btn-feedback').onclick = Actions.openDevChat;
         $('devchat-link').onclick = Actions.openDevChat;
         // v3.9: one backup to carry everything to another browser or phone. v3.46: optionally locked with a password
-        // (PBKDF2-SHA-256, 310 000 rounds, then AES-GCM): the file alone gives nobody the chat key
+        // (PBKDF2-SHA-256, 310 000 rounds, then AES-GCM): the file alone gives nobody the chat key. v4.4: the locking itself is the
+        // chat's (chat/core/meet.js), which saves its own backups on other sites the same way; it is loaded before any of this runs
         const BackupLock = {
-            b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); },
-            unb64(s) { return Uint8Array.from(atob(s), c => c.charCodeAt(0)); },
-            async key(pw, salt, iter) {
-                const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
-                return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-            },
-            async lock(json, pw) {
-                const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), iter = 310000;
-                const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this.key(pw, salt, iter), new TextEncoder().encode(json)));
-                return JSON.stringify({ app: 'toronto-skating', locked: 1, kdf: 'pbkdf2-sha256', iter, salt: this.b64(salt), iv: this.b64(iv), data: this.b64(data) });
-            },
+            lock: async (json, pw) => JSON.stringify({ app: 'toronto-skating', ...(await SealedChat.meet.lock(json, pw)) }),
             /** the backup's text, or throws (a wrong password fails the AES-GCM check) */
-            async unlock(o, pw) {
-                const iter = Number(o.iter);
-                if (o.kdf !== 'pbkdf2-sha256' || !(iter >= 100000 && iter <= 5000000)) throw new Error('not a backup this app can open');
-                const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this.unb64(o.iv) }, await this.key(pw, this.unb64(o.salt), iter), this.unb64(o.data));
-                return new TextDecoder().decode(plain);
-            }
+            unlock: (o, pw) => SealedChat.meet.unlock(o, pw)
         };
         const deliverBackup = (json, locked) => {
             try {

@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '4.3',
+    version: '4.4',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,11 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '4.4', date: '2026-12-27', items: [
+                'Search all your chats at once: the magnifying glass at the top of the list. It finds conversations by name and messages by their words, and a tap takes you to the message. Everything is looked up on your own device.'
+            ]
+        },
         {
             v: '4.3', date: '2026-12-27', items: [
                 'Unsending a message takes back every wording it had, not only the last one. The same goes for a vote or an "I\'m going" you changed.',

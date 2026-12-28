@@ -57,6 +57,8 @@
  *              person   what someone with no name is called
  *              group    what a group with no name is called
  *              (v4.1: all of it optional, options.labels too)
+ *   saveAs     v4.4: the name of a backup's file ("my-club-backup"). Given: the chat's own settings offer to save one and
+ *              to put one back. Left out: the page has a place of its own for that (the skating app's Settings).
  *   cards      {type: card}: the message types the host owns and draws (the skating app: a shared session, a shared
  *              guide). Only types the chat does not draw itself (never 'chat', 'image' or 'poll').
  *                cls            classes for the message's row
@@ -105,7 +107,13 @@
                 <div id="chats-list-mode" class="chats-list-mode">
                     <div class="sc-bar chats-list-header">
                         <h3 class="sc-bar-title">Chats</h3>
+                        <button class="sc-ib" id="btn-chat-find" type="button" title="Search your chats" aria-label="Search your chats" aria-expanded="false" aria-controls="chat-find">${I('search')}</button>
                         <button class="sc-ib" id="btn-chat-settings" type="button" title="Chat settings" aria-label="Chat settings">${I('set')}</button>
+                    </div>
+                    <!-- v4.4: looking through every conversation at once, on this device (Render.found) -->
+                    <div class="sc-hello sc-find hidden" id="chat-find" role="search">
+                        <input type="search" class="sc-input" id="chat-find-input" placeholder="Search your chats" aria-label="Search your chats" autocomplete="off" enterkeyhint="search">
+                        <button class="sc-ib" id="btn-chat-find-x" type="button" title="Close search" aria-label="Close search">${I('x')}</button>
                     </div>
                     <!-- v4.0: the name you post under, said on the first visit, with a way to change it in place -->
                     <div class="sc-hello hidden" id="chat-hello">
@@ -392,6 +400,27 @@
         </div>
     </div>
 `,
+        // v4.4: a backup, for a page that has no place of its own for one (options.saveAs)
+        `
+    <div class="modal-overlay sc-sheet hidden" id="sc-backup-modal">
+        <div class="sc-sheet-box">
+            <div class="sc-sheet-h">
+                <h3 id="sc-backup-title"></h3>
+                <button class="sc-ib" id="btn-sc-backup-close" type="button" aria-label="Close">${I('x')}</button>
+            </div>
+            <p id="sc-backup-words"></p>
+            <div class="sc-form" id="sc-backup-form">
+                <input type="password" class="sc-input" id="sc-backup-pw" data-first placeholder="Password, 8 letters or more" aria-label="Password" autocomplete="new-password">
+                <input type="password" class="sc-input" id="sc-backup-pw2" placeholder="The same once more" aria-label="The same password once more" autocomplete="new-password">
+            </div>
+            <p class="sc-hint sc-error" id="sc-backup-error" role="alert"></p>
+            <div class="sc-pair">
+                <button class="sc-btn sc-btn-p" id="btn-sc-backup-ok" type="button"></button>
+                <button class="sc-btn" id="btn-sc-backup-no" type="button"></button>
+            </div>
+        </div>
+    </div>
+`,
         // v3.54: a private group's link, about to be posted where everyone can read it (Actions.okToPost)
         `
     <div class="modal-overlay sc-sheet hidden" id="linkwarn-modal" role="alertdialog" aria-modal="true" aria-labelledby="linkwarn-title" aria-describedby="linkwarn-text">
@@ -453,6 +482,9 @@
             <div class="sc-group">
                 <button class="sc-item" id="btn-set-link" type="button"><span class="sc-item-l">Your link<small>Whoever opens it can write to you. The first message waits in Pending</small></span>${I('next')}</button>
                 <button class="sc-item" id="btn-set-move" type="button"><span class="sc-item-l">Move to a new phone<small>Shows a code to scan with it. Groups you join later follow you to every device</small></span>${I('next')}</button>
+                <button class="sc-item hidden" id="btn-set-save" type="button"><span class="sc-item-l">Save a backup<small>One file with your name, groups and the people you talk with</small></span>${I('next')}</button>
+                <button class="sc-item hidden" id="btn-set-restore" type="button"><span class="sc-item-l">Restore a backup</span>${I('next')}</button>
+                <input type="file" class="hidden" id="set-restore-file" accept=".json,application/json" tabindex="-1" aria-hidden="true">
             </div>
             <div class="sc-group">
                 <button class="sc-item sc-fold" type="button" data-fold="blocked" aria-expanded="false" aria-controls="fold-blocked"><span class="sc-item-l">Blocked people</span>${I('down')}</button>
@@ -565,6 +597,7 @@
             jumpBase: 0, lastVisibleCount: 0,
             unreadMark: null,              // v3.45: where reading stopped in the open conversation ({key, ts})
             chatFind: null,                // v3.48: the search in the open conversation ({conv, q, hits, at}). Never named "search": that is the host's own search box in more than one app (v3.57)
+            finding: null,                 // v4.4: the words being looked for in every conversation (null: the list is the list)
             groupVis: 'private',           // v3.46: New → Create a group: private or public
             listings: [],                  // v3.46: the public groups last listed in New
             heldChip: null,                // v3.45: the reaction chip a finger is holding (the tap that ends a hold is no reaction)
@@ -842,6 +875,75 @@
         /** The chip of the list that is shown wears the mark. */
         const markFilter = () => $$('#chat-filters .sc-chip').forEach(c => { const on = c.dataset.cf === S.chatFilter; c.classList.toggle('active', on); c.setAttribute('aria-pressed', on ? 'true' : 'false'); });
 
+        /**
+         * v4.4: what was found, in the list's own place: conversations by their name, then messages, the newest first. All of
+         * it is on this device and stays there. Not looked through: what waits in Pending, people who are blocked, what
+         * was unsent, and what came in a flood.
+         */
+        const FOUND_MOST = 60;
+        Render.found = function (frag, all, chatState) {
+            const q = S.finding.toLowerCase(), named = all.filter(c => !c.muted && c.name.toLowerCase().includes(q)), hits = [];
+            for (const c of all) {
+                if (c.muted) continue;
+                const conv = c.kind === 'dm' ? chatState.dmThreads[c.id] : chatState.groups[c.id];
+                for (const m of (conv && conv.messages) || []) if (!m.deleted && !m.system && !m.flood && !(m.fromPubkey && engine.Mutes.has(m.fromPubkey)) && wordsOf(m).toLowerCase().includes(q)) hits.push([c, m]);
+            }
+            hits.sort((a, b) => b[1].ts - a[1].ts);
+            if (named.length) { frag.appendChild(section('Chats', 'found-chats')); named.forEach(c => frag.appendChild(Render.convRow(c, chatState))); }
+            if (hits.length) frag.appendChild(section(hits.length > FOUND_MOST ? `Messages, the newest ${FOUND_MOST}` : 'Messages', 'found-messages'));
+            hits.slice(0, FOUND_MOST).forEach(([c, m]) => {
+                const face = c.kind === 'dm' ? kit.avatar(c.id, c.name) : kit.avatar(c.id, c.name, c.isPublic ? { square: true, glyph: c.emoji || '💬' } : { square: true });
+                frag.appendChild(el('li', { class: 'sc-row-li sc-hit', dataset: { kind: c.kind, id: c.id, mid: m.id } }, [el('button', { class: 'sc-row', type: 'button' }, [
+                    fromHtml(face),
+                    el('span', { class: 'sc-row-main' }, [
+                        el('strong', { class: 'sc-row-name sc-clip' }, [c.name]),
+                        el('span', { class: 'sc-row-time' }, [listTime(m.ts)]),
+                        el('span', { class: 'sc-row-prev sc-clip' }, [el('b', {}, [`${m.mine ? 'You' : m.from || c.name}: `]), ...around(m, q)])
+                    ])
+                ])]));
+            });
+            if (!named.length && !hits.length) frag.appendChild(el('li', { class: 'conv-empty' }, [`Nothing found for "${S.finding}". Only what is on this device is looked through.`]));
+        };
+        /** A message's words around the ones that were looked for, those marked. */
+        function around(m, q) {
+            const has = (t) => t.toLowerCase().includes(q), text = (has(gistOf(m)) ? gistOf(m) : wordsOf(m)).replace(/\s+/g, ' ').trim(), at = text.toLowerCase().indexOf(q);
+            if (at < 0) return [text.slice(0, 80)];
+            const from = at > 24 ? text.lastIndexOf(' ', at - 16) + 1 : 0;
+            return [`${from ? '…' : ''}${text.slice(from, at)}`, el('mark', {}, [text.slice(at, at + q.length)]), text.slice(at + q.length, at + q.length + 80)];
+        }
+        Actions.openFind = function () {
+            S.finding = '';
+            $('chat-find').classList.remove('hidden');
+            $('btn-chat-find').setAttribute('aria-expanded', 'true');
+            $('chat-find-input').value = '';
+            redraw();
+            $('chat-find-input').focus();
+        };
+        Actions.closeFind = function () {
+            if (S.finding === null) return;
+            const had = $('chat-find').contains(document.activeElement);
+            S.finding = null;
+            $('chat-find').classList.add('hidden');
+            $('btn-chat-find').setAttribute('aria-expanded', 'false');
+            redraw();
+            if (had) $('btn-chat-find').focus();
+        };
+        /** A message that was found: its conversation, at that message, with the search in the conversation standing ready to go on. */
+        Actions.openFound = function (kind, id, mid) {
+            const q = S.finding;
+            Actions.openConversation(kind, id);
+            if ($('chat-input') === document.activeElement) $('chat-input').blur();
+            // (after the thread has been drawn and has put itself where it opens: at its newest)
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                Actions.openSearch(false);
+                $('chat-search-input').value = q || '';
+                Actions.searchRun();
+                if (!S.chatFind) return;
+                const at = S.chatFind.hits.indexOf(mid);
+                if (at >= 0) { S.chatFind.at = at; Actions.searchMark(true); }
+            }));
+        };
+
         Render.conversations = function (chatState) {
             const all = engine.getConversations().filter(c => !(c.kind === 'group' && limbo.left.has(c.id)));   // (a room just left, Undo still on offer)
             const pendingN = waiting(chatState);
@@ -857,7 +959,10 @@
 
             const list = $('conversation-list');
             const frag = document.createDocumentFragment();   // v3.50.2: built aside, then only what changed goes in
-            if (f === 'pending') renderPending(frag);
+            const looking = !!S.finding && S.finding.length > 1;
+            $('chats-list-mode').classList.toggle('sc-finding', S.finding !== null);
+            if (looking) Render.found(frag, all, chatState);
+            else if (f === 'pending') renderPending(frag);
             else {
                 if (pendingN && f === 'all') frag.appendChild(pendingRow());
                 if (!shown.length) {
@@ -882,7 +987,7 @@
                     shown.forEach(c => frag.appendChild(Render.convRow(c, chatState)));
                 }
             }
-            keepRows(list, [...frag.children], (n, i) => (n.dataset.key ? `${f}|${n.dataset.key}` : n.dataset.kind ? `${f}|${n.dataset.kind}:${n.dataset.id}` : n.dataset.invite ? `${f}|i:${n.dataset.invite}` : `${f}|${i}`));
+            keepRows(list, [...frag.children], (n, i) => (looking ? `find|${n.dataset.mid || n.dataset.key || `${n.dataset.kind}:${n.dataset.id}`}` : n.dataset.key ? `${f}|${n.dataset.key}` : n.dataset.kind ? `${f}|${n.dataset.kind}:${n.dataset.id}` : n.dataset.invite ? `${f}|i:${n.dataset.invite}` : `${f}|${i}`));
 
             // numbers on the chips only for what is yours (a room's chatter is no count of yours)
             const sum = (pick) => all.filter(pick).reduce((s, c) => s + c.unread, 0);
@@ -2215,14 +2320,16 @@
             S.followNext = true;
             if (!await engine.sendPoll(pollFor.kind, pollFor.id, q, opts, $('poll-multi').checked, re.length ? re : null)) toast('The poll did not reach the relays. Try again.', 'error', 3000);
         };
+        /** All the words a message can be found by. */
+        const wordsOf = (m) => `${m.text || ''} ${gistOf(m)} ${cardOf(m)?.words?.(m) || ''} ${(m.data?.opts || []).join(' ')}`;
         /** v3.48: search this conversation, on this device: every match marked, one at a time in view (↑ earlier, ↓ later). */
-        Actions.openSearch = function () {
+        Actions.openSearch = function (typing = true) {
             const st = engine.getState();
             S.chatFind = { conv: st.viewMode === 'dm' ? 'dm:' + st.activeDmRecipient : 'g:' + st.activeGroup?.id, q: '', hits: [], at: -1 };
             $('chat-search-bar').classList.remove('hidden');
             $('chat-search-input').value = '';
             $('chat-search-count').textContent = '';
-            setTimeout(() => $('chat-search-input').focus(), 30);
+            if (typing) setTimeout(() => $('chat-search-input').focus(), 30);
         };
         Actions.closeSearch = function () {
             S.chatFind = null;
@@ -2235,7 +2342,7 @@
             S.chatFind.q = q;
             const st = engine.getState();
             const list = (st.viewMode === 'dm' ? st.activeDmThread?.messages : st.activeGroup?.messages) || [];
-            S.chatFind.hits = q.length < 2 ? [] : list.filter(m => !m.deleted && !m.system && `${m.text || ''} ${gistOf(m)} ${cardOf(m)?.words?.(m) || ''} ${(m.data?.opts || []).join(' ')}`.toLowerCase().includes(q)).map(m => m.id);
+            S.chatFind.hits = q.length < 2 ? [] : list.filter(m => !m.deleted && !m.system && wordsOf(m).toLowerCase().includes(q)).map(m => m.id);
             S.chatFind.at = S.chatFind.hits.length - 1;          // the latest first
             Actions.searchMark(true);
         };
@@ -2894,6 +3001,72 @@
                     }], no: 'Not now' });
             } catch (e) { linkUi({ title: 'Your chats', words: e.message }); }
         };
+        /**
+         * v4.4: a backup, as a file: saved under a password or without one, and put back. (Here for pages that have no place of
+         * their own for it. "Move to a new phone" is the quicker way while the old one is at hand; this is for when it is not.)
+         */
+        let backing = null;                                       // { file: the text of a backup that wants its password }, or {} while one is saved
+        const backupError = (t) => { $('sc-backup-error').textContent = t; };
+        function backupSheet(saving) {
+            $('sc-backup-title').textContent = saving ? 'Save a backup' : 'Restore a backup';
+            $('sc-backup-words').textContent = saving ? 'Whoever has the file can read your chats and write as you, so give it a password. Nobody can bring back a forgotten one.' : 'This backup has a password.';
+            for (const id of ['sc-backup-pw', 'sc-backup-pw2']) $(id).value = '';
+            $('sc-backup-pw').placeholder = saving ? 'Password, 8 letters or more' : 'Password';
+            $('sc-backup-pw').autocomplete = saving ? 'new-password' : 'current-password';
+            $('sc-backup-pw2').classList.toggle('hidden', !saving);
+            $('btn-sc-backup-ok').textContent = saving ? 'Save it' : 'Open it';
+            $('btn-sc-backup-no').textContent = saving ? 'No password' : 'Cancel';
+            backupError('');
+            Modal.open('sc-backup-modal');
+        }
+        Actions.saveBackup = function () { backing = {}; backupSheet(true); };
+        async function saveFile(password) {
+            const text = await engine.saveBackup(password), a = el('a', { download: `${options.saveAs}-${new Date().toISOString().slice(0, 10)}.json` });
+            a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+            Modal.close('sc-backup-modal'); backing = null;
+            toast(password ? 'Backup saved.' : 'Backup saved. It has no password: keep it to yourself.', 'success', 4000);
+        }
+        /** The text of a backup's file: put back at once, or once its password is known; the page then starts again from it. */
+        Actions.restoreBackup = async function (text, password = null) {
+            const r = await engine.restoreBackup(text, password);
+            if (r.ok) { Modal.close('sc-backup-modal'); toast('Your chats are back. One moment…', 'success', 2000); setTimeout(() => root.location.reload(), 700); return true; }
+            if (r.wrong) backupError('That password does not open it.');
+            else if (r.locked) { backing = { file: text }; backupSheet(false); }
+            else toast(`That file could not be used: ${r.error}.`, 'error', 5000);
+            return false;
+        };
+        async function backupGo() {
+            const pw = $('sc-backup-pw').value, b = $('btn-sc-backup-ok');
+            if (!backing) return;
+            if (!backing.file) {
+                if (pw.length < 8) return backupError('At least 8 letters, please.');
+                if (pw !== $('sc-backup-pw2').value) return backupError('The two are not the same.');
+            } else if (!pw) return backupError('Type its password.');
+            b.disabled = true; backupError('');
+            try { if (backing.file) await Actions.restoreBackup(backing.file, pw); else await saveFile(pw); }
+            catch (e) { backupError(e.message || 'That did not work.'); }
+            b.disabled = false;
+        }
+        function bindBackup() {
+            for (const id of ['btn-set-save', 'btn-set-restore']) $(id).classList.toggle('hidden', !options.saveAs);
+            $('btn-set-save').onclick = () => { Modal.close('chat-settings-modal'); Actions.saveBackup(); };
+            $('btn-set-restore').onclick = () => $('set-restore-file').click();
+            $('set-restore-file').addEventListener('change', async (e) => {
+                const f = e.target.files && e.target.files[0];
+                e.target.value = '';
+                if (!f) return;
+                if (f.size > 20000000) return toast('That file is too large to be a backup.', 'error', 4000);
+                const text = await f.text();
+                Modal.close('chat-settings-modal');
+                if (await kit.confirm({ title: 'Use this backup here?', text: 'Your name and private conversations on this device are replaced by the ones in it. Its groups are added to yours.', ok: 'Use it', cancel: 'Not now', danger: false })) Actions.restoreBackup(text);
+            });
+            $('btn-sc-backup-close').onclick = () => { backing = null; Modal.close('sc-backup-modal'); };
+            $('btn-sc-backup-no').onclick = () => { if (backing && !backing.file) saveFile(null).catch(e => backupError(e.message)); else { backing = null; Modal.close('sc-backup-modal'); } };
+            $('btn-sc-backup-ok').onclick = backupGo;
+            for (const id of ['sc-backup-pw', 'sc-backup-pw2']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); backupGo(); } });
+        }
         /** The chat's own settings, as they are now. */
         function paintSettings() {
             const can = 'Notification' in root, on = can && root.Notification.permission === 'granted' && !!settings.get('notifyDesktop'), filter = settings.get('remoteModeration');
@@ -2949,6 +3122,12 @@
 
             // ---- Chats — list ----
             $('btn-discover').onclick = () => Actions.openNew();
+            // v4.4: search in every conversation
+            let findSoon = null;
+            $('btn-chat-find').onclick = () => (S.finding === null ? Actions.openFind() : Actions.closeFind());
+            $('btn-chat-find-x').onclick = () => Actions.closeFind();
+            $('chat-find-input').addEventListener('input', () => { clearTimeout(findSoon); findSoon = setTimeout(() => { if (S.finding !== null) { S.finding = $('chat-find-input').value.trim(); redraw(); } }, 120); });
+            $('chat-find-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && kit.touch()) e.target.blur(); });
             // v4.0: the chat's own settings (your name, the size of the words), and the first-visit line
             $('btn-chat-settings').onclick = () => Actions.openChatSettings();
             $('btn-chat-settings-close').onclick = () => Modal.close('chat-settings-modal');
@@ -2970,6 +3149,7 @@
             delegate($('conversation-list'), [
                 // v4.0: Pending, as a row at the top of the list: the same list its chip shows
                 ['[data-open-pending]', () => { S.chatFilter = 'pending'; markFilter(); Render.conversations(engine.getState()); }],
+                ['.sc-hit', (li) => Actions.openFound(li.dataset.kind, li.dataset.id, li.dataset.mid)],   // v4.4
                 // v3.46: Pending's buttons
                 ['[data-invite-join]', async (b, e) => {
                     e.stopPropagation();
@@ -3390,6 +3570,7 @@
             });
 
             bindMeeting();
+            bindBackup();
             // ---- Discover modal ----
             $('btn-discover-close').onclick = () => Modal.close('discover-modal');
             delegate($('discover-rooms'), [
@@ -3490,6 +3671,7 @@
             // (what is open in place answers only when the reader is in the chat: it may be a column beside the page's own things)
             const front = typeof host.inFront === 'function' ? host.inFront() : host.onScreen(), here = front || rootElement.contains(document.activeElement);
             if (here && S.naming) { Actions.cancelName(); return true; }
+            if (here && !S.chatOpen && S.finding !== null) { Actions.closeFind(); return true; }     // v4.4
             if (!S.chatOpen) return false;
             if (here && S.chatFind) { Actions.closeSearch(); return true; }
             if (here && trayOpen()) { setTray(false); return true; }                 // (what "+" offers)

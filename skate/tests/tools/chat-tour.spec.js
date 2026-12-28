@@ -134,6 +134,17 @@ test.describe('chat tour', () => {
         await snap('pending');
         await page.locator('#chat-filters [data-cf="all"]').click();
 
+        // ... v4.4: search in every conversation, and what a tap on a message leads to
+        await page.click('#btn-chat-find');
+        await page.fill('#chat-find-input', 'ice');
+        await expect(page.locator('.sc-hit').first()).toBeVisible();
+        await snap('find');
+        await page.locator('.sc-hit').last().click();
+        await expect(page.locator('#chat-messages .search-hit')).toBeVisible();
+        await snap('find-opened');
+        await page.click('#btn-back');
+        await page.click('#btn-chat-find-x');
+
         // 2. the main room: at its newest message, and at its top
         await openConv('group', gen);
         await snap('room');
@@ -335,6 +346,6 @@ test.describe('chat tour', () => {
         await snap('move-new-phone');
         await page.click('#btn-link-no');
         if (await page.locator('#btn-hello-change').isVisible()) { await page.click('#btn-hello-change'); await snap('first-visit-change'); await page.click('#btn-hello-cancel'); }
-        expect(n).toBeGreaterThanOrEqual(phone ? 44 : 45);
+        expect(n).toBeGreaterThanOrEqual(phone ? 46 : 47);
     });
 });

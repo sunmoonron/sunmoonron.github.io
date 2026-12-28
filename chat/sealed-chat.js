@@ -239,7 +239,7 @@
             toast: typeof o.toast === 'function' ? o.toast : null,
             theme: themeNow(), textSize: o.textSize, extras: o.extras,
             labels: { person: names.person || 'Guest', group: names.group || 'Group', ...labels },
-            cards: halves(o.cards).view,
+            cards: halves(o.cards).view, saveAs: `${nsOf(o)}-backup`,
             host: {
                 boot: async () => { await me.promise; }, booted: () => up,
                 reveal() {}, open() { call(o.onOpen); }, onScreen: () => el.isConnected && el.getClientRects().length > 0,

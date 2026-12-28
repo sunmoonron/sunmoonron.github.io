@@ -732,3 +732,12 @@
 #sc-layer .sc-menu.as-sheet .sc-people .sc-item { min-height: 50px; padding: 7px 14px; font-size: var(--sc-t16); }
 #sc-layer .sc-menu.as-sheet .sc-people .sc-hint { padding: 2px 14px 10px; }
 @media (prefers-reduced-motion: reduce) { #sc-layer .sc-switch::before { transition: none; } }
+
+/* v4.4: search in every conversation: the field takes the place of what is about the list as a whole */
+.sc-root .sc-hit { position: relative; display: block; }
+.sc-root .sc-hit + .sc-hit > .sc-row::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; border-top: 1px solid var(--sc-hair); }
+.sc-root .sc-find { padding: 8px 4px 8px 16px; }
+.sc-root .sc-find .sc-input { flex: 1; min-width: 0; min-height: 44px; background: var(--sc-group); }
+.sc-root .sc-find .sc-input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }   /* (the cross beside the field does that, and more) */
+.sc-root .sc-finding .sc-chips, .sc-root .sc-finding .sc-hello:not(.sc-find) { display: none; }
+.sc-root .sc-hit mark { padding: 0 1px; border-radius: 3px; background: var(--sc-chip-on); color: var(--sc-text); font-weight: 600; }

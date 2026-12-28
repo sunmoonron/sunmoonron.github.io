@@ -3490,6 +3490,22 @@
         return { ok: true, groups: added, skipped, contacts: people };
     }
 
+    /** v4.4: a backup as the text of a file, under a password or not. */
+    async function saveBackup(password = null) {
+        const json = JSON.stringify(exportBundle());
+        return password ? JSON.stringify({ app: APP, ...(await NS.meet.lock(json, password)) }) : json;
+    }
+    /** ... and put back here. → importBundle's answer, or { ok: false, locked: true } when it needs its password (wrong: true: that was not it). The caller loads the page again. */
+    async function restoreBackup(text, password = null) {
+        let o = null;
+        try { o = JSON.parse(text); } catch { /* importBundle says why */ }
+        if (o && o.app === APP && o.locked === 1) {
+            if (!password) return { ok: false, locked: true };
+            try { text = await NS.meet.unlock(o, password); } catch { return { ok: false, locked: true, wrong: true }; }
+        }
+        return importBundle(text);
+    }
+
     // ========== SEND PIPELINE ==========
     /**
      * v3.8: the relay pool never re-processes our own events (publish() marks
@@ -6552,7 +6568,7 @@
         asName, shortTag,
         ttlOf: (kind, id) => ((kind === 'dm' ? state.dmThreads[id] : state.groups[id])?.ttl || 0),
         isRequest: (pk) => isRequest(state.dmThreads[pk]),
-        exportBundle, importBundle,
+        exportBundle, importBundle, saveBackup, restoreBackup,
         createGroup, joinPublicRoom, leaveGroup, renameGroup,
         parseInviteHash, acceptInvite, getInviteInfo,
         // v4.2: meeting points (codes that end, a second device, rooms made from a name), what the screens read and keep

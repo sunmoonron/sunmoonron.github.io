@@ -177,7 +177,10 @@ From the page: `chat.engine.openRoom({ key, name, emoji, ttl })` opens the room 
   options); the outbox and the list of seen boxes are in IndexedDB. Nothing is encrypted at rest: any script the
   page runs can read them. **Put the chat only on pages whose scripts you trust, and give the page a strict
   Content Security Policy** (below).
-- A backup is one JSON file (optionally locked with a password: PBKDF2-SHA-256, then AES-GCM).
+- A backup is one JSON file (optionally locked with a password: PBKDF2-SHA-256, 310,000 rounds, then AES-GCM). The chat's
+  own settings save one and put it back. A page with a place of its own for that calls `chat.engine.saveBackup(password)`
+  and `chat.engine.restoreBackup(text, password)` (then loads itself again).
+- Search looks through what is on the device, and asks nobody.
 - Photos are re-encoded on the device before they are sent (no camera data leaves with them).
 - Words typed in public rooms can be checked by an outside word filter if the host turns that on; private
   conversations are checked on the device only.

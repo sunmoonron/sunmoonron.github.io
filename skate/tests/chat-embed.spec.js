@@ -179,4 +179,53 @@ test.describe('the chat from one file, on any page (v4.1)', () => {
         expect(a.errors).toEqual([]);
         if (process.env.SKATE_TOUR) { await p.evaluate(() => window.scrollTo(0, 0)); await p.screenshot({ path: `tour-out/${process.env.SKATE_TOUR}/${info.project.name}-demo.png`, fullPage: false }); }
     });
+
+    test('a backup (v4.4): the chat\'s own settings save one, under a password or not, and put it back in a browser that has nothing: the same person, their groups; a wrong password opens nothing; in the app beside it, which has its own, the rows are not there', async ({ browser }, info) => {
+        const w = world(), opts = { app: 'My Club', rooms: ROOMS };
+        const a = await visitor(browser, info, w, 'Ann', page0(DIV), { js: js(opts) }), p = a.page;
+        await a.open(); await up(p);
+        const me = await p.evaluate(async () => { SealedChat.engine.setDisplayName('Ann'); await SealedChat.engine.createGroup({ name: 'Sunday crew' }); return SealedChat.engine.getState().myPublicKey; });
+        const settings = async (q) => { await q.evaluate(() => window.__chat.view.Actions.backToList()); await q.click('#btn-chat-settings'); };
+        const read = async (d) => require('fs').readFileSync(await d.path(), 'utf8');
+        await settings(p);
+        await p.click('#btn-set-save');
+        await p.fill('#sc-backup-pw', 'short'); await p.click('#btn-sc-backup-ok');
+        await expect(p.locator('#sc-backup-error')).toHaveText('At least 8 letters, please.');
+        await p.fill('#sc-backup-pw', 'five hole!'); await p.fill('#sc-backup-pw2', 'five holes'); await p.click('#btn-sc-backup-ok');
+        await expect(p.locator('#sc-backup-error')).toHaveText('The two are not the same.');
+        await p.fill('#sc-backup-pw2', 'five hole!');
+        const [one] = await Promise.all([p.waitForEvent('download'), p.press('#sc-backup-pw2', 'Enter')]);
+        expect(one.suggestedFilename()).toMatch(/^my-club-backup-\d{4}-\d\d-\d\d\.json$/);
+        const locked = await read(one);
+        expect([JSON.parse(locked).locked, /identity|Sunday crew/.test(locked)]).toEqual([1, false]);
+        await expect(p.locator('#sc-backup-modal')).toBeHidden();
+        await settings(p);
+        await p.click('#btn-set-save');
+        const [two] = await Promise.all([p.waitForEvent('download'), p.click('#btn-sc-backup-no')]);
+        const plain = await read(two);
+        expect(JSON.parse(plain).identity.name).toBe('Ann');
+        // another browser, with nothing in it
+        for (const [text, pw] of [[locked, 'five hole!'], [plain, null]]) {
+            const b = await visitor(browser, info, w, 'new', page0(DIV), { js: js(opts) }), q = b.page;
+            await b.open(); await up(q);
+            await settings(q);
+            await q.setInputFiles('#set-restore-file', { name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
+            await q.click('#sc-confirm-ok');
+            await expect(q.locator('.sc-toast', { hasText: 'That file could not be used' })).toBeVisible();
+            await settings(q);
+            await q.setInputFiles('#set-restore-file', { name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+            await q.click('#sc-confirm-ok');
+            if (pw) {
+                await q.fill('#sc-backup-pw', 'five holes'); await q.click('#btn-sc-backup-ok');
+                await expect(q.locator('#sc-backup-error')).toHaveText('That password does not open it.', { timeout: 15000 });
+                await q.fill('#sc-backup-pw', pw);
+                await Promise.all([q.waitForEvent('load'), q.click('#btn-sc-backup-ok')]);
+            } else await q.waitForEvent('load');
+            await up(q);
+            expect(await q.evaluate(() => [SealedChat.engine.getState().myPublicKey, SealedChat.engine.getState().myName, Object.values(SealedChat.engine.getState().privateGroups).map(g => g.name)])).toEqual([me, 'Ann', ['Sunday crew']]);
+            expect(b.errors.filter(e => !/Load failed/.test(e))).toEqual([]);
+        }
+        expect(await p.evaluate(() => window.__refused)).toEqual([]);
+        expect(a.errors).toEqual([]);
+    });
 });

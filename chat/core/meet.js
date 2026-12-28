@@ -90,6 +90,28 @@
     }
 
     /**
+     * v4.4: a text under a password (a backup, in a file): PBKDF2-SHA-256, 310,000 rounds, then AES-GCM. → a small record
+     * { locked: 1, kdf, iter, salt, iv, data }, all of it plain JSON. unlock() throws when the password is not the one.
+     * (It was the skating app's own code from v3.46 on: the files it made are these.)
+     */
+    const b64 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+    const unb64 = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+    async function lockKey(password, salt, iterations) {
+        const base = await C().subtle.importKey('raw', te.encode(password), 'PBKDF2', false, ['deriveKey']);
+        return C().subtle.deriveKey({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    }
+    async function lock(text, password) {
+        const salt = C().getRandomValues(new Uint8Array(16)), iv = C().getRandomValues(new Uint8Array(12)), iter = 310000;
+        const data = new Uint8Array(await C().subtle.encrypt({ name: 'AES-GCM', iv }, await lockKey(password, salt, iter), te.encode(text)));
+        return { locked: 1, kdf: 'pbkdf2-sha256', iter, salt: b64(salt), iv: b64(iv), data: b64(data) };
+    }
+    async function unlock(o, password) {
+        const iter = Number(o && o.iter);
+        if (!o || o.kdf !== 'pbkdf2-sha256' || !(iter >= 100000 && iter <= 5000000)) throw new Error('not a backup this app can open');
+        return new TextDecoder().decode(await C().subtle.decrypt({ name: 'AES-GCM', iv: unb64(o.iv) }, await lockKey(password, unb64(o.salt), iter), unb64(o.data)));
+    }
+
+    /**
      * The key a drop's box is signed with on the outside, made from the drop's secret, so that either side can
      * later ask the relays to delete the box (a deletion request must come from the key that signed it).
      * valid(bytes) says whether 32 bytes are a usable signing key; a few counters are tried, as elsewhere.
@@ -105,7 +127,7 @@
         return null;
     }
 
-    const api = { ALPHABET, CODE_CHARS, ROUNDS, newCode, tidy, show, stretch, codeSecret, newLinkSecret, linkSecret, dropSigner, hex, unhex, b64u, unb64u };
+    const api = { ALPHABET, CODE_CHARS, ROUNDS, newCode, tidy, show, stretch, codeSecret, newLinkSecret, linkSecret, dropSigner, lock, unlock, hex, unhex, b64u, unb64u };
     NS.meet = api;
     if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

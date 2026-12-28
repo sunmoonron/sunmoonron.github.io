@@ -71,3 +71,20 @@ test('both sides make the same outside key for a drop, and a key the checker ref
     expect(M.hex(second)).not.toBe(M.hex(k1));
     expect(await M.dropSigner(secret, () => false)).toBe(null);
 });
+
+test('a text under a password (a backup, v4.4): back with the password and with no other; the files the app made before it are opened too', async () => {
+    const crypto = require('crypto'), text = JSON.stringify({ app: 'x', identity: { sk: 'ab'.repeat(32), name: 'Zoë 🐣' }, more: 'y'.repeat(70000) });
+    const o = await M.lock(text, 'five hole!');
+    expect(Object.keys(o).sort()).toEqual(['data', 'iter', 'iv', 'kdf', 'locked', 'salt']);
+    expect([o.locked, o.kdf, o.iter, JSON.stringify(o).includes('abab')]).toEqual([1, 'pbkdf2-sha256', 310000, false]);
+    expect(await M.unlock(JSON.parse(JSON.stringify(o)), 'five hole!')).toBe(text);
+    await expect(M.unlock(o, 'five hole')).rejects.toThrow();
+    expect((await M.lock(text, 'five hole!')).data).not.toBe(o.data);
+    // one made the way v3.46 to v4.3 made them, by another hand (Node's own crypto)
+    const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12), key = crypto.pbkdf2Sync('skate at seven', salt, 310000, 32, 'sha256');
+    const c = crypto.createCipheriv('aes-256-gcm', key, iv), data = Buffer.concat([c.update(text, 'utf8'), c.final(), c.getAuthTag()]);
+    const old = { app: 'toronto-skating', locked: 1, kdf: 'pbkdf2-sha256', iter: 310000, salt: salt.toString('base64'), iv: iv.toString('base64'), data: data.toString('base64') };
+    expect(await M.unlock(old, 'skate at seven')).toBe(text);
+    // nothing that asks for next to no work, or for days of it, is tried
+    for (const iter of [1, 99999, 5000001, 'x']) await expect(M.unlock({ ...old, iter }, 'skate at seven')).rejects.toThrow('not a backup');
+});
