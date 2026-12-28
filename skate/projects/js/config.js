@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '4.0',
+    version: '4.1',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,12 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '4.1', date: '2026-12-27', items: [
+                'Joining a group from an invite link opens that group, whatever you were reading when you tapped it.',
+                'The chat can be put on other websites now. Try it on a page of its own: sunmoonron.github.io/chat/demo.html'
+            ]
+        },
         {
             v: '4.0', date: '2026-12-23', items: [
                 'Chats have a new look. Your own conversations come first and the rooms below them, people have faces and colours, and dark mode is properly dark.',

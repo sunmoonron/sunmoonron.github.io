@@ -4207,7 +4207,7 @@ window.SkateApp = (() => {
      * (applyTheme, applyChatText), ask it first when Escape is pressed (bind), and step aside on a phone while a
      * conversation is open (host.immersive: the page header and the tabs go, see body.chat-immersive in style-v3.css).
      */
-    const CHAT_SHEET = '../chat/ui/chat.css?v=1', CHAT_KIT = '../chat/ui/kit.js?v=1', CHAT_VIEW = '../chat/ui/view.js?v=1';
+    const CHAT_SHEET = '../chat/ui/chat.css?v=2', CHAT_KIT = '../chat/ui/kit.js?v=1', CHAT_VIEW = '../chat/ui/view.js?v=2';
     let chatView = null, chatViewPromise = null;
 
     /** A stylesheet the app adds later (the twin of loadScript): kept once it applies; two callers share one <link>, a failure can be tried again. */

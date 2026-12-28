@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <!-- The lock, before everything it governs. This page stands at the same address as the skating app, and whatever runs on any
+         page of an address can read what the others keep there (people's chats and chat keys): only script files of this site
+         run here, and the page reaches the three relays named here and nothing else. A page of your own needs the same:
+         see "What the page must allow" in README.md. (skate/tests/unit/wiring.spec.js holds this line to the relays in core/pool.js.) -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src wss://nostr.mom wss://nos.lol wss://relay.primal.net; base-uri 'none'; form-action 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Sealed chat: a chat for any page</title>
+    <meta name="description" content="A chat you can put on any page, with no server of your own and no accounts.">
+    <link rel="icon" href="data:,">
+    <style>
+        :root { color-scheme: light; --page: #f1f5f9; --paper: #ffffff; --ink: #222222; --soft: #55606b; --line: #dfe6ec; --title: #1b5f86; --tap: #1d637a; --code: #e9eff5; --on: #e3f3ef; }
+        :root[data-theme="dark"] { color-scheme: dark; --page: #0b1016; --paper: #18212b; --ink: #e9eff6; --soft: #9fb0c0; --line: #2a3642; --title: #a9d8f5; --tap: #6fcdf0; --code: #101820; --on: #173744; }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--page); color: var(--ink); font: 17px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+        main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 410px); gap: 28px 56px; max-width: 1080px; margin: 0 auto; padding: 48px 24px 64px; align-items: start; }
+        h1 { margin: 0; font-size: 34px; line-height: 1.15; letter-spacing: -.02em; color: var(--title); }
+        h2 { margin: 32px 0 8px; font-size: 19px; color: var(--title); }
+        p { margin: 12px 0 0; max-width: 34em; }
+        .soft { color: var(--soft); font-size: 15px; }
+        a { color: var(--tap); }
+        pre { margin: 8px 0 0; padding: 14px 16px; border-radius: 12px; background: var(--code); font: 13.5px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-x: auto; }
+        .side { grid-column: 2; grid-row: 1 / span 2; }
+        #chat { height: min(700px, calc(100vh - 150px)); min-height: 460px; border-radius: 20px; box-shadow: 0 18px 48px rgba(13, 20, 27, .16); }
+        .theme { display: flex; justify-content: flex-end; gap: 4px; margin: 0 0 12px; border: 0; padding: 0; }
+        .theme button { min-height: 40px; padding: 0 14px; border: 1px solid transparent; border-radius: 20px; background: none; color: var(--soft); font: inherit; font-size: 15px; cursor: pointer; }
+        .theme button[aria-pressed="true"] { background: var(--on); color: var(--ink); font-weight: 600; }
+        button:focus-visible, a:focus-visible { outline: 2px solid var(--tap); outline-offset: 2px; }
+        @media (max-width: 860px) {
+            main { display: block; padding: 28px 16px 48px; }
+            .side { margin-top: 20px; }
+            #chat { height: min(640px, 82vh); }
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <header>
+            <h1>Sealed chat</h1>
+            <p>A chat you can put on any page. There is no server of your own to run and nobody signs up. Messages are locked on your device before they leave it, and the public relays that carry them cannot tell who wrote to whom.</p>
+            <p>The one on this page is real. The lobby is a public room, so anyone who opens this page can read it. Private groups and private messages are for the people in them only. Open this page on a second device to see both sides.</p>
+        </header>
+        <div class="side">
+            <div class="theme" role="group" aria-label="Colours" id="theme">
+                <button type="button" data-theme="auto" aria-pressed="true">Auto</button>
+                <button type="button" data-theme="light" aria-pressed="false">Light</button>
+                <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+            </div>
+            <div id="chat"></div>
+        </div>
+        <section>
+            <h2>Put it on your page</h2>
+            <p>One element and one file. Pick a name for your app and a phrase for each room: a room is its phrase, so choose one nobody else would.</p>
+            <pre><code>&lt;div id="chat"&gt;&lt;/div&gt;
+&lt;script src="/chat/sealed-chat.js"&gt;&lt;/script&gt;</code></pre>
+            <pre><code>SealedChat.mount('#chat', {
+  app: 'my-club',
+  rooms: {
+    lobby: { name: 'Lobby', passphrase: 'my-club-lobby-2027' }
+  }
+});</code></pre>
+            <h2>Or with no script of your own</h2>
+            <pre><code>&lt;sealed-chat&gt;
+  &lt;script type="application/json"&gt;
+    { "app": "my-club",
+      "rooms": { "lobby": { "name": "Lobby",
+                 "passphrase": "my-club-lobby-2027" } } }
+  &lt;/script&gt;
+&lt;/sealed-chat&gt;
+&lt;script src="/chat/sealed-chat.js"&gt;&lt;/script&gt;</code></pre>
+            <p class="soft"><a href="https://github.com/sunmoonron/sunmoonron.github.io/blob/main/chat/README.md">Every option, what a relay can and cannot see, and how to keep it safe on your page</a>. It was made for <a href="/skate/">Toronto Skating</a>, where it runs too.</p>
+        </section>
+    </main>
+    <script src="../skate/projects/js/profanity-list.js"></script>
+    <script src="sealed-chat.js"></script>
+    <script src="demo.js"></script>
+</body>
+</html>

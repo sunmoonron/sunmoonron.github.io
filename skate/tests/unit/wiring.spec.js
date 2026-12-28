@@ -124,7 +124,7 @@ test('the chat\'s sheet: every rule under .sc-root or #sc-layer, every colour a 
         const parts = [];
         for (const c of head) { if (c === '(') depth++; if (c === ')') depth--; if (c === ',' && !depth) { parts.push(part); part = ''; } else part += c; }
         parts.push(part);
-        for (const sel of parts.map(x => x.trim())) if (!/^(:where\()?(\.sc-root|#sc-layer)(?![\w-])/.test(sel)) outside.push(sel);
+        for (const sel of parts.map(x => x.trim())) if (!/^(:where\()?(\.sc-root|#sc-layer|\.sc-embed)(?![\w-])/.test(sel)) outside.push(sel);   // (.sc-embed, v4.1: the chat's own element while its files are still coming)
     }
     expect(rules).toBeGreaterThan(250);
     expect(outside).toEqual([]);
@@ -165,6 +165,20 @@ test('the page names every address the app talks to, and no other', () => {
     for (const f of SCRIPTS) for (const m of fs.readFileSync(f, 'utf8').matchAll(/['"`](https|wss):\/\/([a-z0-9.-]+\.[a-z]+)/g)) if (!LINKS_ONLY.includes(m[2])) used.add(`${m[1]}://${m[2]}`);
     expect([...used].filter(u => !allowed.has(u)).sort(), 'used by the app, not allowed by the page (index.html), or a link to list in LINKS_ONLY').toEqual([]);
     expect([...allowed].filter(a => !used.has(a)).sort(), 'allowed by the page, not used by the app').toEqual([]);
+});
+test('the chat\'s demo page (v4.1) is locked like the app beside it: script files of this site only, the relays the chat has by itself and no other address, no code in the markup', () => {
+    const html = fs.readFileSync(path.join(CHAT, 'demo.html'), 'utf8'), p = policyOf(html);
+    const relays = /PUBLIC_RELAYS = \[([^\]]+)\]/.exec(fs.readFileSync(path.join(CHAT, 'core', 'pool.js'), 'utf8'))[1].match(/wss:\/\/[^']+/g);
+    expect([p['default-src'], p['script-src'], p['worker-src'], p['base-uri'], p['form-action']]).toEqual([["'none'"], ["'self'"], ["'self'"], ["'none'"], ["'none'"]]);
+    expect(p['connect-src']).toEqual(relays);
+    expect(html.indexOf('Content-Security-Policy')).toBeLessThan(html.search(/<style|<script|<link/));
+    const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+    expect(scripts.map(m => [m[1].trim(), m[2].trim()])).toEqual([['src="../skate/projects/js/profanity-list.js"', ''], ['src="sealed-chat.js"', ''], ['src="demo.js"', '']]);
+    expect(/\son[a-z]+\s*=/i.test(html.replace(/<!--[\s\S]*?-->/g, ''))).toBe(false);
+    // the files the one file loads are the ones that are there
+    const loader = fs.readFileSync(path.join(CHAT, 'sealed-chat.js'), 'utf8'), named = [...loader.matchAll(/'((?:core|ui)\/[\w-]+\.(?:js|css))'/g)].map(m => m[1]);
+    expect(named.filter(f => !fs.existsSync(path.join(CHAT, f)))).toEqual([]);
+    expect(under(CHAT, '.js').map(f => path.relative(CHAT, f)).filter(f => /^(core|ui)\//.test(f) && !named.includes(f)).sort()).toEqual(['core/meet.js', 'core/pow-worker.js']);   // (nothing uses the first yet; the miner starts the second)
 });
 test('the page\'s policy runs no code from text, and stands before anything it governs', () => {
     const html = read('index.html'), p = policyOf(html);

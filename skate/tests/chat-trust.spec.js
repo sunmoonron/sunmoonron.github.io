@@ -672,9 +672,8 @@ test.describe('chat v4.0, nothing is lost', () => {
         await a.page.waitForTimeout(1500);
         const writes = async () => (await a.stored()).savedAt + ':' + (await a.page.evaluate(() => localStorage.getItem('skate_chat_v8').length));
         await a.page.clock.setFixedTime(new Date(NOW + 5000));
-        const before = await writes();
-        await a.page.waitForTimeout(2000);
-        expect(await writes()).toBe(before);
+        // (two seconds without a save, soon: one more may still come, for the list of what was looked at, a few seconds after a start)
+        await expect.poll(async () => { const before = await writes(); await a.page.waitForTimeout(2000); return (await writes()) === before; }, { timeout: 25000 }).toBe(true);
         expect(await savedTexts()).toEqual(['stuck in the first tab', 'stuck in the second tab']);
         // each tab shows its own only
         expect((await a.texts(g.gid)).filter(t => /stuck/.test(t))).toEqual(['stuck in the first tab']);

@@ -7,34 +7,102 @@ ordinary Nostr relays, and a relay that carries it learns almost nothing.
 It was built for [Toronto Skating](https://sunmoonron.github.io/skate/) and still runs there; this folder is the
 same code with nothing of that app in it.
 
+**[Try it](https://sunmoonron.github.io/chat/demo.html)**: a bare page with nothing but the chat on it.
+
+- `sealed-chat.js` the one file a page includes. It loads the rest.
 - `core/` the engine: relays (`pool.js`), sealing (`seal.js`), the word filter and proof of work (`guard.js`), what is
   kept beside the saved chat (`store.js`), catching up (`sync.js`), and the chat itself (`engine.js`). No DOM.
 - `ui/` the interface: one view (`view.js`), its stylesheet (`chat.css`), and the small kit of menus, sheets and notices
   it draws with (`kit.js`).
+- `demo.html`, `demo.js` the page above.
 
 ## Putting it on a page
 
-1. Set `window.SealedChat = { config: { ... } }`: what this app is called, its relays, its rooms, where it keeps things.
-   Every entry is optional and listed at the top of `core/engine.js`.
-2. Load, in this order: the NostrTools bundle (`assets/js/nostr.bundle.js`), `core/store.js`, `core/sync.js`,
-   `core/guard.js`, `core/pool.js`, `core/seal.js`, `core/engine.js`, `ui/kit.js`, `ui/view.js`, and `ui/chat.css`.
-3. `const chat = SealedChat.view.mount(element, { engine: SealedChat.engine, settings, host, ... })`, then
-   `await SealedChat.engine.init()` and `SealedChat.engine.onUpdate(chat.Render.chatUI)`. What the view can be handed is
-   listed at the top of `ui/view.js`.
+Copy two things to your site, keeping where they stand to each other: this folder as `/chat`, and
+`/assets/js/nostr.bundle.js` (the only library it needs). Then:
 
-The skating app is the worked example: `skate/projects/js/chat-host.js` is its configuration and the section "Chats
-(v4.0 ...)" of `skate/projects/js/app.js` mounts the view. `skate/tests/chat-list.spec.js` mounts it on a bare page. A
-single file that does all three steps, and a demo page, are planned.
+```html
+<div id="chat"></div>
+<script src="/chat/sealed-chat.js"></script>
+```
+```js
+SealedChat.mount('#chat', {
+  app: 'my-club',
+  rooms: { lobby: { name: 'Lobby', passphrase: 'my-club-lobby-2027' } }
+});
+```
 
-There is one engine to a page, so one chat to a page.
+or, with no script of your own (the settings are a block of JSON, which even the strictest policy lets be):
+
+```html
+<sealed-chat>
+  <script type="application/json">
+    { "app": "my-club", "rooms": { "lobby": { "name": "Lobby", "passphrase": "my-club-lobby-2027" } } }
+  </script>
+</sealed-chat>
+<script src="/chat/sealed-chat.js"></script>
+```
+
+**A room is its passphrase.** Two pages that name the same `app` and the same phrase are in the same room, and anyone who
+reads your page can read its rooms: they are public. Private groups and private messages are not.
+
+`mount()` gives a promise of the chat: `{ engine, view, pool, open(kind, id), write(pubkey, name), share(dest, card),
+setTheme(name), setTextSize(size), destroy() }`. `<sealed-chat>` has the same promise as `element.chat`, takes `app`,
+`app-name`, `theme`, `text-size` and `base` as attributes, and fires `unread` (`event.detail` is how many) and
+`chat-error`. There is one engine to a page, so one chat to a page. It takes the size your page gives its element, and
+one of its own if your page says nothing.
+
+| option | what it is | left out |
+|---|---|---|
+| `app`, `appName` | the app's id, and its name in words. The id makes its mailbox, its storage and its database, so never change it once people use it | `sealed-chat` |
+| `rooms` | `{ key: { name, passphrase, emoji, desc, autoJoin } }`. `autoJoin: false`: it waits under New instead of being there from the start | none |
+| `relays` | a list of `wss://` addresses, or `{ all, own, cleanup, auth }`. `own` is the one that keeps everything, if you run one | three public ones |
+| `theme`, `textSize` | `auto`, `light` or `dark`; `m`, `l` or `xl` | `auto`, `m` |
+| `words` | `{ list: () => [words], allow: [words], remote: [names] }`. The list is checked on the device, everywhere; `remote` sends what is typed in public rooms (never private ones) to an outside filter | no filter |
+| `names` | `{ adjectives, nouns, person, group }`: what a newcomer is called until they pick a name | English ones |
+| `reactions`, `labels`, `extras` | the emoji to react with; the words of the menus; more under the `+` beside the message box | the chat's own |
+| `cards` | message types of your own (below) | none |
+| `stickers` | a sticker registry: `{ state, packs, has, url, label, words, packOf }` | no stickers |
+| `storage` | what everything kept on the device is named after, or the names one by one | the app's id |
+| `settings` | `{ get, set, note, onChange, formatWhen, formatTime }`, to keep the chat's settings with yours | its own store |
+| `toast`, `onUnread`, `title`, `onOpen`, `onError`, `immersive` | your page's side of it: show a notice, hear how much is new, bring the chat on screen, hear of a file that would not load, a conversation opened or left | the chat's own, or nothing |
+| `links` | `false`: the page's address is not looked at for group invites (`#i=…`, `#j=…`) | on |
+| `base`, `lib` | where this folder is, and the NostrTools bundle | beside `sealed-chat.js` |
+
+The rest of what the engine takes (`mailbox`, `ns`, `listing`, `pow`, `inbox`, `legacyUntil`, `backup` and so on) is
+listed at the top of `core/engine.js` and may be given here too. What stands after the `?` in the address of
+`sealed-chat.js` goes on every file it fetches: raise one number to have browsers fetch them all afresh.
+
+The skating app is the larger example. It fetches the chat only when someone wants it and shares the page with a
+schedule, so it does by hand what `sealed-chat.js` does (`skate/projects/js/chat-host.js`, and "Chats (v4.0 ...)" in
+`skate/projects/js/app.js`).
+
+### A card of your own
+
+A message type your page draws, sent with `chat.share(...)`. Someone on a page that does not know the type sees `text`.
+
+```js
+SealedChat.mount('#chat', {
+  app: 'my-club',
+  cards: {
+    match: {
+      fields: { title: 80, when: 30 },              // all that is let in when one arrives, and how long each may be
+      preview: 'A match', notify: 'shared a match', // its words in the list, and in a notification
+      render: (m) => `<b>${escapeHtml(m.data.title)}</b> ${escapeHtml(m.data.when)}`
+    }
+  }
+}).then(chat => chat.share({ kind: 'group', id }, { type: 'match', text: 'A match on Sunday', data: { title, when } }));
+```
+
+What arrives was written by a stranger: **escape everything `render` puts in the page.**
 
 ### Its colours and sizes
 
 Every colour is a custom property (`--sc-...`, at the top of `ui/chat.css`) on the chat's own element, with a light and
-a dark set; dark is the attribute `data-sc-theme="dark"` (`chat.setTheme('dark')`). Many take the page's own variable
-first where it has one (`--primary`, `--bg-white`, `--text` ...). `--sc-scale` is the text size: every size in the
-sheet is multiplied by it. Nothing in the sheet reaches outside the chat's element and its layer (`#sc-layer`, where
-menus and sheets are drawn).
+a dark set. Many take your page's own variable first where it has one (`--primary`, `--bg-white`, `--text`,
+`--border` ...), so a page that has those needs nothing more. `--sc-scale` is the text size: every size in the sheet is
+multiplied by it. Nothing in the sheet reaches outside the chat's element and its layer (`#sc-layer`, where menus and
+sheets are drawn).
 
 ## What a relay sees
 
@@ -97,7 +165,9 @@ The chat needs, in Content-Security-Policy terms: `script-src` and `style-src` f
 place (the proof-of-work miner), `connect-src` for each relay (`wss://…`), and `img-src data: blob:` for photos. It
 uses no cookies, no fonts or scripts from elsewhere, no analytics and no link previews.
 
-A page that sets no policy works too, but then anything injected into that page can read the chat.
+A page that sets no policy works too, but then anything injected into that page can read the chat. `demo.html` has the
+whole line to copy. And mind what else stands at your address: to a browser, every page of one address (one scheme, host
+and port) shares one storage, so a careless script on any of them can read the chat's key.
 
 ## The relay's side
 

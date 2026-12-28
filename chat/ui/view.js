@@ -44,7 +44,7 @@
  *   engine     the chat engine's API object (the skating app: window.SkateChat). Looked up at each use, never copied.
  *   settings   { get(key), set(key, value), note(key, value), onChange(fn), formatWhen(ts), formatTime(ts) }. Read
  *              here: formatWhen, get('timeFormat') ('24h' or not), get('remoteModeration') (false: the third-party
- *              word filter is off), get('displayName') (set once a name was chosen) and get('chatText'). Written
+ *              word filter is off; null: this app has none), get('displayName') (set once a name was chosen) and get('chatText'). Written
  *              here: 'chatText' (the text size, from the chat's settings sheet) and, with note() where the host has
  *              one (a write nobody is told about), 'chatHello': the day the first-visit line was shown.
  *   stickers   () => the sticker registry ({ state, packs, has, url, label, words, packOf }), or null while there is none
@@ -52,11 +52,11 @@
  *              notices go there (one stack on the page); a notice with a button (Undo) is always the chat's own.
  *   theme      'dark' or 'light' to start with, and textSize 'm', 'l' or 'xl' (setTheme and setTextSize change them)
  *   labels     actions  {id: {label, danger}}: the menus' words ('{name}' and '{when}' are filled in here). A row the
- *                       host has no words for takes the view's own, where it has some (blockUser, unblockUser,
- *                       viewPhoto), and its id otherwise: a menu never fails to open for the lack of a word.
+ *                       host has no words for takes the view's own (v4.1: it has words for all of them)
  *              filters  [{id, label, chipId, badgeId, dynamic}]: the chips over the list of conversations
  *              person   what someone with no name is called
  *              group    what a group with no name is called
+ *              (v4.1: all of it optional, options.labels too)
  *   cards      {type: card}: the message types the host owns and draws (the skating app: a shared session, a shared
  *              guide). Only types the chat does not draw itself (never 'chat', 'image' or 'poll').
  *                cls            classes for the message's row
@@ -377,11 +377,34 @@
 `
     ];
 
+    /* ---------- Words ----------
+     * v4.1: every row of every menu, and the chips over the list, as the chat says them where the page has no words of
+     * its own (options.labels). A page other than the skating app had to hand over the whole table, or read "copyText". */
+    const ACTIONS = {
+        reply: { label: 'Reply' }, replyAdd: { label: 'Add to reply' }, replyOut: { label: 'Take out of reply' },
+        copyText: { label: 'Copy text' }, viewPhoto: { label: 'View photo' }, edit: { label: 'Edit' },
+        pin: { label: 'Pin to the top' }, unpin: { label: 'Unpin' },
+        retry: { label: 'Try again' }, discard: { label: 'Delete', danger: true }, unsend: { label: 'Unsend', danger: true },
+        message: { label: 'Message {name}' }, blockUser: { label: 'Block {name}', danger: true }, unblockUser: { label: 'Unblock {name}' },
+        notifs: { label: 'Notifications: {when}' }, makePoll: { label: 'Make a poll' }, searchChat: { label: 'Search this chat' },
+        invitePeople: { label: 'Invite people' }, removePeople: { label: 'Remove people', danger: true },
+        disappearing: { label: 'Disappearing messages: {when}' }, copyInvite: { label: 'Copy invite link' }, rename: { label: 'Rename group' },
+        unlist: { label: 'Take off the public list' }, clearHistory: { label: 'Clear history on this device' },
+        leaveGroup: { label: 'Leave group', danger: true }, leaveRoom: { label: 'Leave room', danger: true },
+        deleteThread: { label: 'Delete conversation', danger: true }, loadEarlier: { label: 'Load earlier messages' }
+    };
+    const FILTERS = [
+        { id: 'all', label: 'All' }, { id: 'groups', label: 'Groups', badgeId: 'cf-groups-badge' }, { id: 'dms', label: 'Private', badgeId: 'cf-dms-badge' },
+        { id: 'muted', label: 'Muted', chipId: 'cf-muted', dynamic: true }, { id: 'pending', label: 'Pending', chipId: 'cf-pending', dynamic: true }
+    ];
+
     function mount(rootElement, options) {
         // v4.0: the component's own kit, on every page (the skating app handed its own helpers in until now)
         const kit = root.SealedChat && root.SealedChat.kit;
         if (!kit) throw new Error('SealedChat.view: chat/ui/kit.js must be loaded before the view is mounted');
-        const { engine, settings, labels, host } = options;
+        const { engine, settings, host } = options;
+        // v4.1: words for all of it are the view's own; a host hands over the ones it says differently
+        const labels = { person: 'Guest', group: 'Group', filters: FILTERS, ...options.labels };
         const { $, $$, el, escapeHtml, delegate, chips, flash, hueDot, shortPk, Popover, Modal } = kit;
         /**
          * A notice. A plain one goes to the host's own stack where it has one (options.toast: one stack on the page);
@@ -1280,7 +1303,7 @@
                 if (lineAt <= 0) lineAt = -1;
             }
             if (visible.length && conv && !conv.historyDone) {
-                parts.push({ key: 'le', html: `<div class="load-earlier-wrap"><button class="load-earlier" type="button" data-load-earlier${conv.loadingOlder ? ' disabled' : ''}>${conv.loadingOlder ? 'Loading…' : labels.actions.loadEarlier.label}</button></div>` });
+                parts.push({ key: 'le', html: `<div class="load-earlier-wrap"><button class="load-earlier" type="button" data-load-earlier${conv.loadingOlder ? ' disabled' : ''}>${conv.loadingOlder ? 'Loading…' : escapeHtml(A('loadEarlier').label)}</button></div>` });
             }
             let prevDay = null, prevKey = null, prevTs = 0, floodOpenTo = -1;
             for (let i = 0; i < visible.length; i++) {
@@ -1376,9 +1399,11 @@
                 S.noteFor = convKey;
                 remember('chatPublicSeen', { ...seen, [conv.id]: 1 });
             }
-            const cloud = settings.get('remoteModeration') !== false;
+            const said = settings.get('remoteModeration'), cloud = said !== false && said !== null;
             const words = conv.listed
                 ? 'Public group: anyone can find it in New, join and read everything here. Nobody moderates it.' + (cloud ? ' Messages are checked by a third-party profanity filter before sending.' : '')
+                // (null, v4.1: this app asks no outside filter at all, so there is nothing to say of one, or of a setting for it)
+                : said === null ? 'Public room: anyone can read what is said here.'
                 : cloud ? 'Public room. Messages are checked by a third-party profanity filter before sending (switch it off in Settings).' : 'Public room. On-device word filter only (the cloud check is off in Settings).';
             return { key: 'privacy', html: `<p class="chat-privacy-hint public" id="chat-privacy-hint">${escapeHtml(words)}</p>` };
         }
@@ -1724,10 +1749,9 @@
         /* ================= Menus (labels from the host, availability in code) ================= */
         /* v4.0: the rows the view added after its first host wrote its table of words: a host that has words for them is
          * heard (the skating app has "Block {name}"), and one that has none still gets the row. */
-        const OWN_ACTIONS = { blockUser: { label: 'Block {name}', danger: true }, unblockUser: { label: 'Unblock {name}' }, viewPhoto: { label: 'View photo' } };
         const has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
         function A(id, vars = {}) {
-            const def = (has(labels.actions, id) && labels.actions[id]) || OWN_ACTIONS[id] || { label: id };
+            const def = (has(labels.actions, id) && labels.actions[id]) || (has(ACTIONS, id) && ACTIONS[id]) || { label: id };
             const label = String(def.label || id).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
             return { label, danger: !!def.danger };
         }
@@ -2595,14 +2619,15 @@
                 // wait for the community stack before joining
                 host.reveal();
                 await host.boot();
-                await engine.acceptInvite(inv, $('invite-pw-input').value || null);
+                const got = await engine.acceptInvite(inv, $('invite-pw-input').value || null);
                 S.pendingInvite = null;
                 Modal.close('invite-modal');
                 host.clearHash();
                 host.reveal();
                 S.chatOpen = true;
                 host.open();
-                Actions.focusChatInput();
+                // (v4.1: the group just joined, whatever was open: from inside a private conversation that one stayed on screen)
+                if (got && got.groupId) Actions.openConversation('group', got.groupId); else Actions.focusChatInput();
             } catch (e) {
                 $('invite-error').textContent = e.message || 'Could not join';
             }

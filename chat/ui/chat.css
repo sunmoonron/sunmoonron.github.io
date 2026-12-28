@@ -162,6 +162,10 @@
 /* ==================================================================
    4. The list of conversations
    ================================================================== */
+/* v4.1: put on a page by sealed-chat.js, the chat has a size and an edge of its own until the page says otherwise
+   (:where weighs nothing: any rule of the page's for that element wins) */
+:where(.sc-embed) { display: flex; flex-direction: column; position: relative; overflow: hidden; width: 100%; height: min(720px, 85vh); min-height: 420px; }
+:where(.sc-root.sc-embed) { border: 1px solid var(--sc-hair); border-radius: 16px; background: var(--sc-canvas); }
 .sc-root .chats-list-mode, .sc-root .chats-convo-mode { position: relative; display: flex; flex-direction: column; flex: 1 1 0%; height: 100%; min-height: 0; background: var(--sc-canvas); color: var(--sc-text); }
 /* the bar at the top (the list's and a conversation's) */
 .sc-root .sc-bar { flex: none; display: flex; align-items: center; gap: 2px; min-height: 56px; padding: 0 6px; background: var(--sc-surface); border-bottom: 1px solid var(--sc-hair); }
