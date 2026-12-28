@@ -32,17 +32,15 @@ test('the main button of every window of the chat is readable in both themes', a
     await app.open();
     await page.waitForFunction(() => window.SkateChat && SkateChat.booted, null, { timeout: 25000 });
     const all = await mainButtons(page);
-    expect(all.map(x => x[0])).toEqual(expect.arrayContaining(['btn-join-link', 'btn-backup-pw-ok', 'btn-invite-join', 'btn-linkwarn-no']));
+    expect(all.map(x => x[0])).toEqual(expect.arrayContaining(['btn-backup-pw-ok', 'btn-invite-join', 'btn-linkwarn-no']));
     expect(all.filter(x => x[1] < 4.5)).toEqual([]);
     // The chat's sheet stands after the site's three: its rules were written as layers over them, and a rule of the same
-    // weight wins by coming later. (One rule of the site's used to come later and win, `.modal p` over the hint under
-    // "Create a group": that hint keeps its 16px.) Added by the app, it is no part of the release's identity.
+    // weight wins by coming later. Added by the app, it is no part of the release's identity.
     const sheets = await page.evaluate(() => [...document.querySelectorAll('link[rel=stylesheet]')].map(l => [l.getAttribute('href').split('?')[0].split('/').pop(), l.dataset.lazy || '']));
     const at = (name) => sheets.findIndex(x => x[0] === name);
     expect(at('chat.css')).toBeGreaterThan(Math.max(at('style.css'), at('style-additions.css'), at('style-v3.css')));
     expect(Math.min(at('style.css'), at('style-additions.css'), at('style-v3.css'))).toBeGreaterThanOrEqual(0);
     expect(sheets[at('chat.css')][1]).toBe('1');
-    expect(await page.evaluate(() => getComputedStyle(document.getElementById('group-vis-hint')).marginBottom)).toBe('16px');
 });
 
 // v3.55: not one button or link with words that are hard to read, in either theme (each project runs one): the schedule, the

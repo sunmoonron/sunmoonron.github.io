@@ -178,7 +178,7 @@ test('the chat\'s demo page (v4.1) is locked like the app beside it: script file
     // the files the one file loads are the ones that are there
     const loader = fs.readFileSync(path.join(CHAT, 'sealed-chat.js'), 'utf8'), named = [...loader.matchAll(/'((?:core|ui)\/[\w-]+\.(?:js|css))'/g)].map(m => m[1]);
     expect(named.filter(f => !fs.existsSync(path.join(CHAT, f)))).toEqual([]);
-    expect(under(CHAT, '.js').map(f => path.relative(CHAT, f)).filter(f => /^(core|ui)\//.test(f) && !named.includes(f)).sort()).toEqual(['core/meet.js', 'core/pow-worker.js']);   // (nothing uses the first yet; the miner starts the second)
+    expect(under(CHAT, '.js').map(f => path.relative(CHAT, f)).filter(f => /^(core|ui)\//.test(f) && !named.includes(f)).sort()).toEqual(['core/pow-worker.js']);   // (the miner starts it)
 });
 test('the page\'s policy runs no code from text, and stands before anything it governs', () => {
     const html = read('index.html'), p = policyOf(html);

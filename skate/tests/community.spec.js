@@ -45,7 +45,9 @@ test.describe('community', () => {
         await page.fill('#group-name-input', 'Smoke group');
         await page.click('#btn-create-group');
         await expect(page.locator('#chat-title')).toContainText('Smoke group');
-        expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('#i=');
+        // v4.2: nothing is put on the clipboard unasked: the ways to bring people in stand in the empty group
+        await page.locator('.sc-bring [data-bring="link"]').click();
+        await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('#i=');
         await expect(page.locator('#chats-list-mode')).toBeHidden();                 // conversation mode hides the list
         // v4.0: leaving a group of your own cannot be undone (someone has to invite you again): asked in the chat's own sheet
         await page.click('#btn-chat-menu');

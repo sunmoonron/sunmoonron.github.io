@@ -93,11 +93,13 @@
      * The key a drop's box is signed with on the outside, made from the drop's secret, so that either side can
      * later ask the relays to delete the box (a deletion request must come from the key that signed it).
      * valid(bytes) says whether 32 bytes are a usable signing key; a few counters are tried, as elsewhere.
+     * n (v4.2): which box of a drop that needs more than one: each has a key of its own, so that on a relay they are
+     * boxes like any others and not "the parts of something".
      */
-    async function dropSigner(secretHex, valid) {
+    async function dropSigner(secretHex, valid, n = 0) {
         const s = unhex(secretHex);
         for (let i = 0; i < 4; i++) {
-            const k = await squeeze(s, `drop box key|${i}|`);
+            const k = await squeeze(s, `drop box key|${n ? `${n}|` : ''}${i}|`);
             if (!valid || valid(k)) return k;
         }
         return null;

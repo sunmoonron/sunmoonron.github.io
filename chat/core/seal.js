@@ -226,12 +226,12 @@
         }
         return { id: rumor.id, rumor, label, wraps };
     }
-    /** A group post: sealed under the group key, wrapped under its wrap key; every member opens the one copy. */
+    /** A group post: sealed under the group key, wrapped under its wrap key; every member opens the one copy. (opts.wsk, v4.2: the key it is signed with outside, where both sides must be able to make it: a drop, meet.js) */
     function group(mySk, myPk, gid, groupKey, payload, opts = {}) {
         const rumor = rumorOf(myPk, KIND.GROUP, [['g', gid]], payload, opts.at || now());
         const label = opts.label || rumor.id;
         const seal = sealOf(rumor, mySk, groupKey);
-        const wsk = wrapSecret(mySk, `${label}|g`);
+        const wsk = opts.wsk || wrapSecret(mySk, `${label}|g`);
         const w = wrapOf(JSON.stringify(seal), groupWrapKey(groupKey), wsk, KIND.WRAP, opts.p || mailbox(), skewed(), opts.exp);
         return { id: rumor.id, rumor, label, wraps: [{ to: 'g', sk: w.sk, tpl: w.tpl }] };
     }

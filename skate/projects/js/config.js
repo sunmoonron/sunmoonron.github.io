@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '4.1',
+    version: '4.2',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,19 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '4.2', date: '2026-12-27', items: [
+                'Got a new phone? Chat settings, Move to a new phone: scan the code with it and your name, groups and private chats are there too. Use both if you like, groups you join on one show up on the other.',
+                'Invite people with a code. It works for a day, a week or four weeks, for everyone or for one person, and you can end it whenever you want.',
+                'Show a QR code for a group, or for yourself: whoever scans yours can write to you.',
+                'Every rink has a chat of its own, for "how is the ice right now?". Tap the dots on a session, then Rink chat. What is said there is gone after a day.',
+                'Open a room by its name: everyone who types the same words lands in the same room.',
+                'Tap a group\'s name to see who is in it and everything you can do there. The row of names over the messages is gone.',
+                'New is shorter, and the chat\'s settings now hold notifications, blocked people and hidden groups.',
+                'The chat says when it is still getting messages, and no longer says "Offline" while it starts.',
+                'Fixed: messages you read beside the schedule on a computer stayed marked as new.'
+            ]
+        },
         {
             v: '4.1', date: '2026-12-27', items: [
                 'Joining a group from an invite link opens that group, whatever you were reading when you tapped it.',
@@ -1099,7 +1112,7 @@ window.SkateConfig = {
         { id: 'all',    label: 'All' },
         { id: 'groups', label: 'Groups', badgeId: 'cf-groups-badge' },
         { id: 'dms',    label: 'DMs',    badgeId: 'cf-dms-badge' },
-        { id: 'muted',  label: 'Muted',  chipId: 'cf-muted', dynamic: true },
+        { id: 'muted',  label: 'Blocked',  chipId: 'cf-muted', dynamic: true },
         // v3.46: new conversations from people you have not talked to, and group invites, wait here (shown when there are some)
         { id: 'pending', label: 'Pending', chipId: 'cf-pending', dynamic: true }
     ],
@@ -1154,6 +1167,7 @@ window.SkateConfig = {
         mute:         { label: 'Mute {name}', danger: true },
         unmute:       { label: 'Unmute {name}' },
         copyInvite:   { label: 'Copy invite link' },
+        rinkChat:     { label: 'Rink chat' },                // v4.2
         rename:       { label: 'Rename group' },
         clearHistory: { label: 'Clear history on this device' },
         leaveGroup:   { label: 'Leave group', danger: true },

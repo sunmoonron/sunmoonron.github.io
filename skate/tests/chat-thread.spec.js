@@ -75,13 +75,13 @@ test.describe('a conversation: its bar and its messages (v4.0)', () => {
         expect(trace).toEqual([true, 2, '3px', 'none']);
         // the name is a button: it opens what the dots open
         await page.click('#chat-title');
-        await expect(page.locator('#sc-popover .popover-title')).toHaveText('General Chat');
+        await expect(page.locator('#sc-popover .sc-id-main b')).toHaveText('General Chat');
         await expect(page.locator('#sc-popover .popover-item', { hasText: 'Search this chat' })).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(page.locator('#sc-popover')).toBeHidden();
         await expect(page.locator('#chats-convo-mode')).toBeVisible();
         await page.click('#btn-chat-menu');
-        await expect(page.locator('#sc-popover .popover-title')).toHaveText('General Chat');
+        await expect(page.locator('#sc-popover .sc-id-main b')).toHaveText('General Chat');
         await page.keyboard.press('Escape');
 
         // a phone: the conversation has the whole screen. The app's own header and tabs are away, the bar is at the very top.
@@ -114,7 +114,7 @@ test.describe('a conversation: its bar and its messages (v4.0)', () => {
         await openConv(page, 'group', crew);
         expect(await bar(page)).toEqual({ tag: 'BUTTON', name: 'Rink crew', line: 'Private group', face: ['R', true, false], all: 'R Rink crew Private group' });
         expect(await page.evaluate((g) => SkateChat.setDisappearing('group', g, 86400), crew)).toBe(true);
-        await expect(page.locator('#chat-status-text')).toHaveText('Private group · messages disappear after 1 day');
+        await expect(page.locator('#chat-status-text')).toHaveText('Private group · messages last 1 day');
         // ... and all of it can be read: where the line does not fit beside the buttons (a phone) it goes on under itself, inside
         // the bar. It was cut off with "…" just where it says how long.
         const whole = () => page.evaluate(() => {
@@ -123,12 +123,12 @@ test.describe('a conversation: its bar and its messages (v4.0)', () => {
         });
         expect(await whole()).toEqual({ cut: false, inBar: true, underName: true });
         expect(await page.evaluate((g) => SkateChat.setDisappearing('group', g, 604800), crew)).toBe(true);
-        await expect(page.locator('#chat-status-text')).toHaveText('Private group · messages disappear after 1 week');
+        await expect(page.locator('#chat-status-text')).toHaveText('Private group · messages last 1 week');
         expect(await whole()).toEqual({ cut: false, inBar: true, underName: true });
         expect(await page.evaluate((g) => SkateChat.setDisappearing('group', g, 86400), crew)).toBe(true);
         // listed for anyone to find: it says so
         await page.evaluate((g) => { SkateChat.getState().groups[g].listed = true; SkateApp.Render.chatUI(SkateChat.getState()); }, crew);
-        await expect(page.locator('#chat-status-text')).toHaveText('Public group: anyone can join · messages disappear after 1 day');
+        await expect(page.locator('#chat-status-text')).toHaveText('Public group · messages last 1 day');
         expect(await whole()).toEqual({ cut: false, inBar: true, underName: true });
         await toList(page);
         // a private conversation: a letter on a circle, "Private" (while it waits in Pending too); no key tag beside the name
@@ -140,7 +140,7 @@ test.describe('a conversation: its bar and its messages (v4.0)', () => {
         await expect(page.locator('#chat-input-bar')).toBeVisible();
         expect((await bar(page)).all).toBe('B Ben Private');
         await page.evaluate((pk) => SkateChat.Mutes.toggle(pk, 'Ben'), Ben.pk);
-        await expect(page.locator('#chat-status-text')).toHaveText('Private · muted');
+        await expect(page.locator('#chat-status-text')).toHaveText('Private · blocked');
         await app.noErrors();
     });
 
@@ -300,7 +300,7 @@ test.describe('a conversation: its bar and its messages (v4.0)', () => {
         // the first time this room is opened on this device, a note at the end of its thread says who can read it; the thread
         // is at its newest message, and no chip offers to go there
         const note = page.locator('#chat-privacy-hint');
-        await expect(note).toHaveText('Public room. Messages are checked by a third-party profanity filter before sending (switch it off in Settings).');
+        await expect(note).toHaveText('Public room: anyone can read it. What you write is checked for rude words by another site first. You can switch that off in the chat\'s settings.');
         expect(await note.evaluate(n => [n.parentElement.id, n.nextElementSibling === null, getComputedStyle(n).textAlign, Object.keys(SkateSettings.get('chatPublicSeen')).length])).toEqual(['chat-messages', true, 'center', 1]);
         await expect.poll(gap).toBeLessThan(4);
         await expect(chip).toBeHidden();
@@ -333,7 +333,7 @@ test.describe('a conversation: its bar and its messages (v4.0)', () => {
         await expect(note).toHaveCount(0);
         await toList(page);
         await openConv(page, 'group', rooms.leisure);
-        await expect(note).toHaveText(/^Public room\. Messages are checked/);
+        await expect(note).toHaveText(/^Public room: anyone can read it\. What you write is checked/);
         // a group of her own, and a private conversation, have none (the line under the name says "Private group", "Private")
         const crew = await page.evaluate(async () => (await SkateChat.createGroup({ name: 'Rink crew' })).groupId);
         await openConv(page, 'group', crew);

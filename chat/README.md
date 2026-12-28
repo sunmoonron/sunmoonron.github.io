@@ -11,9 +11,10 @@ same code with nothing of that app in it.
 
 - `sealed-chat.js` the one file a page includes. It loads the rest.
 - `core/` the engine: relays (`pool.js`), sealing (`seal.js`), the word filter and proof of work (`guard.js`), what is
-  kept beside the saved chat (`store.js`), catching up (`sync.js`), and the chat itself (`engine.js`). No DOM.
-- `ui/` the interface: one view (`view.js`), its stylesheet (`chat.css`), and the small kit of menus, sheets and notices
-  it draws with (`kit.js`).
+  kept beside the saved chat (`store.js`), catching up (`sync.js`), keys two people can both make (`meet.js`), and the
+  chat itself (`engine.js`). No DOM.
+- `ui/` the interface: one view (`view.js`), its stylesheet (`chat.css`), the small kit of menus, sheets and notices it
+  draws with (`kit.js`), and QR codes (`qr.js`).
 - `demo.html`, `demo.js` the page above.
 
 ## Putting it on a page
@@ -66,7 +67,7 @@ one of its own if your page says nothing.
 | `storage` | what everything kept on the device is named after, or the names one by one | the app's id |
 | `settings` | `{ get, set, note, onChange, formatWhen, formatTime }`, to keep the chat's settings with yours | its own store |
 | `toast`, `onUnread`, `title`, `onOpen`, `onError`, `immersive` | your page's side of it: show a notice, hear how much is new, bring the chat on screen, hear of a file that would not load, a conversation opened or left | the chat's own, or nothing |
-| `links` | `false`: the page's address is not looked at for group invites (`#i=…`, `#j=…`) | on |
+| `links` | `false`: the page's address is not looked at for invites (`#i=…`, `#j=…`, `#c=…`), a person's own link (`#u=…`) or a device's (`#link=…`) | on |
 | `base`, `lib` | where this folder is, and the NostrTools bundle | beside `sealed-chat.js` |
 
 The rest of what the engine takes (`mailbox`, `ns`, `listing`, `pow`, `inbox`, `legacyUntil`, `backup` and so on) is
@@ -147,6 +148,26 @@ read the old way, by time window.
 
 Boxes the main relay has not acknowledged wait in an outbox on the device and are sent again until it has them.
 
+## Meeting points
+
+Three things two devices can do with nothing but the shared mailbox and something they both know. One side seals a box
+under a key made from that something; the other makes the same key and finds the box among everyone else's while reading
+the mailbox a page at a time, as every device does. To a relay it is one more box, and picking it up asks for nothing in
+particular, so **no relay can tell that an invite was used, or by whom**.
+
+- **An invite code** (`XXXX-XXXX-XXXX`, or a link `#c=…` holding it) leads to a group's key without containing it: 60
+  random bits, stretched (PBKDF2-SHA-256, 200,000 rounds) into the key of one box. The box carries an end of its own (a
+  day, a week, four weeks), can be deleted early by either side, and is deleted after one use if it was made for one
+  person. A plain invite link (`#i=…`) holds the group's key itself, so whoever ever sees it can join for good.
+- **A second device** (`#link=…`, shown as a QR code): 32 random bytes. What waits under them is a backup, for ten
+  minutes, on the main relay alone, and it is deleted once it has been used. From then on the devices keep each other in
+  step with private messages to themselves: a group joined, made or left, a room gone into or out of.
+- **A room from its name**: both sides hash the same words, or the same thing on the page (the skating app: a rink), into
+  a room's key. Nothing is created, listed or announced. Anyone who knows or guesses the words can read it.
+
+From the page: `chat.engine.openRoom({ key, name, emoji, ttl })` opens the room of something on it (`ttl` in seconds:
+3600, 86400 or 604800, after which what was said there is gone).
+
 ## On the device
 
 - The chat key, group secrets and recent messages are in the page's `localStorage` (names set by `storage` in the
@@ -188,10 +209,11 @@ a form an older app drops without showing anything.**
 | a poll | `{ type: 'poll', text: 'Poll: …', poll: { q, opts, multi } }` (older apps show the text) |
 | a card the host owns | `{ type: '<host type>', text, data }`; the host registers what `data` may hold |
 | a reaction | `{ type: 'react', to, e: '<emoji on the palette>', on }` |
-| an edit, a vote, "I'm going", a pin, a timer, a photo part in a group, an invite, a group moving to a new key | `{ type: 'react', e: '<a word, not on the palette>', <word>: 1, … }`: older apps drop a reaction they do not know |
+| an edit, a vote, "I'm going", a pin, a timer, a photo part in a group, an invite, a group moving to a new key, a note to one's own devices (`sync`) | `{ type: 'react', e: '<a word, not on the palette>', <word>: 1, … }`: older apps drop a reaction they do not know |
 | an unsend | `{ type: 'delete', to }`, then deletion requests (NIP-09) for the boxes, signed by their own one-time keys |
 | a photo | parts `{ type: 'attach', id, part, of, mime, data }` in the second mailbox, then `{ type: 'image', id, mid }` |
 | a group's public listing | kind 30142, addressable, signed by a key made for that listing, with 20 bits of work |
+| what waits at a meeting point | a group box under the key made from the code: `{ type: 'code', secret, name, by, exp, once }`, or parts `{ type: 'link', part, of, exp, d }`. No older app has the key |
 
 Things that must never change for an app that is already in use, because they enter a key, a hash or a stored id:
 the two mailbox keys, the labels inside `core/seal.js` (they come from `ns` in the options), the size buckets, how a

@@ -325,12 +325,12 @@ test.describe('chat v4.0, nothing is lost', () => {
 
         // 45 strangers, ten long messages each: every one of them still waits, and together they stay within the budget
         const crowd = Array.from({ length: 45 }, (_, i) => person(`Stranger ${i}`));
-        for (let k = 0; k < 10; k++) crowd.forEach((p, i) => T.dm(w, p, A, { type: 'chat', text: `${k} `.padEnd(480, 'y') }, NOW_S - 300 + k * 50 + i));
+        for (let k = 0; k < 10; k++) crowd.forEach((p, i) => T.dm(w, p, A, { type: 'chat', text: `${k} `.padEnd(480, 'y') }, NOW_S - 900 + k * 50 + i));   // (all of them in the past: a time to come is brought back to now, and two of those would stand in the order they came)
         // (counted: the newest are read first, so the last of them being here says nothing of the others)
         await expect.poll(async () => a.page.evaluate((pks) => pks.filter(pk => (SkateChat.getState().dmThreads[pk]?.messages || []).some(m => m.text.startsWith('9 '))).length, crowd.map(p => p.pk)), { timeout: 60000 }).toBe(45);
         const pending = await a.page.evaluate(() => Object.values(SkateChat.getState().dmThreads).filter(t => t.request && !t.accepted).map(t => t.messages.map(m => m.text)));
         expect(pending).toHaveLength(45);
-        expect(pending.every(msgs => msgs.length >= 1 && msgs[msgs.length - 1].startsWith('9 '))).toBe(true);      // the newest of each is kept
+        expect(pending.map(msgs => msgs.map(t => t[0]).join('')).filter(kept => !kept.endsWith('9'))).toEqual([]);      // the newest of each is kept
         expect(pending.flat().reduce((n, text) => n + text.length + 200, 0)).toBeLessThanOrEqual(200000);
         // one of them is accepted: what the budget had let go of their messages comes back too
         await a.page.evaluate((pk) => SkateChat.acceptRequest(pk), crowd[7].pk);
@@ -806,7 +806,10 @@ test.describe('chat v4.0, nothing is lost', () => {
         await m.page.evaluate(() => { SkateNostr.publish = async () => false; });     // nothing this tab sends reaches a relay
         const first = await m.page.evaluate(([gid, pk]) => SkateChat.removeMembers(gid, [pk]).then(() => 'done', (e) => e.message), [made.gid, Y.pk]);
         expect(first).toContain('did not confirm');
-        const tried = (await m.stored()).groups[made.gid].pendingRemove.gid;
+        // (polled: the other tab may save in the very same moment, over it. The first tab sees that and writes it again)
+        const kept = async () => (await m.stored()).groups[made.gid]?.pendingRemove?.gid || null;
+        await expect.poll(kept, { timeout: 10000 }).not.toBe(null);
+        const tried = await kept();
         await expect.poll(() => m2.page.evaluate((gid) => SkateChat.getState().groups[gid]?.pendingRemove?.gid || null, made.gid), { timeout: 15000 }).toBe(tried);
         await tick();
         expect(await m2.page.evaluate(([gid, pk]) => SkateChat.removeMembers(gid, [pk]), [made.gid, Y.pk])).toMatchObject({ groupId: tried, removed: 1 });
@@ -1156,11 +1159,10 @@ test.describe('chat v4.0, what only one device knows, and times', () => {
         const w = world(), A = person('Ann'), V = person('Vis');
         const a = await device(browser, w, A);                          // the phone the group was made on
         const made = await a.page.evaluate(async () => { const r = await SkateChat.createGroup({ name: 'Open ice', listed: true }); await r.listing; return r.groupId; });
-        // her new phone: the same key, and nothing else. She finds her group in New and joins it like anyone
+        // her new phone: the same key, and nothing else. (v4.2: the note the first phone left brings the group here by itself)
         const n = await device(browser, w, A);
         const rows = await n.page.evaluate(() => SkateChat.fetchListings());
-        expect(rows.map(r => [r.name, r.joined, !!r.mine])).toEqual([['Open ice', false, false]]);
-        await n.page.evaluate((l) => SkateChat.joinListed(l), rows[0]);
+        expect(rows.map(r => [r.name, r.joined, !!r.mine])).toEqual([['Open ice', true, true]]);
         // the listing is signed with a key that only her own chat key makes: this phone knows the group as hers
         const mine = () => n.page.evaluate((gid) => { const x = SkateChat.getState().groups[gid]; return [x.owner, !!x.listed, !!x.listedBy, SkateChat.ownerOf(gid)]; }, made);
         await expect.poll(mine, { timeout: 20000 }).toEqual([A.pk, true, true, A.pk]);
@@ -1644,6 +1646,7 @@ test.describe('chat v4.0, who is believed, and the small things', () => {
         // in New, Vis taps Join on the second of the two rows: that is the group he is in
         await v.app.view('chats');
         await v.page.click('#btn-discover');
+        await v.page.click('[data-fold="find"]');
         const cards = v.page.locator('#discover-public .public-group-card');
         await expect(cards).toHaveCount(2, { timeout: 20000 });
         await cards.nth(1).locator('[data-list-join]').click();

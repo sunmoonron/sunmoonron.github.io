@@ -173,6 +173,27 @@ test.describe('the chat\'s own menus, sheets and notices', () => {
         expect(await page.evaluate(() => window.__dismissed)).toEqual(['poll-modal', 'poll-modal']);
     });
 
+    test('a sheet opened from another lies over it, whatever their order on the page, and Escape puts the one on top away (v4.2)', async ({ page, context }) => {
+        await open(page, context);
+        await page.evaluate(() => {
+            const K = SealedChat.kit;
+            K.layer().insertAdjacentHTML('beforeend', ['one', 'two', 'three'].map(n => `<div class="modal-overlay sc-sheet hidden" id="${n}"><div class="sc-sheet-box"><div class="sc-sheet-h"><h3>${n}</h3></div><button type="button">${n}</button></div></div>`).join(''));
+            K.Modal.open('three');
+        });
+        const top = () => page.evaluate(() => { const e = document.elementFromPoint(innerWidth / 2, innerHeight - 4) || document.body, m = e.closest('.modal-overlay'); return m && m.id; });
+        const act = (what, id) => page.evaluate(([w, i]) => { SealedChat.kit.Modal[w](i); }, [what, id]);
+        expect(await top()).toBe('three');
+        await act('open', 'one'); expect(await top()).toBe('one');
+        await act('open', 'two'); expect(await top()).toBe('two');
+        // one from the middle goes, and another is opened over the rest
+        await act('close', 'one'); expect(await top()).toBe('two');
+        await act('open', 'one'); expect(await top()).toBe('one');
+        for (const next of ['two', 'three', null]) { expect(await page.evaluate(() => SealedChat.kit.handleEscape())).toBe(true); expect(await top()).toBe(next); }
+        // and alone again it stands where a sheet always stood
+        await act('open', 'two');
+        expect(await page.locator('#two').evaluate(m => getComputedStyle(m).zIndex)).toBe('10');
+    });
+
     test('a photo opens large only when it is a picture this app made (a data: image), with Save and Close', async ({ page, context }) => {
         await open(page, context);
         const src = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 40, 30); return c.toDataURL('image/png'); });

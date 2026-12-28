@@ -43,7 +43,8 @@
  *   onUnread(n), title(n)   how much is new, whenever that changes
  *   onOpen(kind, id)   a notification was clicked: bring the chat on screen (the conversation is opened by itself)
  *   immersive(on)      a conversation was opened, or left
- *   links              false: the page's address is not looked at for invites (default: #i=… and #j=… are)
+ *   links              false: the page's address is not looked at for invites, a person's own link or a device's
+ *                      (default: #i=…, #j=…, #c=…, #u=… and #link=… are)
  *   base               where core/ and ui/ are (default: beside this file)
  *   lib                the NostrTools bundle (default: ../assets/js/nostr.bundle.js from there; not fetched where the
  *                      page has NostrTools already)
@@ -60,7 +61,7 @@
     const HERE = (doc.currentScript && doc.currentScript.src) || '';
     const dirOf = (u) => String(u).split(/[?#]/)[0].replace(/[^/]*$/, '');
     const QUERY = (/\?[^#]*/.exec(HERE) || [''])[0];
-    const CORE = ['core/store.js', 'core/sync.js', 'core/guard.js', 'core/pool.js', 'core/seal.js', 'core/engine.js', 'ui/kit.js', 'ui/view.js'];
+    const CORE = ['core/store.js', 'core/sync.js', 'core/guard.js', 'core/pool.js', 'core/seal.js', 'core/meet.js', 'core/engine.js', 'ui/kit.js', 'ui/qr.js', 'ui/view.js'];
     const SHEET = 'ui/chat.css';
     /** The options the engine's configuration takes as they are (core/engine.js, core/pool.js, core/guard.js, core/seal.js). */
     const PASSED = ['app', 'appName', 'mark', 'mailbox', 'rooms', 'names', 'reactions', 'legacyUntil', 'listing', 'pow', 'powWorker', 'words', 'inviteBase', 'siteUrl', 'inbox', 'backup', 'state', 'onStart', 'extend', 'globals'];

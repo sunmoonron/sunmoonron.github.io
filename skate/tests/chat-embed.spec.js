@@ -39,7 +39,7 @@ test.describe('the chat from one file, on any page (v4.1)', () => {
         await a.open(); await b.open();
         await up(a.page); await up(b.page);
         // the chat's files once each, all under the number the page gave the one file, and the shared library beside them
-        for (const f of ['core/store.js', 'core/sync.js', 'core/guard.js', 'core/pool.js', 'core/seal.js', 'core/engine.js', 'ui/kit.js', 'ui/view.js', 'ui/chat.css']) expect(a.asked.filter(x => x === `/chat/${f}?v=7`), f).toHaveLength(1);
+        for (const f of ['core/store.js', 'core/sync.js', 'core/guard.js', 'core/pool.js', 'core/seal.js', 'core/meet.js', 'core/engine.js', 'ui/kit.js', 'ui/qr.js', 'ui/view.js', 'ui/chat.css']) expect(a.asked.filter(x => x === `/chat/${f}?v=7`), f).toHaveLength(1);
         expect(a.asked.filter(x => x.startsWith('/assets/js/nostr.bundle.js')).length).toBeGreaterThanOrEqual(1);
         expect(a.asked.filter(x => x.startsWith('/skate/'))).toEqual([]);
         // the room it named is there, without being looked for; no relay but the public ones is dialled

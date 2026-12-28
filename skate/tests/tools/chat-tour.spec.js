@@ -265,6 +265,18 @@ test.describe('chat tour', () => {
         await menuRow('Invite').first().click();
         await snap('invite-people');
         await page.click('#btn-invite-pick-close');
+        // ... v4.2: a code that ends by itself (made, and among those that still work), the group's link to scan
+        await page.click('#btn-chat-menu');
+        await menuRow('Invite with a code').click();
+        await snap('code-form');
+        await page.click('#btn-code-make');
+        await expect(page.locator('#code-new')).toBeVisible({ timeout: 20000 });
+        await snap('code-made');
+        await page.click('#btn-code-close');
+        await page.click('#btn-chat-menu');
+        await menuRow('Show QR code').click();
+        await snap('group-qr');
+        await page.click('#btn-chat-qr-close');
         await page.click('#btn-chat-menu');
         await menuRow('Make a poll').click();
         await page.fill('#poll-q', 'Which rink Saturday?');
@@ -272,12 +284,30 @@ test.describe('chat tour', () => {
         await page.click('#btn-poll-close');
         await back();
 
-        // 10. New
+        // 10. New: each of its rows open; a group just made, with nobody in it yet; a link's cards in a message
         await page.click('#btn-discover');
-        await snap('new-conversation');
-        await page.locator('#discover-modal .sc-sheet-box').evaluate(m => { m.scrollTop = m.scrollHeight; });
-        await snap('new-conversation-2');
-        await page.click('#btn-discover-close');
+        await snap('new-group');
+        for (const fold of ['join', 'find', 'name']) { await page.click(`#new-folds [data-fold="${fold}"]`); await snap(`new-${fold}`); }
+        await page.click('#new-folds [data-fold="group"]');
+        await page.fill('#group-name-input', 'Sunday crew');
+        await page.click('#btn-create-group');
+        await expect(page.locator('.sc-bring')).toBeVisible({ timeout: 15000 });
+        await snap('group-empty');
+        await back();
+        const links = await page.evaluate(async () => { const g = Object.values(SkateChat.getState().privateGroups).find(x => x.name === 'Rink crew'), base = SkateChat.getMyLink().split('#')[0]; return { group: SkateChat.getInviteInfo(g.id).url, code: SkateChat.listInviteCodes(g.id)[0].url, base }; });
+        put(S.dm(Ben.sk, Ben.pk, Ann.pk, { type: 'chat', text: `This gets you in: ${links.code} and write to Cal, she drives: ${links.base}#u=${Cal.pk}.${Buffer.from('Cal').toString('base64')}`, fromName: 'Ben', toName: 'Ann' }, { at: T0 - 30 }));
+        await openConv('dm', Ben.pk);
+        await expect(page.locator('#chat-messages .gcard')).toHaveCount(2, { timeout: 15000 });
+        await bottom();
+        await snap('link-cards');
+        await back();
+
+        // ... the chat of a rink, from a session's own menu
+        await app.view('programs');
+        await page.evaluate(() => SkateApp.Actions.rinkChat(SkateApp.S.programs.find(p => p.LocationName === 'Beta Park Rink')));
+        await expect(page.locator('#chats-convo-mode')).toBeVisible();
+        await snap('rink-chat');
+        await back();
 
         // 11. Settings: the community part
         await page.evaluate(() => SkateApp.Actions.openSettings && SkateApp.Actions.openSettings());
@@ -289,8 +319,22 @@ test.describe('chat tour', () => {
         await app.view('chats');
         await page.click('#btn-chat-settings');
         await snap('chat-settings');
-        await shut();
+        await page.locator('#chat-settings-modal .sc-sheet-box').evaluate(m => { m.scrollTop = m.scrollHeight; });
+        await snap('chat-settings-2');
+        await page.click('#btn-set-link');
+        await snap('your-link');
+        await page.click('#btn-chat-qr-close');
+        await page.click('#btn-chat-settings');
+        await page.click('#btn-set-move');
+        await expect(page.locator('#link-picture svg, #link-picture img, #link-picture canvas')).toBeVisible({ timeout: 20000 });
+        await snap('move-old-phone');
+        await page.click('#btn-link-no');
+        // (what the new one says, with the answer made up: the walk has one device)
+        await page.evaluate(() => { SkateChat.linkPeek = async () => ({ name: 'Ann', groups: ['Rink crew', 'Sunday crew'], same: false, mine: true }); SkateApp.Actions.showInvite({ mode: 'link', text: 'x'.repeat(43) }); });
+        await expect(page.locator('#btn-link-yes')).toBeVisible({ timeout: 15000 });
+        await snap('move-new-phone');
+        await page.click('#btn-link-no');
         if (await page.locator('#btn-hello-change').isVisible()) { await page.click('#btn-hello-change'); await snap('first-visit-change'); await page.click('#btn-hello-cancel'); }
-        expect(n).toBeGreaterThanOrEqual(phone ? 32 : 33);
+        expect(n).toBeGreaterThanOrEqual(phone ? 44 : 45);
     });
 });

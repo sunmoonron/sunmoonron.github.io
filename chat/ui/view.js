@@ -76,7 +76,9 @@
  *                booted()         is it up right now
  *                reveal()         the chat's section comes back on, if the reader had switched it off
  *                open()           the chat's panel comes on screen
- *                onScreen()       is the chat's panel the one on screen
+ *                onScreen()       can the chat's panel be seen
+ *                inFront()        v4.2, optional: is it the screen in front, rather than a column beside the page's own
+ *                                 things? (Escape leaves a conversation only then.) Left out: whenever it can be seen
  *                unread(n)        the unread total, for the page's own badges
  *                clearHash()      the page's address lets go of the invite it carried
  *                immersive(on)    v4.0, optional: a conversation is open (true) or was left (false). A host with
@@ -119,6 +121,7 @@
                     </div>
                     <!-- Filter chips: generated from the labels the host hands over (options.labels.filters) -->
                     <div class="sc-chips" id="chat-filters"></div>
+                    <div class="chat-netbar hidden" id="chat-listbar" role="status"></div>
                     <ul class="conversation-list" id="conversation-list"></ul>
                     <div class="sc-toast-slot" id="chat-list-toasts"></div>
                     <button class="sc-fab" id="btn-discover" type="button">${I('plus')}New</button>
@@ -155,12 +158,9 @@
                         <button class="chat-pin-main" id="btn-pin-jump" type="button" title="Show the pinned message">${I('pin')}<span class="sc-clip"><b>Pinned</b><span id="chat-pin-text"></span> <span class="chat-pin-until" id="chat-pin-until"></span></span></button>
                         <button class="sc-ib" id="btn-pin-x" type="button" title="Unpin" aria-label="Unpin">${I('x')}</button>
                     </div>
-                    <div class="chat-netbar hidden" id="chat-netbar" role="status">Offline: reconnecting to the relays. Messages you send now go out as soon as one is back.</div>
-
-                    <div class="members-bar hidden" id="members-bar">
-                        <span class="members-hint" title="Tap a member to message or block them">Members</span>
-                        <div id="members-list"></div>
-                    </div>
+                    <!-- one slim line: messages are being fetched, or there is no connection (paintLine). v4.2: who is in it is no
+                         longer a bar on every screen: it is in the sheet the name above opens -->
+                    <div class="chat-netbar hidden" id="chat-netbar" role="status"></div>
 
                     <!-- v4.0: the thread, and the way back to its newest message: a six-sided chip of ice, inside the thread's own
                          box, so it can never sit on the message box. (Who can read a public room is said once, as a note at the
@@ -236,32 +236,105 @@
     <div class="modal-overlay sc-sheet hidden" id="discover-modal">
         <div class="sc-sheet-box">
             <div class="sc-sheet-h">
-                <h3>New conversation</h3>
+                <h3>New</h3>
                 <button class="sc-ib" id="btn-discover-close" type="button" aria-label="Close">${I('x')}</button>
             </div>
-            <h4 class="sc-label">Public rooms</h4>
-            <div id="discover-rooms"></div>
-            <hr class="sc-hr">
-            <h4 class="sc-label">Create a group</h4>
-            <div class="create-group-card">
-                <input type="text" class="sc-input" id="group-name-input" placeholder="Group name" aria-label="Group name" maxlength="40">
-                <div class="sc-seg group-vis" id="group-vis" role="radiogroup" aria-label="Who can join">
-                    <button type="button" data-gvis="private" class="active" role="radio" aria-checked="true">🔒 Private</button>
-                    <button type="button" data-gvis="public" role="radio" aria-checked="false">🌐 Public</button>
+            <!-- v4.2: rows that open in place, one at a time (openFold), where there was one long page of everything -->
+            <div class="sc-group" id="new-folds">
+                <button class="sc-item sc-fold" type="button" data-fold="group" aria-expanded="true" aria-controls="fold-group"><span class="sc-item-l">New group</span>${I('down')}</button>
+                <div class="sc-form create-group-card" id="fold-group">
+                    <input type="text" class="sc-input" id="group-name-input" placeholder="Group name" aria-label="Group name" maxlength="40">
+                    <div class="sc-choice group-vis" id="group-vis" role="radiogroup" aria-label="Who can join">
+                        <button type="button" data-gvis="private" class="active" role="radio" aria-checked="true"><span class="sc-item-l">Private<small>Only people you invite can read it</small></span>${I('check')}</button>
+                        <button type="button" data-gvis="public" role="radio" aria-checked="false"><span class="sc-item-l">Public<small>Listed for anyone to find, read and join. Nobody moderates it</small></span>${I('check')}</button>
+                    </div>
+                    <input type="text" class="sc-input" id="group-password-input" placeholder="Password (optional)" aria-label="Password (optional)" autocomplete="off">
+                    <button class="sc-btn sc-btn-p sc-btn-wide" id="btn-create-group" type="button">Create group</button>
                 </div>
-                <input type="text" class="sc-input" id="group-password-input" placeholder="Password (optional)" aria-label="Password (optional)" autocomplete="off">
-                <p class="sc-hint" id="group-vis-hint">Private: only people you invite, or send the link to, can join. With a password, the link alone will not get anyone in.</p>
-                <button class="sc-btn sc-btn-p sc-btn-wide" id="btn-create-group" type="button">Create group</button>
+                <button class="sc-item sc-fold" type="button" data-fold="join" aria-expanded="false" aria-controls="fold-join"><span class="sc-item-l">Join with a link or a code</span>${I('down')}</button>
+                <div class="sc-form hidden" id="fold-join">
+                    <input type="text" class="sc-input" id="join-link-input" placeholder="Paste a link, or type a code" aria-label="Invite link or code" autocomplete="off" autocapitalize="characters" spellcheck="false">
+                    <button class="sc-btn sc-btn-p sc-btn-wide" id="btn-join-link" type="button">Join</button>
+                </div>
+                <button class="sc-item sc-fold" type="button" data-fold="find" aria-expanded="false" aria-controls="fold-find"><span class="sc-item-l">Find rooms and public groups</span>${I('down')}</button>
+                <div class="sc-form hidden" id="fold-find">
+                    <div id="discover-rooms"></div>
+                    <h4 class="sc-label">Public groups</h4>
+                    <p class="sc-hint public-disclaimer">Made by people here and open to anyone. Nobody moderates them. ✕ hides one on this device.</p>
+                    <div id="discover-public"></div>
+                </div>
+                <button class="sc-item sc-fold" type="button" data-fold="name" aria-expanded="false" aria-controls="fold-name"><span class="sc-item-l">Open a room by its name</span>${I('down')}</button>
+                <div class="sc-form hidden" id="fold-name">
+                    <p class="sc-hint">Everyone who types the same words lands in the same room. Anyone who guesses them can read it.</p>
+                    <input type="text" class="sc-input" id="room-name-input" placeholder="A few words you all know" aria-label="The room's name" maxlength="40" autocomplete="off">
+                    <button class="sc-btn sc-btn-p sc-btn-wide" id="btn-open-room" type="button">Open</button>
+                </div>
             </div>
-            <hr class="sc-hr">
-            <h4 class="sc-label">Public groups</h4>
-            <p class="sc-hint public-disclaimer">Made by people using the app and listed for anyone to join. Nobody moderates them: anyone can join and read everything posted there. ✕ hides one on this device.</p>
-            <div id="discover-public"></div>
-            <hr class="sc-hr">
-            <h4 class="sc-label">Join with an invite link</h4>
-            <div class="settings-inline">
-                <input type="text" id="join-link-input" placeholder="Paste an invite link…" aria-label="Invite link">
-                <button class="btn-primary" id="btn-join-link" type="button">Join</button>
+        </div>
+    </div>
+`,
+        // v4.2: a link as a code to scan, with the link itself to copy (a group's, or one's own)
+        `
+    <div class="modal-overlay sc-sheet hidden" id="chat-qr-modal">
+        <div class="sc-sheet-box">
+            <div class="sc-sheet-h">
+                <h3 id="chat-qr-title"></h3>
+                <button class="sc-ib" id="btn-chat-qr-close" type="button" aria-label="Close">${I('x')}</button>
+            </div>
+            <div class="sc-qr-box" id="chat-qr-picture"></div>
+            <p class="sc-hint" id="chat-qr-words"></p>
+            <button class="sc-btn sc-btn-p sc-btn-wide" id="btn-chat-qr-copy" type="button">Copy the link</button>
+        </div>
+    </div>
+`,
+        // v4.2: invite codes: they end by themselves, and can be ended
+        `
+    <div class="modal-overlay sc-sheet hidden" id="code-modal">
+        <div class="sc-sheet-box">
+            <div class="sc-sheet-h">
+                <h3>Invite with a code</h3>
+                <button class="sc-ib" id="btn-code-close" type="button" aria-label="Close">${I('x')}</button>
+            </div>
+            <div class="sc-code-new hidden" id="code-new">
+                <p class="sc-code" id="code-text"></p>
+                <p class="sc-hint" id="code-words"></p>
+                <div class="sc-pair">
+                    <button class="sc-btn sc-btn-p" id="btn-code-copy" type="button">Copy the link</button>
+                    <button class="sc-btn" id="btn-code-qr" type="button">Show QR code</button>
+                </div>
+            </div>
+            <div id="code-form">
+                <p class="sc-hint">A code stops working by itself. The group's own link never does, so use a code when you are less sure who will see it.</p>
+                <h4 class="sc-label" id="code-days-label">It works for</h4>
+                <div class="sc-seg" id="code-days" role="radiogroup" aria-labelledby="code-days-label">
+                    <button type="button" role="radio" data-days="1" aria-checked="false">1 day</button>
+                    <button type="button" role="radio" data-days="7" class="active" aria-checked="true">1 week</button>
+                    <button type="button" role="radio" data-days="28" aria-checked="false">4 weeks</button>
+                </div>
+                <label class="sc-check"><input type="checkbox" id="code-once"><span>Good for one person only</span></label>
+                <button class="sc-btn sc-btn-p sc-btn-wide" id="btn-code-make" type="button">Make a code</button>
+            </div>
+            <div class="hidden" id="code-live">
+                <h4 class="sc-label">Codes that still work</h4>
+                <div class="sc-group" id="code-list"></div>
+            </div>
+        </div>
+    </div>
+`,
+        // v4.2: one's chats on another device: the code on the one that has them, and what the other one says it found
+        `
+    <div class="modal-overlay sc-sheet hidden" id="link-modal">
+        <div class="sc-sheet-box">
+            <div class="sc-sheet-h">
+                <h3 id="link-title">Move to a new phone</h3>
+                <button class="sc-ib" id="btn-link-close" type="button" aria-label="Close">${I('x')}</button>
+            </div>
+            <div class="sc-qr-box hidden" id="link-picture"></div>
+            <p id="link-words" role="status"></p>
+            <p class="sc-hint" id="link-hint"></p>
+            <div class="sc-pair">
+                <button class="sc-btn sc-btn-p hidden" id="btn-link-yes" type="button"></button>
+                <button class="sc-btn" id="btn-link-no" type="button"></button>
             </div>
         </div>
     </div>
@@ -371,6 +444,27 @@
                         <button type="button" role="radio" data-size="xl">Larger</button>
                     </span>
                 </div>
+                <!-- v4.2: the rest of the chat's own settings -->
+                <div class="sc-item sc-flat hidden" id="set-notify-row">
+                    <span class="sc-item-l" id="set-notify-label">Notifications<small>When you are written to or mentioned, while this page is open behind others</small></span>
+                    <button class="sc-switch" id="set-notify" type="button" role="switch" aria-checked="false" aria-labelledby="set-notify-label"></button>
+                </div>
+            </div>
+            <div class="sc-group">
+                <button class="sc-item" id="btn-set-link" type="button"><span class="sc-item-l">Your link<small>Whoever opens it can write to you. The first message waits in Pending</small></span>${I('next')}</button>
+                <button class="sc-item" id="btn-set-move" type="button"><span class="sc-item-l">Move to a new phone<small>Shows a code to scan with it. Groups you join later follow you to every device</small></span>${I('next')}</button>
+            </div>
+            <div class="sc-group">
+                <button class="sc-item sc-fold" type="button" data-fold="blocked" aria-expanded="false" aria-controls="fold-blocked"><span class="sc-item-l">Blocked people</span>${I('down')}</button>
+                <div class="sc-form sc-rows hidden" id="fold-blocked"></div>
+                <button class="sc-item sc-fold" type="button" data-fold="hidden" aria-expanded="false" aria-controls="fold-hidden"><span class="sc-item-l">Hidden groups</span>${I('down')}</button>
+                <div class="sc-form sc-rows hidden" id="fold-hidden"></div>
+            </div>
+            <div class="sc-group hidden" id="set-filter-row">
+                <div class="sc-item sc-flat">
+                    <span class="sc-item-l" id="set-filter-label">Word filter in public rooms<small>Has another site check what you write there for rude words first. Never your private chats</small></span>
+                    <button class="sc-switch" id="set-filter" type="button" role="switch" aria-checked="true" aria-labelledby="set-filter-label"></button>
+                </div>
             </div>
         </div>
     </div>
@@ -387,7 +481,7 @@
         retry: { label: 'Try again' }, discard: { label: 'Delete', danger: true }, unsend: { label: 'Unsend', danger: true },
         message: { label: 'Message {name}' }, blockUser: { label: 'Block {name}', danger: true }, unblockUser: { label: 'Unblock {name}' },
         notifs: { label: 'Notifications: {when}' }, makePoll: { label: 'Make a poll' }, searchChat: { label: 'Search this chat' },
-        invitePeople: { label: 'Invite people' }, removePeople: { label: 'Remove people', danger: true },
+        invitePeople: { label: 'Invite people' }, inviteCode: { label: 'Invite with a code' }, showQr: { label: 'Show QR code' }, removePeople: { label: 'Remove people', danger: true },
         disappearing: { label: 'Disappearing messages: {when}' }, copyInvite: { label: 'Copy invite link' }, rename: { label: 'Rename group' },
         unlist: { label: 'Take off the public list' }, clearHistory: { label: 'Clear history on this device' },
         leaveGroup: { label: 'Leave group', danger: true }, leaveRoom: { label: 'Leave room', danger: true },
@@ -395,7 +489,7 @@
     };
     const FILTERS = [
         { id: 'all', label: 'All' }, { id: 'groups', label: 'Groups', badgeId: 'cf-groups-badge' }, { id: 'dms', label: 'Private', badgeId: 'cf-dms-badge' },
-        { id: 'muted', label: 'Muted', chipId: 'cf-muted', dynamic: true }, { id: 'pending', label: 'Pending', chipId: 'cf-pending', dynamic: true }
+        { id: 'muted', label: 'Blocked', chipId: 'cf-muted', dynamic: true }, { id: 'pending', label: 'Pending', chipId: 'cf-pending', dynamic: true }
     ];
 
     function mount(rootElement, options) {
@@ -492,6 +586,10 @@
         const onScreen = () => S.chatOpen && host.onScreen();
         const fromHtml = (html) => { const t = document.createElement('template'); t.innerHTML = html; return t.content.firstElementChild; };
 
+        const tickNow = () => (root.performance && root.performance.now ? root.performance.now() : Date.now());
+        const lineSince = tickNow();       // (see paintLine)
+        let offline = false, lineTimer = null;
+
         /* ================= Render ================= */
         const Render = {}, Actions = {};
         const redraw = () => { if (host.booted()) Render.chatUI(engine.getState()); };
@@ -578,6 +676,7 @@
             Render.activeChat(chatState);
             Render.discoverRooms(chatState);
             fullNote(chatState);
+            if (!S.caughtOnce) paintLine();
         };
         /**
          * seam: a "storage is full" notice. The engine will say when this device could not keep everything
@@ -665,7 +764,7 @@
             li.appendChild(el('button', { class: 'sc-row' + (end ? ' sc-is-unread' : ''), type: 'button' }, [
                 fromHtml(face),
                 el('span', { class: 'sc-row-main conv-info' }, [
-                    el('strong', { class: 'sc-row-name sc-clip' }, [c.name + (c.muted ? ' (muted)' : '')]),
+                    el('strong', { class: 'sc-row-name sc-clip' }, [c.name + (c.muted ? ' (blocked)' : '')]),
                     when,
                     el('span', { class: 'sc-row-prev sc-clip conv-preview' }, prev),
                     end ? el('span', { class: 'sc-row-end' }, [end]) : null
@@ -763,12 +862,12 @@
                 if (pendingN && f === 'all') frag.appendChild(pendingRow());
                 if (!shown.length) {
                     const li = el('li', { class: 'conv-empty' });
-                    if (f === 'muted') li.textContent = 'Nothing muted.';
+                    if (f === 'muted') li.textContent = 'Nobody is blocked.';
                     else if (f === 'dms') li.textContent = 'No DMs yet. Tap someone\'s name in any chat to message them.';
                     else {
                         li.append(
                             el('p', {}, ['No conversations yet.']),
-                            el('button', { class: 'sc-btn sc-btn-p sc-btn-s', type: 'button', onclick: () => Modal.open('discover-modal') }, ['Browse rooms'])
+                            el('button', { class: 'sc-btn sc-btn-p sc-btn-s', type: 'button', onclick: () => Actions.openNew('find') }, ['Browse rooms'])
                         );
                     }
                     frag.appendChild(li);
@@ -792,7 +891,7 @@
             $('cf-dms-badge').textContent = dUnread; $('cf-dms-badge').classList.toggle('hidden', !dUnread);
             const mutedThreads = all.filter(c => c.muted).length;
             $('cf-muted').classList.toggle('hidden', !mutedThreads && f !== 'muted');
-            $('cf-muted').textContent = `Muted${mutedThreads ? ` (${mutedThreads})` : ''}`;
+            $('cf-muted').textContent = `Blocked${mutedThreads ? ` (${mutedThreads})` : ''}`;
             // v3.46: the Pending tab shows up when something waits there
             $('cf-pending').classList.toggle('hidden', !pendingN && f !== 'pending');
             $('cf-pending').textContent = `Pending${pendingN ? ` (${pendingN})` : ''}`;
@@ -872,6 +971,7 @@
             $('chat-name-input').value = (host.booted() && engine.getState().myName) || '';
             $('chat-name-error').classList.add('hidden');
             paintTextSize();
+            paintSettings();
             Modal.open('chat-settings-modal');
         };
 
@@ -938,11 +1038,13 @@
          * (v3.54): see chat-v2.js groupLinks.
          */
         Render.groupCard = function (inv, i) {
-            const g = engine.groupOf(inv);
+            // v4.2: an invite code's link says nothing by itself (what it leads to is looked up when it is opened); a person's own link says whose it is
+            const g = inv.mode === 'code' ? { name: 'Invite to a group', kind: 'It ends by itself', mark: '#', tint: inv.code, go: 'Open' }
+                : inv.mode === 'user' ? { name: inv.name, kind: `Private message · ${tagOf(inv.pk)}`, tint: inv.pk, go: 'Write' } : engine.groupOf(inv);
             if (!g) return '';
-            const mark = g.name.split(/\s+/).map(w => Array.from(w)[0] || '').filter(ch => /[\p{L}\p{N}]/u.test(ch)).slice(0, 2).join('').toUpperCase() || '#';
-            const kind = (g.room ? 'Main room' : 'Group chat') + (g.joined ? ' · you are in it' : g.locked ? ' · needs a password' : '');
-            return `<div class="gcard" role="group" aria-label="${escapeHtml(`${g.name}. ${kind}`)}"><div class="gcard-top"><span class="gcard-mark sc-c${kit.tintOf(g.gid)}" aria-hidden="true">${escapeHtml(mark)}</span><span class="gcard-who"><strong class="gcard-name">${escapeHtml(g.name)}</strong><span class="gcard-kind">${kind}</span></span></div><button class="gcard-go${g.joined ? ' in' : ''}" type="button" data-gcard="${i}">${g.joined ? 'Open' : 'Join'}</button></div>`;
+            const mark = g.mark || g.name.split(/\s+/).map(w => Array.from(w)[0] || '').filter(ch => /[\p{L}\p{N}]/u.test(ch)).slice(0, 2).join('').toUpperCase() || '#';
+            const kind = escapeHtml(g.kind || (g.room ? 'Main room' : 'Group chat') + (g.joined ? ' · you are in it' : g.locked ? ' · needs a password' : ''));
+            return `<div class="gcard" role="group" aria-label="${escapeHtml(g.name)}. ${kind}"><div class="gcard-top"><span class="gcard-mark sc-c${kit.tintOf(g.tint || g.gid)}" aria-hidden="true">${escapeHtml(mark)}</span><span class="gcard-who"><strong class="gcard-name">${escapeHtml(g.name)}</strong><span class="gcard-kind">${kind}</span></span></div><button class="gcard-go${g.joined ? ' in' : ''}" type="button" data-gcard="${i}">${g.go || (g.joined ? 'Open' : 'Join')}</button></div>`;
         };
         /** What a message says in one short line (a reply chip, a quote). */
         function gistOf(m) {
@@ -1302,7 +1404,9 @@
                 lineAt = visible.findIndex(m => !m.mine && !m.system && !m.deleted && m.ts > unreadFrom);
                 if (lineAt <= 0) lineAt = -1;
             }
-            if (visible.length && conv && !conv.historyDone) {
+            // (v4.2: not over a group made today: nothing was said before "created the group")
+            const born = visible[0] && visible[0].system && / created the group$/.test(visible[0].text || '') && Date.now() - visible[0].ts < 86400000;
+            if (visible.length && conv && !conv.historyDone && !born) {
                 parts.push({ key: 'le', html: `<div class="load-earlier-wrap"><button class="load-earlier" type="button" data-load-earlier${conv.loadingOlder ? ' disabled' : ''}>${conv.loadingOlder ? 'Loading…' : escapeHtml(A('loadEarlier').label)}</button></div>` });
             }
             let prevDay = null, prevKey = null, prevTs = 0, floodOpenTo = -1;
@@ -1379,10 +1483,10 @@
             return `<div class="chat-msg system join-run" data-mid="${escapeHtml(run[0].id)}" title="${escapeHtml(run.map(m => m.text).join('\n'))}"><div class="bubble">${escapeHtml(bits.join(' · '))}</div></div>`;
         };
 
-        /** v4.0: one plain line under the name: who can read this, and whether what is said here goes away by itself. No ids, no "connected". */
+        /** v4.0: one plain line under the name: who can read this, and whether what is said here goes away by itself. No ids, no "connected". (v4.2: short enough to be one line on a phone, with a timer too) */
         function headerLine(kind, conv, timer, muted) {
-            const who = kind === 'dm' ? `Private${muted ? ' · muted' : ''}` : conv.isPublic ? 'Public room: anyone can read' : conv.listed ? 'Public group: anyone can join' : 'Private group';
-            return who + (timer ? ` · messages disappear after ${ttlLabel(timer)}` : '');
+            const who = kind === 'dm' ? `Private${muted ? ' · blocked' : ''}` : conv.isPublic ? `Public room${timer ? '' : ': anyone can read'}` : conv.listed ? `Public group${timer ? '' : ': anyone can join'}` : 'Private group';
+            return who + (timer ? ` · messages last ${ttlLabel(timer)}` : '');
         }
         /**
          * v4.0: who can read a public room, and that a third party checks what is posted there. It was a bar over the
@@ -1401,10 +1505,10 @@
             }
             const said = settings.get('remoteModeration'), cloud = said !== false && said !== null;
             const words = conv.listed
-                ? 'Public group: anyone can find it in New, join and read everything here. Nobody moderates it.' + (cloud ? ' Messages are checked by a third-party profanity filter before sending.' : '')
+                ? 'Public group: anyone can find it in New, join and read everything here. Nobody moderates it.' + (cloud ? ' What you write is checked for rude words by another site first.' : '')
                 // (null, v4.1: this app asks no outside filter at all, so there is nothing to say of one, or of a setting for it)
                 : said === null ? 'Public room: anyone can read what is said here.'
-                : cloud ? 'Public room. Messages are checked by a third-party profanity filter before sending (switch it off in Settings).' : 'Public room. On-device word filter only (the cloud check is off in Settings).';
+                : cloud ? 'Public room: anyone can read it. What you write is checked for rude words by another site first. You can switch that off in the chat\'s settings.' : 'Public room: anyone can read it. Rude words are looked for on this device only.';
             return { key: 'privacy', html: `<p class="chat-privacy-hint public" id="chat-privacy-hint">${escapeHtml(words)}</p>` };
         }
         /**
@@ -1456,22 +1560,21 @@
                 setHtml($('chat-face'), kit.avatar(id, conv.name, 'sc-av-s'));
                 setText($('chat-name'), conv.name || ANON);
                 setText($('chat-status-text'), headerLine('dm', conv, engine.ttlOf('dm', id), engine.Mutes.has(id)));
-                $('members-bar').classList.add('hidden');
                 visible = conv.messages || [];
                 empty = 'Start a private conversation. It reaches them even if they are offline now.';
             } else {
                 setHtml($('chat-face'), kit.avatar(id, conv.name || GROUP, conv.isPublic ? { square: true, glyph: conv.emoji || '💬', cls: 'sc-av-s' } : { square: true, cls: 'sc-av-s' }));
                 setText($('chat-name'), conv.name || GROUP);
-                setText($('chat-status-text'), headerLine('group', conv, conv.isPublic || shut ? 0 : engine.ttlOf('group', id)));
+                setText($('chat-status-text'), headerLine('group', conv, shut ? 0 : conv.isPublic ? conv.ttl || 0 : engine.ttlOf('group', id)));
                 visible = (conv.messages || []).filter(m => m.mine || !engine.Mutes.has(m.fromPubkey));
-                empty = 'No messages yet. Say hi.';
-                if (shut) $('members-bar').classList.add('hidden'); else Render.members(id);
+                empty = conv.isPublic && conv.ttl ? `Nothing here right now. What you write stays for ${ttlLabel(conv.ttl)}.` : 'No messages yet. Say hi.';
             }
             const ghosts = ghostsFor(convKey, visible, chatState);
             if (ghosts.length) visible = visible.concat(ghosts);
             if (msgs.classList.contains('is-dm') !== isDm) msgs.classList.toggle('is-dm', isDm);   // (a private conversation names nobody: its rules differ)
             const parts = visible.length ? renderThread(visible, isDm, conv, chatState, unreadFrom) : [{ key: 'empty', html: `<div class="chat-empty"><p>${empty}</p></div>` }];
             const note = privacyNote(isDm ? null : conv, convKey);
+            if (!isDm && !shut) { const bring = bringNote(conv, visible); if (bring) parts.push(bring); }
             if (note) parts.push(note);
             const held = heldRow();              // (the message that has the keyboard, if one has: see tabStops)
             paintThread(msgs, parts, nearBottom || fresh);
@@ -1523,7 +1626,6 @@
                 boxFor(convKey);           // v3.56 (however this conversation came to be open)
                 S.lastRenderedConv = convKey;
                 S.chatAtBottom = null;     // v3.49.1: where the reader is in this one is not known until they scroll
-                membersExpanded = false;   // fresh conversation → collapsed member bar
                 S.jumpBase = visible.length;
                 threadTo(msgs.scrollHeight);
                 // v3.45: with a "New messages" line, start from it (a little of what came before shows above it).
@@ -1564,50 +1666,26 @@
             if (chip.getAttribute('aria-label') !== label) { chip.setAttribute('aria-label', label); chip.title = label; }
         }
 
-        // Busy rooms were flooding the bar (and phones) with chips — show a
-        // couple, tuck the rest behind "+N more". Collapses again per convo.
-        let membersExpanded = false;
-        const MEMBERS_CAP = 2;
-
-        Render.members = function (groupId) {
-            const roster = engine.getRoster(groupId);
-            $('members-bar').classList.remove('hidden');
-            const ml = $('members-list');
-            // v3.48: remade only when what it shows changed. It was remade on every update, and in v3.47 every "here" or
-            // "bye" from anyone reordered it (online first, the latest first) or took a chip away and put it back: on a phone
-            // the two names in the bar kept flickering.
-            const sig = JSON.stringify([groupId, membersExpanded, roster.map(r => [r.pubkey, r.name, r.muted])]);
-            if (ml.__sig === sig) return;
-            ml.__sig = sig;
-            ml.classList.toggle('expanded', membersExpanded);
-            ml.innerHTML = '';
-            if (!roster.length) {
-                ml.appendChild(el('span', { class: 'members-solo' }, ['Just you so far. Messages wait here for whoever joins.']));
-                return;
-            }
-            const shown = membersExpanded ? roster : roster.slice(0, MEMBERS_CAP);
-            shown.forEach(r => {
-                const chip = el('button', {
-                    class: 'member-chip' + (r.muted ? ' is-muted' : ''),
-                    dataset: { pk: r.pubkey, name: r.name },
-                    title: `${r.name}: message or mute`
+        /**
+         * v4.2: who is in it, as rows of the conversation's sheet (they were a bar over every thread). A tap on someone:
+         * write to them, or block them. A few at first, everyone at a tap; never how many.
+         */
+        function peopleNode(g) {
+            const box = el('div', { class: 'sc-people', id: 'members-list' }), roster = engine.getRoster(g.id), maker = engine.ownerOf ? engine.ownerOf(g.id) : null, me = engine.getState();
+            const row = (tag, face, name, small, more) => el(tag, { class: 'sc-item' + (more && more.cls ? ` ${more.cls}` : ''), ...(more && more.attrs) }, [fromHtml(face), el('span', { class: 'sc-item-l' }, [name, small ? el('small', {}, [small]) : null])]);
+            const draw = (all) => {
+                box.replaceChildren(row('div', kit.avatar(me.myPublicKey, me.myName, 'sc-av-s'), 'You', maker === me.myPublicKey ? 'You made this group' : null));
+                (all ? roster : roster.slice(0, 5)).forEach(r => {
+                    const b = row('button', kit.avatar(r.pubkey, r.name, 'sc-av-s'), r.name, r.muted ? 'Blocked' : maker === r.pubkey ? 'Made this group' : null, { cls: 'member-chip' + (r.muted ? ' is-muted' : ''), attrs: { type: 'button', dataset: { pk: r.pubkey, name: r.name } } });
+                    b.onclick = (e) => { e.stopPropagation(); Popover.open(Popover.anchor || $('btn-chat-menu'), Menus.user(r.pubkey, r.name), r.name || ANON, e.detail === 0 ? { focus: true } : {}); };
+                    box.appendChild(b);
                 });
-                chip.innerHTML = `${hueDot(r.pubkey)}${escapeHtml(r.name)}${r.muted ? ' 🔇' : ''}`;
-                ml.appendChild(chip);
-            });
-            if (roster.length > MEMBERS_CAP) {
-                const more = el('button', {
-                    class: 'members-more-btn',
-                    title: membersExpanded ? 'Collapse the member list' : 'Show every member'
-                }, [membersExpanded ? 'Show less' : `+${roster.length - MEMBERS_CAP} more`]);
-                more.onclick = (e) => {
-                    e.stopPropagation();
-                    membersExpanded = !membersExpanded;
-                    Render.members(groupId);
-                };
-                ml.appendChild(more);
-            }
-        };
+                if (!roster.length) box.appendChild(el('p', { class: 'sc-hint' }, [g.isPublic ? 'Whoever writes here shows up here.' : 'Just you so far.']));
+                if (!all && roster.length > 5) { const m = el('button', { class: 'sc-item sc-word members-more-btn', type: 'button' }, ['Show everyone']); m.onclick = (e) => { e.stopPropagation(); draw(true); }; box.appendChild(m); }
+            };
+            draw(false);
+            return box;
+        }
 
         Render.discoverRooms = function (chatState) {
             const rooms = engine.getPublicRooms();
@@ -1625,9 +1703,8 @@
                 <div class="room-info">
                     <div class="room-name">${escapeHtml(room.name)}</div>
                     <div class="room-desc">${escapeHtml(room.desc)}</div>
-                    ${isJoined ? '<div class="room-members">✓ Joined</div>' : ''}
                 </div>
-                <span class="room-cta">${isJoined ? 'Open →' : 'Join →'}</span>`;
+                <span class="room-cta">${isJoined ? 'Open' : 'Join'}</span>`;
                 if (isJoined && roomId) {
                     card.appendChild(el('button', {
                         class: 'room-leave', type: 'button', title: `Leave ${room.name}`, 'aria-label': `Leave ${room.name}`,
@@ -1851,20 +1928,25 @@
                     } });
                 } else if (s.activeGroup) {
                     const g = s.activeGroup;
+                    // v4.2: who is in it, then bringing people in, then how it behaves, and last what takes something away
+                    if (!g.closed) items.push({ heading: g.isPublic || g.listed ? 'People here' : 'People' }, { node: peopleNode(g) });
+                    if (!g.isPublic && !g.closed) {
+                        items.push({ ...A('invitePeople'), onClick: () => Actions.openInvitePicker(g.id) });
+                        if (!g.listed && engine.createInviteCode) items.push({ ...A('inviteCode'), onClick: () => Actions.openCodes(g.id) });
+                        items.push({ ...A('copyInvite'), onClick: () => {
+                            const inv = engine.getInviteInfo(g.id);
+                            if (inv) copyText(inv.url, inv.hasPassword ? 'Invite copied. They will also need the password.' : 'Invite link copied');
+                        } });
+                        items.push({ ...A('showQr'), onClick: () => Actions.showGroupQr(g.id) }, { sep: true });
+                    }
                     items.push({ ...A('notifs', { when: notifLabel('group', g.id) }), onClick: () => Actions.pickNotif('group', g.id) });   // v3.48
                     if (!g.closed) items.push({ ...A('makePoll'), onClick: () => Actions.openPoll('group', g.id) });
                     items.push({ ...A('searchChat'), onClick: () => Actions.openSearch() });
                     if (!g.isPublic && !g.closed) {
-                        items.push({ ...A('invitePeople'), onClick: () => Actions.openInvitePicker(g.id) });
-                        if (engine.canRemove(g.id)) items.push({ ...A('removePeople'), onClick: () => Actions.openRemovePicker(g.id) });   // v3.47: the one who made it
                         items.push({ ...A('disappearing', { when: ttlLabel(engine.ttlOf('group', g.id)) }), onClick: () => Actions.pickTimer('group', g.id) });
                         if (g.listed && g.listedBy) items.push({ ...A('unlist'), onClick: async () => {
                             if (!await kit.confirm({ title: 'Take it off the public list?', text: 'People already in it stay. New people can only join with the link or an invite.', ok: 'Take it off', cancel: 'Keep it listed', danger: false })) return;
                             toast(await engine.unlistGroup(g.id) ? 'Taken off the public list.' : 'The relays did not confirm. Try again.', 'info', 3000);
-                        } });
-                        items.push({ ...A('copyInvite'), onClick: () => {
-                            const inv = engine.getInviteInfo(g.id);
-                            if (inv) copyText(inv.url, inv.hasPassword ? 'Invite copied. They will also need the password.' : 'Invite link copied');
                         } });
                         items.push({ ...A('rename'), onClick: async () => {
                             const name = await kit.prompt({ title: 'Rename group', label: 'Group name', value: g.name, placeholder: 'Group name', ok: 'Save', maxlength: 40 });
@@ -1873,6 +1955,7 @@
                         } });
                     }
                     items.push({ sep: true });       // (v4.0: last and apart, what takes something away)
+                    if (!g.isPublic && !g.closed && engine.canRemove(g.id)) items.push({ ...A('removePeople'), onClick: () => Actions.openRemovePicker(g.id) });   // v3.47: the one who made it
                     items.push({ ...A('clearHistory'), onClick: async () => {
                         if (await kit.confirm({ title: 'Clear the messages here?', text: 'They are taken off this device. Others keep theirs.', ok: 'Clear', cancel: 'Keep' })) engine.clearHistory('group', g.id);
                     } });
@@ -2118,7 +2201,7 @@
         Actions.sendPoll = async function () {
             if (!pollFor) return;
             const q = $('poll-q').value.trim(), opts = [...$$('#poll-opts input')].map(i => i.value.trim()).filter(Boolean);
-            const ok = pollFor.kind === 'dm' || okInChat([q, ...opts].join(' '), engine.getState().groups[pollFor.id]);   // v3.54
+            const ok = okInChat([q, ...opts].join(' '), pollFor.kind === 'dm' ? null : engine.getState().groups[pollFor.id]);   // v3.54
             if (ok !== true && !await ok) return;
             const re = S.replyTos.map(r => r.id);
             Modal.close('poll-modal');
@@ -2414,9 +2497,6 @@
             S.groupVis = vis === 'public' ? 'public' : 'private';
             $$('#group-vis button').forEach(b => { const on = b.dataset.gvis === S.groupVis; b.classList.toggle('active', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
             $('group-password-input').classList.toggle('hidden', S.groupVis === 'public');
-            $('group-vis-hint').textContent = S.groupVis === 'public'
-                ? 'Public: listed below for anyone using the app to find, join and read. Nobody moderates it. No password.'
-                : 'Private: only people you invite, or send the link to, can join. With a password, the link alone will not get anyone in.';
         };
         /** v3.46: the public groups list in New (one question to the relays, naming nobody). */
         Actions.loadPublicGroups = async function () {
@@ -2427,14 +2507,14 @@
             try { listings = await engine.fetchListings(); } catch { /* none */ }
             S.listings = listings;
             wrap.innerHTML = '';
-            if (!listings.length) { wrap.appendChild(el('p', { class: 'sc-hint' }, ['No public groups yet. Make the first one above.'])); return; }
+            if (!listings.length) { wrap.appendChild(el('p', { class: 'sc-hint' }, ['No public groups yet. You can make the first one.'])); return; }
             listings.forEach(l => {
                 wrap.appendChild(el('div', { class: 'room-card public-group-card', dataset: { listing: l.gid } }, [
                     el('span', { class: 'room-emoji' }, ['🌐']),
                     el('div', { class: 'room-info' }, [el('div', { class: 'room-name' }, [l.name]), el('div', { class: 'room-desc' }, [`Listed ${settings.formatWhen(l.at)} · not moderated`])]),
                     // (v4.0: a row is told apart by its secret: two listings can have one id, and Join must join the one tapped)
                     l.joined ? el('span', { class: 'room-cta' }, ['✓ Joined']) : el('button', { class: 'sc-btn sc-btn-p sc-btn-s', type: 'button', dataset: { listJoin: l.secret } }, ['Join']),
-                    el('button', { class: 'room-leave', type: 'button', title: 'Hide this group on this device', 'aria-label': `Hide ${l.name}`, dataset: { listHide: l.gid } }, ['✕'])
+                    el('button', { class: 'room-leave', type: 'button', title: 'Hide this group on this device', 'aria-label': `Hide ${l.name}`, dataset: { listHide: l.gid, name: l.name } }, ['✕'])
                 ]));
             });
         };
@@ -2457,7 +2537,7 @@
             if (!words && !waits(at)) return;
             // v4.0: too long to go out whole: it stays in the box, as it is (the counter says by how much). It was cut at 500 without a word.
             if (words.length > LIMIT) { input.focus(); return; }
-            const ok = at.viewMode === 'dm' || !words || okInChat(text, at.activeGroup);   // v3.54
+            const ok = !words || okInChat(text, at.viewMode === 'dm' ? null : at.activeGroup);   // v3.54
             if (ok !== true && !await ok) { input.focus(); return; }   // (kept private: the words stay in the box, ready to change)
             if (S.editing) {
                 const ed = S.editing, draft = S.draftBeforeEdit || '', was = findMessage(at, ed.id)?.text;
@@ -2600,9 +2680,20 @@
                 host.open();
                 return Actions.openConversation('group', g.joined);
             }
+            // v4.2: a person's own link, and the code another device of one's own shows
+            if (invite.mode === 'user') return Actions.meetPerson(invite);
+            if (invite.mode === 'link') return Actions.openLinked(invite);
             S.pendingInvite = invite;
-            $('invite-name').textContent = invite.name || GROUP;
+            $('invite-name').textContent = invite.mode === 'code' ? 'Looking for this invite…' : invite.name || GROUP;
             $('invite-error').textContent = '';
+            $('btn-invite-join').disabled = invite.mode === 'code';
+            // (a code says nothing by itself: what it leads to is looked up first, so that nobody joins blind)
+            if (invite.mode === 'code') Promise.resolve(host.boot()).then(() => engine.peekInvite(invite)).then((d) => {
+                if (S.pendingInvite !== invite) return;
+                if (d.joined) { Actions.dismissInvite(); host.reveal(); host.open(); return Actions.openConversation('group', d.joined); }
+                $('invite-name').textContent = d.by ? `${d.name} (from ${d.by})` : d.name;
+                $('btn-invite-join').disabled = false;
+            }).catch((e) => { if (S.pendingInvite !== invite) return; $('invite-name').textContent = ''; $('invite-error').textContent = e.message || 'Could not look it up'; });
             $('invite-pw-input').value = '';
             $('invite-pw-field').classList.toggle('hidden', invite.mode !== 'password');
             $('invite-pw-input').toggleAttribute('data-first', invite.mode === 'password');
@@ -2636,6 +2727,7 @@
 
         /** v3.53: a group's card: one tap and you are in (v3.54: no second window asking the same; only a password has to be asked for). */
         Actions.openGroupCard = async function (inv) {
+            if (inv.mode === 'code' || inv.mode === 'user') return Actions.showInvite(inv);      // v4.2
             const g = engine.groupOf(inv);
             if (!g) return;
             if (g.locked) return Actions.showInvite({ ...inv, name: g.name });
@@ -2655,8 +2747,10 @@
          * private group's is asked about, once, in plain words. Keeping it private leaves what was written where it was.
          */
         Actions.okToPost = function (text, place) {
-            const names = engine.privateLinks(text).map(l => l.name);
-            if (!names.length) return true;
+            const links = engine.privateLinks(text), names = links.map(l => l.name);
+            if (!links.length) return true;
+            // v4.2: the link that moves one's own chats: nowhere at all, a private conversation included
+            if (links.some(l => l.all)) { toast('Not sent: that link would hand all your chats to whoever opens it. Open it on your other device.', 'error', 7000); return false; }
             answerPost(false);
             const all = names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
             $('linkwarn-text').textContent = `${place} open to everyone. With this link, anyone could join ${all} and read ${names.length < 2 ? 'its' : 'their'} messages.`;
@@ -2664,12 +2758,177 @@
             return new Promise((r) => { posting = r; });
         };
         /** The same for a conversation: only the main rooms and public groups are open to everyone. */
-        const okInChat = (text, conv) => (conv && (conv.isPublic || conv.listed) ? Actions.okToPost(text, `${conv.name} is`) : true);
+        const okInChat = (text, conv) => (conv && (conv.isPublic || conv.listed) || engine.privateLinks(text).some(l => l.all) ? Actions.okToPost(text, conv ? `${conv.name} is` : '') : true);
         Actions.dismissInvite = function () {
             S.pendingInvite = null;
             Modal.close('invite-modal');
             host.clearHash();
         };
+
+        /* ================= v4.2: bringing people in, and one's own chats elsewhere ================= */
+        /** Rows that open in place (New, the chat's settings): one at a time in each group of them. */
+        const FOLD_FIRST = { group: 'group-name-input', join: 'join-link-input', name: 'room-name-input' };
+        function openFold(btn, on = btn.getAttribute('aria-expanded') !== 'true', focus = false) {
+            btn.parentNode.querySelectorAll('.sc-fold').forEach(b => { const open = b === btn && on; b.setAttribute('aria-expanded', open ? 'true' : 'false'); $(b.getAttribute('aria-controls')).classList.toggle('hidden', !open); });
+            const id = btn.dataset.fold;
+            if (on && id === 'find') Actions.loadPublicGroups();       // (asked of the relays when it is wanted, not each time New is opened)
+            if (on && focus && FOLD_FIRST[id] && !kit.touch()) $(FOLD_FIRST[id]).focus({ preventScroll: true });
+        }
+        Actions.openNew = function (which = 'group') {
+            openFold($('new-folds').querySelector(`[data-fold="${which}"]`), true);
+            Modal.open('discover-modal');
+        };
+        /** A link, as a code to scan and to copy. */
+        Actions.showQr = function ({ title, url, words, copied = 'Link copied' }) {
+            $('chat-qr-title').textContent = title;
+            const pic = root.SealedChat.qr ? root.SealedChat.qr.picture(url, title) : null;
+            $('chat-qr-picture').replaceChildren(...(pic ? [pic] : []));
+            $('chat-qr-words').textContent = words;
+            $('btn-chat-qr-copy').onclick = () => copyText(url, copied);
+            Modal.open('chat-qr-modal');
+        };
+        Actions.showGroupQr = function (gid) {
+            const inv = engine.getInviteInfo(gid), g = engine.getState().groups[gid];
+            if (inv && g) Actions.showQr({ title: g.name, url: inv.url, words: inv.hasPassword ? 'Point a phone\'s camera at it to open the group. They also need the password.' : 'Point a phone\'s camera at it to join the group.', copied: 'Invite link copied' });
+        };
+        const dayOf = (ts) => new Date(ts).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+        const copyCode = (url) => copyText(url, 'Link with the code copied');
+        /** Invite codes of a group: making one, and those that still work. */
+        Actions.openCodes = function (gid) {
+            S.codesFor = gid;
+            $('code-new').classList.add('hidden'); $('code-form').classList.remove('hidden');
+            $('code-once').checked = false;
+            pickDays(7);
+            paintCodes();
+            Modal.open('code-modal');
+        };
+        function pickDays(n) { S.codeDays = n; $$('#code-days button').forEach(b => { const on = Number(b.dataset.days) === n; b.classList.toggle('active', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); }); }
+        function paintCodes() {
+            const list = engine.listInviteCodes(S.codesFor);
+            $('code-live').classList.toggle('hidden', !list.length);
+            $('code-list').replaceChildren(...list.map(c => el('div', { class: 'sc-item sc-flat', dataset: { code: c.code } }, [
+                el('span', { class: 'sc-item-l' }, [el('b', { class: 'sc-code-s' }, [c.code]), el('small', {}, [`Until ${dayOf(c.exp)}${c.once ? ', for one person' : ''}`])]),
+                el('button', { class: 'sc-word', type: 'button', onclick: () => copyCode(c.url) }, ['Copy']),
+                el('button', { class: 'sc-word sc-word-d', type: 'button', onclick: async (e) => { e.currentTarget.disabled = true; await engine.revokeInviteCode(S.codesFor, c.code); toast('That code no longer works.', 'info', 2500); if ($('code-text').textContent === c.code) { $('code-new').classList.add('hidden'); $('code-form').classList.remove('hidden'); } paintCodes(); } }, ['End it'])
+            ])));
+        }
+        async function makeCode() {
+            const b = $('btn-code-make');
+            b.disabled = true; b.textContent = 'Making it…';
+            try {
+                const c = await engine.createInviteCode(S.codesFor, { days: S.codeDays, once: $('code-once').checked });
+                $('code-text').textContent = c.code;
+                $('code-words').textContent = c.once ? `The first person to use it can join, until ${dayOf(c.exp)}.` : `Anyone with this code can join until ${dayOf(c.exp)}.`;
+                $('btn-code-copy').onclick = () => copyCode(c.url);
+                $('btn-code-qr').onclick = () => { const g = engine.getState().groups[S.codesFor]; Actions.showQr({ title: g ? g.name : c.code, url: c.url, words: $('code-words').textContent, copied: 'Link with the code copied' }); };
+                $('code-new').classList.remove('hidden'); $('code-form').classList.add('hidden');
+                paintCodes();
+            } catch (e) { toast(e.message, 'error'); }
+            b.disabled = false; b.textContent = 'Make a code';
+        }
+        /** A group with nobody in it yet: the ways to bring people in, where their first words will be. */
+        function bringNote(conv, visible) {
+            if (conv.isPublic || conv.listed || visible.some(m => !m.system) || (engine.groupMembers ? engine.groupMembers(conv.id).length : 1)) return null;
+            return { key: 'bring', html: `<div class="sc-bring"><h3>Bring your people in</h3><p>Send them the link, or let them scan the code when you are together.</p><button class="sc-btn sc-btn-p sc-btn-wide" type="button" data-bring="people">Invite people</button><button class="sc-btn sc-btn-wide" type="button" data-bring="link">Copy the link</button><button class="sc-btn sc-btn-wide" type="button" data-bring="qr">Show QR code</button></div>` };
+        }
+        function bring(how) {
+            const g = engine.getState().activeGroup;
+            if (!g) return;
+            if (how === 'people') return Actions.openInvitePicker(g.id);
+            if (how === 'qr') return Actions.showGroupQr(g.id);
+            const inv = engine.getInviteInfo(g.id);
+            if (inv) copyText(inv.url, inv.hasPassword ? 'Invite copied. They will also need the password.' : 'Invite link copied');
+        }
+        /** Someone's own link was opened: write to them? */
+        Actions.meetPerson = async function (who) {
+            host.clearHash();
+            if (await kit.confirm({ title: `Write to ${who.name}?`, text: `Your first message waits until they accept it. ${tagOf(who.pk)}`, ok: 'Write', cancel: 'Not now', danger: false })) Actions.startDm(who.pk, who.name);
+        };
+        const linkUi = ({ title = 'Move to a new phone', url = null, words, hint = '', yes = null, no = 'Close', calm = false }) => {
+            $('link-title').textContent = title;
+            const pic = url && root.SealedChat.qr ? root.SealedChat.qr.picture(url, 'Code to scan with your new phone') : null;
+            $('link-picture').replaceChildren(...(pic ? [pic] : [])); $('link-picture').classList.toggle('hidden', !pic);
+            $('link-words').textContent = words; $('link-hint').textContent = hint;
+            const y = $('btn-link-yes'), n = $('btn-link-no');
+            y.classList.toggle('hidden', !yes); y.classList.toggle('sc-btn-p', !calm); y.disabled = false; if (yes) { y.textContent = yes[0]; y.onclick = yes[1]; }
+            n.textContent = no; n.onclick = () => { Modal.close('link-modal'); Actions.dismissed('link-modal'); };
+        };
+        /** On the device that has the chats: a code for the new one. */
+        Actions.moveChats = async function () {
+            linkUi({ words: 'Getting a code ready…', no: 'Cancel' });
+            Modal.open('link-modal');
+            try {
+                const o = await engine.linkOffer();
+                if ($('link-modal').classList.contains('hidden')) return o.cancel();
+                S.offer = o;
+                linkUi({ url: o.url, words: 'Scan this with the camera of your new phone.', hint: 'It works for ten minutes, once. It brings your name, your groups and the people you talk with; the messages follow by themselves. Keep it to yourself: whoever scans it has your chats.', yes: ['Copy it as a link', () => copyText(o.url, 'Copied. Open it on your other device within ten minutes.')], no: 'Cancel', calm: true });
+                const taken = await o.taken;
+                if (S.offer !== o) return;
+                S.offer = null;
+                if (taken) linkUi({ words: 'Done. Your chats are on your other device too.', hint: 'You can use both. Groups you join on one show up on the other.' });
+                else if (!$('link-modal').classList.contains('hidden')) linkUi({ words: 'That code has ended.', yes: ['Show a new one', () => Actions.moveChats()] });
+            } catch (e) { linkUi({ words: e.message, yes: ['Try again', () => Actions.moveChats()] }); }
+        };
+        /** On the new device: the link was opened, or the code scanned. Nothing is touched before "Use them here". */
+        Actions.openLinked = async function (inv) {
+            host.clearHash(); host.reveal(); host.open();
+            linkUi({ title: 'Your chats', words: 'Looking for your chats…', no: 'Not now' });
+            Modal.open('link-modal');
+            try {
+                await host.boot();
+                const d = await engine.linkPeek(inv);
+                if (d.same) return linkUi({ title: 'Your chats', words: `These are ${d.name}'s chats, and they are on this device already.` });
+                const some = d.groups.slice(0, 3), list = d.groups.length > 3 ? `${some.join(', ')} and others` : namesList(some);
+                linkUi({ title: 'Your chats', words: `${d.name}'s chats${list ? `, with ${list}` : ''}.`, hint: d.mine ? 'This device has chats of its own. Its groups stay. Its name and its private conversations are replaced, and cannot be brought back.' : 'You write as this name here from now on.',
+                    yes: ['Use them here', async () => {
+                        $('btn-link-yes').disabled = true; $('btn-link-yes').textContent = 'One moment…';
+                        const r = await engine.linkApply();
+                        if (!r.ok) return linkUi({ title: 'Your chats', words: 'That did not work. Nothing was changed.', hint: r.error || '' });
+                        root.location.reload();
+                    }], no: 'Not now' });
+            } catch (e) { linkUi({ title: 'Your chats', words: e.message }); }
+        };
+        /** The chat's own settings, as they are now. */
+        function paintSettings() {
+            const can = 'Notification' in root, on = can && root.Notification.permission === 'granted' && !!settings.get('notifyDesktop'), filter = settings.get('remoteModeration');
+            $('set-notify-row').classList.toggle('hidden', !can);
+            $('set-notify').setAttribute('aria-checked', on ? 'true' : 'false');
+            $('set-filter-row').classList.toggle('hidden', filter === null);
+            $('set-filter').setAttribute('aria-checked', filter !== false ? 'true' : 'false');
+            const up = host.booted(), rows = (box, list, none, make) => box.replaceChildren(...(list.length ? list.map(make) : [el('p', { class: 'sc-hint' }, [none])]));
+            rows($('fold-blocked'), up ? engine.Mutes.list() : [], 'Nobody is blocked.', p => el('div', { class: 'sc-item sc-flat' }, [fromHtml(kit.avatar(p.pubkey, p.name, 'sc-av-s')), el('span', { class: 'sc-item-l sc-clip' }, [p.name, ' ', el('span', { class: 'pk-tag' }, [tagOf(p.pubkey)])]), el('button', { class: 'sc-word', type: 'button', onclick: () => { engine.Mutes.toggle(p.pubkey, p.name); paintSettings(); } }, ['Unblock'])]));
+            rows($('fold-hidden'), up && engine.getHiddenListings ? engine.getHiddenListings() : [], 'No groups are hidden.', g => el('div', { class: 'sc-item sc-flat' }, [el('span', { class: 'sc-item-l sc-clip' }, [g.name || 'A public group']), el('button', { class: 'sc-word', type: 'button', onclick: () => { engine.unhideListing(g.gid); paintSettings(); } }, ['Show again'])]));
+        }
+        async function flipNotify() {
+            if ($('set-notify').getAttribute('aria-checked') === 'true') settings.set('notifyDesktop', false);
+            else {
+                const p = root.Notification.permission === 'granted' ? 'granted' : await root.Notification.requestPermission();
+                if (p !== 'granted') toast('Your browser does not allow notifications for this page. You can change that in its own settings.', 'error', 5000);
+                else settings.set('notifyDesktop', true);
+            }
+            paintSettings();
+        }
+        function bindMeeting() {
+            for (const box of [$('new-folds'), ...$$('#chat-settings-modal .sc-group')]) box.addEventListener('click', (e) => { const b = e.target.closest('.sc-fold'); if (b) openFold(b, undefined, true); });
+            $('btn-chat-qr-close').onclick = () => Modal.close('chat-qr-modal');
+            $('btn-code-close').onclick = () => Modal.close('code-modal');
+            $('code-days').addEventListener('click', (e) => { const b = e.target.closest('button[data-days]'); if (b) pickDays(Number(b.dataset.days)); });
+            $('btn-code-make').onclick = makeCode;
+            $('btn-link-close').onclick = () => { Modal.close('link-modal'); Actions.dismissed('link-modal'); };
+            $('btn-set-move').onclick = () => { Modal.close('chat-settings-modal'); Actions.moveChats(); };
+            $('btn-set-link').onclick = () => { Modal.close('chat-settings-modal'); Actions.showQr({ title: 'Your link', url: engine.getMyLink(), words: 'Whoever opens it can write to you. Their first message waits in Pending, and you can block anyone.' }); };
+            $('set-notify').onclick = flipNotify;
+            $('set-filter').onclick = () => { settings.set('remoteModeration', settings.get('remoteModeration') === false); paintSettings(); };
+            const byName = () => {
+                try { const { groupId } = engine.openRoom({ words: $('room-name-input').value }); $('room-name-input').value = ''; Modal.close('discover-modal'); Actions.openConversation('group', groupId); }
+                catch (e) { toast(e.message, 'error', 3000); }
+            };
+            $('btn-open-room').onclick = byName;
+            const enter = (id, go) => $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); go(); } });
+            enter('room-name-input', byName);
+            enter('join-link-input', () => $('btn-join-link').click());
+            enter('group-name-input', () => $('btn-create-group').click());
+        }
 
         /* ================= Bindings =================
          * They stood in the app's bind(), which runs once at the page's start. The chat's markup is not there then any
@@ -2683,7 +2942,7 @@
             });
 
             // ---- Chats — list ----
-            $('btn-discover').onclick = () => { Modal.open('discover-modal'); Actions.loadPublicGroups(); };
+            $('btn-discover').onclick = () => Actions.openNew();
             // v4.0: the chat's own settings (your name, the size of the words), and the first-visit line
             $('btn-chat-settings').onclick = () => Actions.openChatSettings();
             $('btn-chat-settings-close').onclick = () => Modal.close('chat-settings-modal');
@@ -2727,7 +2986,11 @@
             const convMenu = (from) => (e) => {
                 e.stopPropagation();
                 const s = engine.getState();
-                Popover.open(from, Menus.conversation(), s.viewMode === 'dm' ? (s.activeDmThread?.name || 'Conversation') : (s.activeGroup?.name || 'Conversation'));
+                const dm = s.viewMode === 'dm', conv = dm ? s.activeDmThread : s.activeGroup, id = dm ? s.activeDmRecipient : conv && conv.id, name = (conv && conv.name) || 'Conversation';
+                // (its head says what it is, in the words under the name: v4.2)
+                const face = dm ? kit.avatar(id, name) : kit.avatar(id, name, conv && conv.isPublic ? { square: true, glyph: conv.emoji || '💬' } : { square: true });
+                const head = conv ? el('div', { class: 'sc-id' }, [fromHtml(face), el('div', { class: 'sc-id-main' }, [el('b', { class: 'sc-clip' }, [name, dm ? el('span', { class: 'pk-tag' }, [tagOf(id)]) : null]), el('small', {}, [$('chat-status-text').textContent])])]) : null;
+                Popover.open(from, Menus.conversation(), name, { ...(head ? { head } : {}), width: 320 });
             };
             $('btn-chat-menu').onclick = convMenu($('btn-chat-menu'));
             $('chat-title').onclick = convMenu($('chat-title'));
@@ -2867,7 +3130,7 @@
                         Actions.openConversation('group', groupId);
                     } catch (err) { toast(err.message, 'error', 3500); }
                 }],
-                ['[data-list-hide]', (b) => { engine.hideListing(b.dataset.listHide); b.closest('.public-group-card')?.remove(); }]
+                ['[data-list-hide]', (b) => { engine.hideListing(b.dataset.listHide, b.dataset.name); b.closest('.public-group-card')?.remove(); }]
             ]);
             // v3.45: a photo in a DM, from the button or a paste. v4.0: shrunk on the device first by the chat's own kit
             // (kit.shrink: it was the skating app's feedback sheet that did it). And it is not sent the moment it is picked
@@ -2935,11 +3198,9 @@
                 if (S.chatAtBottom) S.jumpBase = S.lastVisibleCount;
                 paintJump();                     // v4.0: more than a screen up, the way back down is offered
             }, { passive: true });
-            delegate($('members-list'), [
-                ['.member-chip', (chip, e) => { e.stopPropagation(); Popover.open(chip, Menus.user(chip.dataset.pk, chip.dataset.name), chip.dataset.name || ANON); }]
-            ]);
             delegate($('chat-messages'), [
                 ['a', () => { /* links behave like links */ }],
+                ['[data-bring]', (b, e) => { e.stopPropagation(); bring(b.dataset.bring); }],   // v4.2
                 // v3.48: a vote on a poll, "I'm going" on a shared session (before the message's own menu)
                 ['[data-vote]', (b, e) => {
                     e.stopPropagation();
@@ -3122,6 +3383,7 @@
                 if (onRow && (e.key === 'Enter' || e.key === ' ' || e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) { e.preventDefault(); messageMenu(row, { focus: true }); }
             });
 
+            bindMeeting();
             // ---- Discover modal ----
             $('btn-discover-close').onclick = () => Modal.close('discover-modal');
             delegate($('discover-rooms'), [
@@ -3145,15 +3407,14 @@
                     const listed = S.groupVis === 'public';
                     const password = listed ? null : ($('group-password-input').value.trim() || null);
                     if (!name) return toast('Give your group a name first', 'error', 2000);
-                    const { invite, listing } = await engine.createGroup({ name, password, listed });
+                    const { listing } = await engine.createGroup({ name, password, listed });
                     if (listing) listing.then(ok => toast(ok ? `${name} is on the public list now.` : `${name} is made, but the public list did not take it. Rename it later to try again.`, ok ? 'success' : 'info', 4500));
                     $('group-name-input').value = ''; $('group-password-input').value = '';
                     Modal.close('discover-modal');
                     S.chatOpen = true;
                     host.open();
-                    if (invite) copyText(invite.url, invite.hasPassword
-                        ? 'Group created and the invite link copied. Friends will also need the password.'
-                        : 'Group created and the invite link copied.');
+                    // (v4.2: the ways to bring people in stand in the empty group itself, bringNote. The link was put on the
+                    // clipboard unasked, over whatever was there)
                 } catch (e) { toast(e.message, 'error'); }
             };
             $('btn-join-link').onclick = () => {
@@ -3161,7 +3422,7 @@
                 if (!raw) return;
                 const hashPart = raw.includes('#') ? raw.slice(raw.indexOf('#') + 1) : raw;
                 const inv = engine.parseInviteHash(hashPart);
-                if (!inv) return toast('That does not look like a valid invite link', 'error');
+                if (!inv) return toast('That does not look like an invite link or a code', 'error');
                 $('join-link-input').value = '';
                 Modal.close('discover-modal');
                 Actions.showInvite(inv);
@@ -3177,7 +3438,7 @@
 
             // ---- Share modal ----
             $('btn-share-close').onclick = () => { S.shareCtx = null; Modal.close('share-modal'); };
-            $('btn-share-discover').onclick = () => { Modal.close('share-modal'); Modal.open('discover-modal'); };
+            $('btn-share-discover').onclick = () => { Modal.close('share-modal'); Actions.openNew('find'); };
             delegate($('share-dest-list'), [
                 ['.share-dest', (row) => Actions.doShare({ kind: row.dataset.kind, id: row.dataset.id, name: row.dataset.name })]
             ]);
@@ -3209,6 +3470,7 @@
             if (id === 'invite-modal') { S.pendingInvite = null; host.clearHash(); }
             if (id === 'linkwarn-modal') answerPost(false);          // (Escape, or a tap beside it: "keep it private")
             if (id === 'share-modal') S.shareCtx = null;
+            if (id === 'link-modal' && S.offer) { S.offer.cancel(); S.offer = null; }   // v4.2: put away: the code ends with it
         };
         /**
          * v4.0: Escape. One rule: the topmost thing closes, and nothing else. A menu, the question, a photo, then the
@@ -3220,13 +3482,13 @@
         function handleEscape() {
             if (kit.handleEscape()) return true;
             // (what is open in place answers only when the reader is in the chat: it may be a column beside the page's own things)
-            const here = host.onScreen() || rootElement.contains(document.activeElement);
+            const front = typeof host.inFront === 'function' ? host.inFront() : host.onScreen(), here = front || rootElement.contains(document.activeElement);
             if (here && S.naming) { Actions.cancelName(); return true; }
             if (!S.chatOpen) return false;
             if (here && S.chatFind) { Actions.closeSearch(); return true; }
             if (here && trayOpen()) { setTray(false); return true; }                 // (what "+" offers)
             if (here && (S.editing || S.replyTos.length)) { Actions.clearReply(); return true; }
-            if (host.onScreen()) { Actions.backToList(); return true; }
+            if (front) { Actions.backToList(); return true; }
             return false;
         }
         /** Are there words in the message box? (The app does not reload itself over a half-typed message.) */
@@ -3238,9 +3500,20 @@
             list.appendChild(node);
         };
         /** The offline banner in the conversation view: no relay reachable right now (the host says when). */
-        Render.netbar = function (offline) {
-            $('chat-netbar').classList.toggle('hidden', !offline);
-        };
+        /**
+         * One slim line over the list and over the thread: there is no connection, or this start's messages are still
+         * being fetched (so "No messages yet" is not taken for the truth too early). v4.2: it said "Offline" in the first
+         * second of every start, while the page was dialling, and nothing at all while the messages came in.
+         */
+        function paintLine() {
+            const getting = !offline && host.booted() && engine.caughtUp === false && !S.caughtOnce, wait = (ms) => { clearTimeout(lineTimer); lineTimer = setTimeout(paintLine, ms); };
+            if (host.booted() && engine.caughtUp === true) S.caughtOnce = true;
+            const young = tickNow() - lineSince < 3500;
+            if (young && (offline || getting)) wait(3600 - (tickNow() - lineSince)); else if (getting) wait(1000);
+            const words = offline ? (young ? 'Connecting…' : 'No connection. What you send waits here and goes out by itself.') : getting ? 'Getting messages…' : '';
+            for (const id of ['chat-netbar', 'chat-listbar']) { const n = $(id); if (!n) continue; setText(n, words); n.classList.toggle('hidden', !words); n.classList.toggle('sc-is-calm', !!words && (!offline || young)); }
+        }
+        Render.netbar = function (off) { offline = !!off; paintLine(); };
 
         bind();
 
@@ -3265,6 +3538,8 @@
                 if (helloSeen) helloSeen.disconnect();
                 clearTimeout(sayTimer);
                 clearTimeout(wishTimer);
+                clearTimeout(lineTimer);
+                if (S.offer) S.offer.cancel();
                 kit.toastsIn(null);
                 ReactTip.hide();
                 if (ReactTip.el) { ReactTip.el.remove(); ReactTip.el = null; }

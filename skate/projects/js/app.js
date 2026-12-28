@@ -2452,6 +2452,7 @@ window.SkateApp = (() => {
             // Share rides the community stack: only offered when Chats are on
             if (SkateSettings.get('showChats') !== false) {
                 items.push({ ...A('shareChat'), onClick: () => Actions.openSharePicker({ type: 'program', payload: p }) });
+                if (key && !key.startsWith('name:')) items.push({ ...A('rinkChat'), onClick: () => Actions.rinkChat(p) });
             }
             return items;
         },
@@ -3607,10 +3608,11 @@ window.SkateApp = (() => {
         'projects/js/chat-host.js?v=1',
         '../chat/core/guard.js?v=1',
         '../chat/core/pool.js?v=1',
-        '../chat/core/seal.js?v=1',
+        '../chat/core/seal.js?v=2',
         '../chat/core/store.js?v=1',     // v4.0: the tables kept beside the saved chat (what the own relay is still owed, what was looked at)
         '../chat/core/sync.js?v=1',      // v4.0: "which boxes do I lack?" (catching up)
-        '../chat/core/engine.js?v=1',
+        '../chat/core/meet.js?v=1',      // v4.2: invite codes, a second device
+        '../chat/core/engine.js?v=2',
         'projects/js/stickers.js?v=4',
         'projects/js/devchat.js?v=11',
         'projects/js/guides.js?v=7',
@@ -3633,7 +3635,7 @@ window.SkateApp = (() => {
         return p;
     }
     const communityLoaded = () => !!(window.NostrTools && window.SkateMod && window.SkateNostr && window.SkateSeal && window.SkateChat && window.SkateGuides && window.SkateDev   // each module attaches itself to window
-        && window.SealedChat.store && window.SealedChat.sync);   // v4.0: the two parts of the chat's core that have no name of the app's (a lost one is fetched again like the rest)
+        && window.SealedChat.store && window.SealedChat.sync && window.SealedChat.meet);   // v4.0: the two parts of the chat's core that have no name of the app's (a lost one is fetched again like the rest)
     let communityCodePromise = null;
     function loadCommunityCode() {
         if (communityLoaded()) return Promise.resolve();
@@ -3798,7 +3800,10 @@ window.SkateApp = (() => {
      * Allow DMs on: one read-only question to the site's own relay, see dmPeekRun).
      */
     let communityBootPromise = null, guidesHooked = false;
-    const chatsViewOnScreen = () => !!chatView && chatView.state.chatOpen && document.querySelector('.view-panel.active')?.id === 'chats-panel';
+    // (v4.2: seen, not "the tab in front": on a wide window the chat is a column beside the schedule, and a conversation open
+    // there was never marked as read)
+    const chatsOnScreen = () => $('chats-panel').getClientRects().length > 0;
+    const chatsViewOnScreen = () => !!chatView && chatView.state.chatOpen && chatsOnScreen();
     Actions.bootCommunity = function () {
         if (communityBootPromise) return communityBootPromise;
         communityBootPromise = (async () => {
@@ -4207,7 +4212,7 @@ window.SkateApp = (() => {
      * (applyTheme, applyChatText), ask it first when Escape is pressed (bind), and step aside on a phone while a
      * conversation is open (host.immersive: the page header and the tabs go, see body.chat-immersive in style-v3.css).
      */
-    const CHAT_SHEET = '../chat/ui/chat.css?v=2', CHAT_KIT = '../chat/ui/kit.js?v=1', CHAT_VIEW = '../chat/ui/view.js?v=2';
+    const CHAT_SHEET = '../chat/ui/chat.css?v=3', CHAT_KIT = '../chat/ui/kit.js?v=2', CHAT_VIEW = '../chat/ui/view.js?v=3', CHAT_QR = '../chat/ui/qr.js?v=1';
     let chatView = null, chatViewPromise = null;
 
     /** A stylesheet the app adds later (the twin of loadScript): kept once it applies; two callers share one <link>, a failure can be tried again. */
@@ -4307,7 +4312,8 @@ window.SkateApp = (() => {
                 booted: () => chatBooted,
                 reveal: () => Actions.ensureSectionVisible('showChats'),
                 open: () => Actions.switchView('chats'),
-                onScreen: () => document.querySelector('.view-panel.active')?.id === 'chats-panel',
+                onScreen: chatsOnScreen,
+                inFront: () => document.querySelector('.view-panel.active')?.id === 'chats-panel',
                 unread: chatBadge,
                 clearHash: () => Actions.clearHash(),
                 // v4.0: a conversation is open, or was left. On a phone the app's own top bar and tabs go away while one is
@@ -4330,7 +4336,7 @@ window.SkateApp = (() => {
         if (chatView) return Promise.resolve(chatView);
         if (chatViewPromise) return chatViewPromise;
         if (S.communityState === 'failed') { S.communityState = 'loading'; Render.chatLoading(); }
-        chatViewPromise = Promise.all([loadStyle(CHAT_SHEET), loadScript(CHAT_KIT), loadScript(CHAT_VIEW)]).then(() => {
+        chatViewPromise = Promise.all([loadStyle(CHAT_SHEET), loadScript(CHAT_KIT), loadScript(CHAT_QR), loadScript(CHAT_VIEW)]).then(() => {
             if (chatView) return chatView;
             const wait = $('chat-wait'), line = wait && wait.firstElementChild;
             chatView = window.SealedChat.view.mount($('chats-panel'), chatOptions());
@@ -4367,7 +4373,7 @@ window.SkateApp = (() => {
         if (chatView) return chatView.Render.chatUI(chatState);
         chatBadge((chatState.totalGroupUnread || 0) + (chatState.totalDmUnread || 0));
     };
-    ['conversations', 'activeChat', 'msg', 'members', 'discoverRooms', 'sharePicker', 'pinBar', 'replyBar', 'invitePicker', 'joinRun', 'convRow', 'poll', 'going', 'groupCard', 'replyRefs']
+    ['conversations', 'activeChat', 'msg', 'discoverRooms', 'sharePicker', 'pinBar', 'replyBar', 'invitePicker', 'joinRun', 'convRow', 'poll', 'going', 'groupCard', 'replyRefs']
         .forEach(name => { Render[name] = (...args) => (chatView ? chatView.Render[name](...args) : undefined); });
 
     // ---- The chat's actions, by the names they always had here ----
@@ -4391,6 +4397,18 @@ window.SkateApp = (() => {
     };
     /** With the view once it is there; before that, after the chat's code and the view have been fetched (no relay is asked). */
     const whenMounted = (name) => (...args) => (chatView ? chatView.Actions[name](...args) : loadCommunityCode().then(mountChat).then(view => view.Actions[name](...args)));
+    /**
+     * v4.2: a rink's own room. Nobody makes it and nothing lists it: its key is made from the rink's, so everyone who
+     * opens it from any of that rink's sessions is in the same one. What is said there is gone after a day: it is for
+     * "is the ice any good right now", and a rink nobody asks about has nothing standing in it.
+     */
+    Actions.rinkChat = async function (p) {
+        Actions.ensureSectionVisible('showChats');
+        try { await Actions.bootCommunity(); if (!chatView) await mountChat(); } catch { SkateUI.toast('Could not load the chat. Try again online.', 'error', 3000); return; }
+        const { groupId } = SkateChat.openRoom({ key: `rink|${P.locKey(p)}`, name: P.location(p), emoji: '⛸️', ttl: 86400 });
+        Actions.switchView('chats');
+        chatView.Actions.openConversation('group', groupId);
+    };
     Actions.showInvite = whenMounted('showInvite');
     Actions.confirmInvite = whenMounted('confirmInvite');
     /**
@@ -4423,7 +4441,7 @@ window.SkateApp = (() => {
         lastRoutedHash = hash;
         if (hash === 'hq') { Actions.openGate(); return; }
         // an invite link needs the chat code to be parsed (and then joined)
-        if (/^(i=|j=)/.test(hash) || /^[0-9a-f]{32,}$/i.test(hash)) {
+        if (/^(i|j|c|u|link)=/.test(hash) || /^[0-9a-f]{32,}$/i.test(hash)) {   // (v4.2: c: an invite code, u: a person, link: one's own chats from another device)
             try { await loadCommunityCode(); await mountChat(); } catch { SkateUI.toast('Could not load the chat code for this invite. Try again online.', 'error', 4000); return; }
         }
         for (const r of CFG.routes) {

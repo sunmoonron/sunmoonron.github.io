@@ -175,7 +175,7 @@ test.describe('chat v3.46', () => {
         await a.page.click('#btn-discover');
         await a.page.click('#group-vis [data-gvis="public"]');
         await expect(a.page.locator('#group-password-input')).toBeHidden();
-        await expect(a.page.locator('#group-vis-hint')).toContainText('Nobody moderates it');
+        await expect(a.page.locator('#group-vis [data-gvis="public"]')).toContainText('Nobody moderates it');
         await a.page.fill('#group-name-input', 'Open skate crew');
         await a.page.click('#btn-create-group');
         await expect(a.page.locator('#chat-title')).toContainText('Open skate crew', { timeout: 20000 });
@@ -196,6 +196,7 @@ test.describe('chat v3.46', () => {
         // Ben finds it in New and joins
         await b.app.view('chats');
         await b.page.click('#btn-discover');
+        await b.page.click('[data-fold="find"]');
         await expect(b.page.locator('#discover-public .public-group-card')).toHaveCount(1, { timeout: 20000 });
         await expect(b.page.locator('#discover-public')).toContainText('Open skate crew');
         await expect(b.page.locator('#discover-public')).toContainText('not moderated');
@@ -206,6 +207,7 @@ test.describe('chat v3.46', () => {
         const c = await device(browser, w, C);
         await c.app.view('chats');
         await c.page.click('#btn-discover');
+        await c.page.click('[data-fold="find"]');
         await expect(c.page.locator('#discover-public .public-group-card')).toHaveCount(1, { timeout: 20000 });
         await c.page.locator('[data-list-hide]').click();
         await expect(c.page.locator('#discover-public .public-group-card')).toHaveCount(0);
@@ -262,7 +264,7 @@ test.describe('chat v3.46', () => {
         await a.page.click('#btn-chat-menu');
         await a.page.locator('#sc-popover .popover-item', { hasText: 'Disappearing messages' }).click();
         await a.page.locator('#sc-popover .popover-item', { hasText: 'After 1 hour' }).click();
-        await expect(a.page.locator('#chat-status-text')).toHaveText('Private · messages disappear after 1 hour', { timeout: 15000 });   // (v4.0: the one plain line under the name)
+        await expect(a.page.locator('#chat-status-text')).toHaveText('Private · messages last 1 hour', { timeout: 15000 });   // (v4.0: the one plain line under the name)
         await expect.poll(() => b.page.evaluate((pk) => SkateChat.ttlOf('dm', pk), A.pk), { timeout: 15000 }).toBe(3600);
         expect(await b.page.evaluate((pk) => SkateChat.getState().dmThreads[pk].messages.some(m => m.system && /disappear after 1 hour/.test(m.text)), A.pk)).toBe(true);
         const before = w.events(OWN).length;

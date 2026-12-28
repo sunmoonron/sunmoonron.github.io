@@ -80,7 +80,7 @@ test.describe('the chat view: fetched when wanted, mounted once', () => {
         await up(page);
         await expect(page.locator('#conversation-list .conv-item')).toHaveCount(ROOMS);
         expect(await page.evaluate(() => [document.querySelectorAll('#chats-list-mode').length, document.querySelectorAll('#discover-modal').length, document.querySelectorAll('link[href*="chat.css"]').length])).toEqual([1, 1, 1]);
-        expect(asked.length).toBe(3);
+        expect(asked.length).toBe(4);
         // switched off the list said "Connecting…", and nothing more on the way back (as before v4.0)
         expect(await page.evaluate(() => [window.__waited, window.__listed])).toEqual([[LOADING], [LOADING, 'Connecting…']]);
         await app.noErrors();
@@ -156,7 +156,7 @@ test.describe('the chat\'s code cannot be fetched', () => {
         await up(page);
         await expect(page.locator('#conversation-list .conv-item')).toHaveCount(ROOMS);
         expect(await page.evaluate(() => [window.__waited, window.__listed, document.getElementById('chat-wait')])).toEqual([[LOADING], [LOADING], null]);
-        expect(asked.length).toBe(3);
+        expect(asked.length).toBe(4);
         await app.noErrors();
     });
 });
@@ -203,7 +203,7 @@ test.describe('the chat view cannot be fetched: Guides on, Chats off', () => {
 test.describe('the chat view cannot be fetched: Chats on', () => {
     test.use({ settings: { showChats: true } });
 
-    for (const lost of ['view.js', 'chat.css', 'kit.js']) {
+    for (const lost of ['view.js', 'chat.css', 'kit.js', 'qr.js']) {
         test(`${lost}: the panel says so; "Try again" says it is loading, then the chat is there, drawn at once`, async ({ page, context, app }) => {
             let fail = true, gate = Promise.resolve(), open = () => {};
             const hold = () => { gate = new Promise((r) => { open = r; }); };
@@ -215,8 +215,8 @@ test.describe('the chat view cannot be fetched: Chats on', () => {
             await expect(line.locator('p')).toHaveText(failed(lost));
             await expect(line.locator('button')).toHaveText('Try again');
             expect(await line.evaluate(e => { const s = getComputedStyle(e); return [s.display, s.textAlign, s.paddingTop, s.fontSize, getComputedStyle(e.parentElement).listStyleType]; })).toEqual(['flex', 'center', '28px', '13px', 'none']);
-            // nothing of the view is in the page, and the tag that failed is gone (the other two files' stay)
-            expect(await page.evaluate(() => [!!document.getElementById('chats-list-mode'), !!document.getElementById('discover-modal'), document.querySelectorAll('link[href*="chat/ui/"], script[src*="chat/ui/"]').length])).toEqual([false, false, 2]);
+            // nothing of the view is in the page, and the tag that failed is gone (the other three files' stay)
+            expect(await page.evaluate(() => [!!document.getElementById('chats-list-mode'), !!document.getElementById('discover-modal'), document.querySelectorAll('link[href*="chat/ui/"], script[src*="chat/ui/"]').length])).toEqual([false, false, 3]);
             await lines(page);
             // still out of reach: "Loading chat…" while it is asked for, then the same words again
             hold();
@@ -234,7 +234,7 @@ test.describe('the chat view cannot be fetched: Chats on', () => {
             // the line that moved into the chat's list was the one about loading, and the first draw took it away
             expect(await page.evaluate(() => [window.__waited, window.__listed, document.getElementById('chat-wait'), document.querySelectorAll('#conversation-list .community-loading').length]))
                 .toEqual([[LOADING, failed(lost) + 'Try again', LOADING], [LOADING], null, 0]);
-            expect(await page.evaluate(() => [document.querySelectorAll('link[href*="chat/ui/chat.css"]').length, document.querySelectorAll('script[src*="chat/ui/view.js"]').length, document.querySelectorAll('script[src*="chat/ui/kit.js"]').length, document.querySelectorAll('#chats-list-mode').length, document.querySelectorAll('#discover-modal').length])).toEqual([1, 1, 1, 1, 1]);
+            expect(await page.evaluate(() => [document.querySelectorAll('link[href*="chat/ui/chat.css"]').length, document.querySelectorAll('script[src*="chat/ui/view.js"]').length, document.querySelectorAll('script[src*="chat/ui/kit.js"]').length, document.querySelectorAll('script[src*="chat/ui/qr.js"]').length, document.querySelectorAll('#chats-list-mode').length, document.querySelectorAll('#discover-modal').length])).toEqual([1, 1, 1, 1, 1, 1]);
             // it is the chat: a conversation opens, and no relay is missing
             await page.locator('#conversation-list .conv-item').first().click();
             await expect(page.locator('#chats-convo-mode')).toBeVisible();

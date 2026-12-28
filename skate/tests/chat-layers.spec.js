@@ -101,7 +101,7 @@ test.describe('the chat draws its own layers (v4.0)', () => {
         await expect(page.locator('#chats-convo-mode')).toBeVisible();
         // the search: Escape closes it, the conversation stays
         await page.click('#btn-chat-menu');
-        await expect(menu.locator('.popover-title')).toHaveText('General Chat');
+        await expect(menu.locator('.sc-id-main b')).toHaveText('General Chat');
         await menuItem(page, 'Search this chat').click();
         await expect(page.locator('#chat-search-input')).toBeFocused();
         await page.fill('#chat-search-input', 'ice');

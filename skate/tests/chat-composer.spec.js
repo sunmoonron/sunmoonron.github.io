@@ -519,7 +519,7 @@ test.describe('a conversation on a bare page', () => {
             const engine = {
                 getState: () => state, getConversations: () => convs, getRequests: () => ({ count: 0, dms: [], invites: [] }), getPublicRooms: () => ({}), getRoster: () => [],
                 Mutes: { has: () => false }, notifOf: () => ({ mode: 'all' }), Crypto: { deriveGroupId: (x) => x }, setDisplayName: () => true, REACTIONS: ['👍'], GOING: '__going',
-                ttlOf: () => 0, pinOf: () => null, nameOf: () => null, groupLinks: () => [], plainWords: (t) => String(t || ''), msgById: (list, id) => (list || []).find(x => x.id === id || x.localId === id) || null,
+                ttlOf: () => 0, pinOf: () => null, nameOf: () => null, groupLinks: () => [], privateLinks: () => [], plainWords: (t) => String(t || ''), msgById: (list, id) => (list || []).find(x => x.id === id || x.localId === id) || null,
                 setViewOpen() {}, closeDm() { state.viewMode = 'group'; state.activeDmRecipient = null; state.activeDmThread = null; },
                 openConversation(kind, id) { if (kind === 'dm') { state.viewMode = 'dm'; state.activeDmRecipient = id; state.activeDmThread = threads[id]; } else { state.viewMode = 'group'; state.activeDmRecipient = null; state.activeDmThread = null; state.activeGroup = state.groups[id]; } draw(); },
                 async sendDm(text) { threads[state.activeDmRecipient].messages.push(m('s' + Date.now(), text.trim(), true, 0)); draw(); return true; }

@@ -205,12 +205,13 @@ test.describe('chat v3.48', () => {
         await expect.poll(() => has('old me'), { timeout: 15000 }).toBe(true);
         expect(await benName()).toBe('HandsomeBen 🙈');
         await openConv(a, 'group', gen);
-        await expect(a.page.locator('#members-list .member-chip', { hasText: 'HandsomeBen 🙈' })).toHaveCount(1);
-        // watch the bar and the header while the app updates five times over, and while he says "bye" and "here"
+        const people = async () => { await a.page.click('#btn-chat-menu'); await expect(a.page.locator('#members-list .member-chip', { hasText: 'HandsomeBen 🙈' })).toHaveCount(1); await a.page.keyboard.press('Escape'); };   // (v4.2: in the conversation's sheet)
+        await people();
+        // watch the header while the app updates five times over, and while he says "bye" and "here"
         await a.page.evaluate(() => {
             window.__churn = 0;
             const mo = new MutationObserver((l) => { window.__churn += l.length; });
-            ['members-list', 'chat-title', 'chat-status-text', 'chat-privacy-hint'].forEach(id => mo.observe(document.getElementById(id), { subtree: true, childList: true, characterData: true, attributes: true }));
+            ['chat-title', 'chat-status-text', 'chat-privacy-hint'].forEach(id => mo.observe(document.getElementById(id), { subtree: true, childList: true, characterData: true, attributes: true }));
         });
         for (let i = 0; i < 5; i++) await a.page.evaluate(() => SkateApp.Render.chatUI(SkateChat.getState()));
         // (v4.0: the chat's own code makes no ping any more; these are made as an app from before v3.48 makes them)
@@ -223,7 +224,7 @@ test.describe('chat v3.48', () => {
         await expect(a.page.locator('.chat-msg', { hasText: 'still here' })).toHaveCount(1, { timeout: 15000 });
         await a.page.waitForTimeout(1500);
         expect(await a.page.evaluate(() => window.__churn)).toBe(0);
-        await expect(a.page.locator('#members-list .member-chip', { hasText: 'HandsomeBen 🙈' })).toHaveCount(1);
+        await people();
         await a.app.noErrors();
     });
 

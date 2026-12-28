@@ -237,10 +237,12 @@
             if (!pubkey || pubkey === state.myPublicKey) return false;
             if (state.muted.has(pubkey)) {
                 state.muted.delete(pubkey); mutedHere.delete(pubkey);
-                Notify.toast(`Unmuted ${name || 'user'} 🔊`, 'success', 2000);
+                if (state.mutedNames) delete state.mutedNames[pubkey];
+                Notify.toast(`${name || 'They'} can write to you again.`, 'success', 2500);
             } else {
                 state.muted.add(pubkey); mutedHere.set(pubkey, Date.now());   // (v4.0: see otherTabMutes)
-                Notify.toast(`Muted ${name || 'user'}. Their messages are hidden for you.`, 'info', 3000);
+                if (name) { state.mutedNames = { ...(state.mutedNames || {}), [pubkey]: asName(name) }; saveState(); }   // v4.2: by this name they are found again to let them back in, also once the place they were met in is gone
+                Notify.toast(`Blocked ${name || 'them'}. Their messages are hidden for you.`, 'info', 3000);
             }
             this.save();
             notifyUpdate();
@@ -248,7 +250,7 @@
         },
         /** [{pubkey, name}] with best-known display names for the settings list. */
         list() {
-            return [...state.muted].map(pk => ({ pubkey: pk, name: lookupName(pk) || PERSON }));
+            return [...state.muted].map(pk => ({ pubkey: pk, name: lookupName(pk) || (state.mutedNames || {})[pk] || PERSON }));
         },
         count() { return state.muted.size; }
     };
@@ -498,6 +500,8 @@
             migration: state.migration,
             invites: { owner: state.invitesOwner, items: state.invites },
             hiddenListings: state.hiddenListings.slice(-200),
+            hiddenNames: state.hiddenNames || {},          // v4.2
+            mutedNames: Object.fromEntries(Object.entries(state.mutedNames || {}).filter(([pk]) => state.muted.has(pk)).slice(-300)),
             requestsV: state.requestsV,
             movedGroups: state.movedGroups || {},          // v3.47: old id → new id, so another tab cannot bring a moved group back
             notif: state.notif || {},                      // v3.48: notification settings per conversation (this device only)
@@ -643,6 +647,8 @@
             state.invites = (p.invites && typeof p.invites.items === 'object' && p.invites.items) || {};
             state.invitesOwner = (p.invites && p.invites.owner) || null;
             state.hiddenListings = Array.isArray(p.hiddenListings) ? p.hiddenListings.filter(x => typeof x === 'string') : [];
+            state.hiddenNames = p.hiddenNames && typeof p.hiddenNames === 'object' && !Array.isArray(p.hiddenNames) ? p.hiddenNames : {};
+            state.mutedNames = p.mutedNames && typeof p.mutedNames === 'object' && !Array.isArray(p.mutedNames) ? Object.fromEntries(Object.entries(p.mutedNames).filter(([pk, n]) => okPk(pk) && typeof n === 'string')) : {};
             // v3.46: Pending came in. Every conversation this device already had stays where it was
             if (p.requestsV !== 1) Object.values(state.dmThreads).forEach(t => { if (t) { t.accepted = true; delete t.request; } });
             state.requestsV = 1;
@@ -663,7 +669,7 @@
             // ran (and never from the threads set aside for an earlier key), so messages past their end sat readable
             // in storage from one visit to the next. (Not one of mine that has not gone out: see purgeExpired.)
             const ended = (m) => !!(m && m.exp && m.exp <= now && !m.localId);
-            for (const c of [...Object.values(state.groups), ...Object.values(state.dmThreads)]) if (Array.isArray(c.messages) && c.messages.some(ended)) c.messages = c.messages.filter(m => !ended(m));
+            for (const c of [...Object.values(state.groups), ...Object.values(state.publicRooms), ...Object.values(state.dmThreads)]) if (Array.isArray(c.messages) && c.messages.some(ended)) c.messages = c.messages.filter(m => !ended(m));
             for (const set of Object.values(state.dmArchive && typeof state.dmArchive === 'object' ? state.dmArchive : {})) {
                 for (const t of Object.values(set && typeof set === 'object' ? set : {})) if (t && Array.isArray(t.messages)) t.messages = t.messages.filter(m => !(m && m.exp && m.exp <= now));
             }
@@ -1090,10 +1096,10 @@
      * sent before (or than any relay cuts an answer to: SHORT) was not cut short: that was all of it. Only where an
      * hour holds more boxes than one answer is a page asked for to the second.
      */
-    async function pageOf(url, box, c, since, limit, ms = 10000) {
+    async function pageOf(url, box, c, since, limit, ms = 10000, on = handleIncoming) {   // (on, v4.2: who looks at the boxes: see takeDrop)
         const f = { kinds: [NS.seal.KIND.WRAP], '#p': [box], until: c.exact ? c.until : hourUp(c.until), limit };
         if (since !== null) f.since = since;
-        const r = await NS.pool.subOnce([f], handleIncoming, ms, { only: [url], fresh: true, detail: true, idle: true });
+        const r = await NS.pool.subOnce([f], on, ms, { only: [url], fresh: true, detail: true, idle: true });
         if (!r.eose) return false;
         const raw = (r.raw && r.raw[url]) || { n: 0, floor: 0 };
         if (raw.n < Math.max(c.most, SHORT)) { c.end = true; return true; }
@@ -1263,7 +1269,9 @@
         const line = c.system && custom && !['react', 'delete', 'rename', 'vote'].includes(c.type) ? appLine(c) : null;
         // v4.0: the timer, from what is said (before a message past its end is let go: it still says there is one)
         if (custom && !meta.old) heardTtl(group, c, meta, !(ts < goneAt(goneKey('group', group.id))));
-        const expMs = expiryOf(c);
+        let expMs = expiryOf(c);
+        // v4.2: in a room that has a timer of its own (openRoom) everything ends with it, also what comes without saying so
+        if (group.named && group.ttl) { const end = ts + group.ttl * 1000; expMs = expMs ? Math.min(expMs, end) : end; }
         if (expMs && expMs <= Date.now()) return;            // v3.46: past its end in a disappearing group
         // v4.0: while it is still open who made the group, whoever says they did is noted (apart from the messages: those
         // may be cleared, or scroll out of what is kept, before the question is settled: settleMaker)
@@ -1865,6 +1873,7 @@
         };
         Object.values(state.dmThreads).forEach(sweep);
         Object.values(state.groups).forEach(sweep);
+        Object.values(state.publicRooms).forEach(sweep);      // v4.2: a room made from a name can have a timer (openRoom)
         // (v4.0: and the threads set aside for an earlier key, which were never swept: nothing there is shown, but it is all in storage)
         let aside = 0;
         for (const set of Object.values(state.dmArchive && typeof state.dmArchive === 'object' ? state.dmArchive : {})) {
@@ -2091,6 +2100,7 @@
         const fromMe = r.pubkey === me;
         if (!fromMe && p !== me) return;                       // sealed to me, addressed to someone else: not a message of ours
         const other = fromMe ? p : r.pubkey;
+        if (fromMe && p === me) { onNote(r.c, noteTs(r, ev)); return; }   // v4.2: from me, to me: a note to my other devices (tellMyself)
         if (!/^[0-9a-f]{64}$/.test(other || '') || other === me) return;
         const c = r.c;
         if (c.type === 'legacy') { carry(c.ev, { peer: other, at: noteS(r, ev) }); return; }
@@ -2766,7 +2776,7 @@
     const convOf = (kind, convId) => (kind === 'dm' ? state.dmThreads[convId] : getGroupOrRoom(convId));
     async function publishControl(kind, convId, payload) {
         const p = { ...payload, type: 'react', from: state.myName, fromName: state.myName };
-        const x = ttlExp(kind === 'dm' ? state.dmThreads[convId] : state.groups[convId]);
+        const x = ttlExp(kind === 'dm' ? state.dmThreads[convId] : getGroupOrRoom(convId));
         if (x) p.exp = x;
         const r = kind === 'dm' ? await publishDm(convId, p) : await publishToGroup(convId, p);
         return !!r.ok;
@@ -2801,7 +2811,7 @@
         const text = `Poll: ${poll.q}`;                       // what an app from before v3.48 shows
         const payload = kind === 'dm' ? { type: 'poll', text, poll, fromName: state.myName, toName: conv.name, cid: newCid() } : { type: 'poll', text, poll, from: state.myName, cid: newCid() };
         applyReply(payload, reIds, conv);
-        const exp = ttlExp(kind === 'dm' ? conv : state.groups[convId]);
+        const exp = ttlExp(kind === 'dm' ? conv : getGroupOrRoom(convId));
         if (exp) payload.exp = exp;
         const localId = 'local_' + Crypto.randomHex(6);
         insertByTs(conv.messages, { id: localId, localId, cid: payload.cid, type: 'poll', text, data: poll, from: state.myName, fromPubkey: state.myPublicKey, mine: true, ts: Date.now(), status: 'pending', payload, ...(payload.re ? { re: payload.re } : {}), ...(exp ? { exp: exp * 1000 } : {}) });
@@ -2905,7 +2915,7 @@
         setReaction(msg, me, emoji, on, mark);
         saveState(); notifyUpdate();
         const payload = { type: 'react', to: msgId, e: emoji, on: on ? 1 : 0, text: on ? emoji : '', from: state.myName, fromName: state.myName };
-        const rexp = ttlExp(kind === 'dm' ? state.dmThreads[convId] : state.groups[convId]);
+        const rexp = ttlExp(kind === 'dm' ? state.dmThreads[convId] : getGroupOrRoom(convId));
         if (rexp) payload.exp = rexp;
         const { ok } = kind === 'dm' ? await publishDm(convId, payload) : await publishToGroup(convId, payload);
         if (!ok && msg.reactAt?.[k] === mark) {               // no relay took it: as it was, and its time with it
@@ -2931,7 +2941,7 @@
         markDeleted(msg);
         saveState(); notifyUpdate();
         const payload = { type: 'delete', to: msgId, text: '', from: state.myName, fromName: state.myName };
-        const uexp = ttlExp(kind === 'dm' ? state.dmThreads[convId] : state.groups[convId]);
+        const uexp = ttlExp(kind === 'dm' ? state.dmThreads[convId] : getGroupOrRoom(convId));
         if (uexp) payload.exp = uexp;
         const r = kind === 'dm' ? await publishDm(convId, payload) : await publishToGroup(convId, payload);
         if (!r.ok) {
@@ -2973,7 +2983,7 @@
         msg.text = text; msg.edited = true; msg.editedAt = mark;
         saveState(); notifyUpdate();
         const payload = { type: 'react', e: 'edit', edit: 1, on: 0, to: msgId, text, from: state.myName, fromName: state.myName };
-        const eexp = ttlExp(kind === 'dm' ? state.dmThreads[convId] : state.groups[convId]);
+        const eexp = ttlExp(kind === 'dm' ? state.dmThreads[convId] : getGroupOrRoom(convId));
         if (eexp) payload.exp = eexp;
         const r = kind === 'dm' ? await publishDm(convId, payload) : await publishToGroup(convId, payload);
         if (!r.ok) {
@@ -3228,6 +3238,7 @@
             muted: [...state.muted],
             groups,                                      // private groups: name + secret (the history replays from the relays)
             rooms: Object.values(state.publicRooms).map(r => r.roomKey).filter(Boolean),
+            named: Object.values(state.publicRooms).filter(r => r.named).map(namedOf),   // v4.2: rooms made from a name (openRoom)
             contacts: Object.entries(state.dmThreads).filter(([pk, t]) => okPk(pk) && t && !isRequest(t)).slice(-CONTACTS_MAX).map(([pk, t]) => ({ pk, name: t.name || PERSON, ...timer(t) }))
         };
     }
@@ -3287,6 +3298,12 @@
                 added++;
             }
             chat.pendingRooms = Array.isArray(b.rooms) ? b.rooms.filter(k => typeof k === 'string' && has(PUBLIC_ROOMS, k)) : [];
+            for (const n of (Array.isArray(b.named) ? b.named : []).slice(0, NAMED_MAX)) {   // v4.2
+                const r = namedRoom(n);
+                if (!r || rooms[r.id] || chat.groups[r.id] || roomId(r.id)) continue;
+                if (!chat.publicRooms || typeof chat.publicRooms !== 'object') chat.publicRooms = {};
+                chat.publicRooms[r.id] = { ...r, roster: {}, messages: [], connected: false, lastReadTs: Date.now(), createdAt: Date.now() };
+            }
             // private threads belong to a key: this device's old key keeps its threads archived, the imported key's replay from the relays
             if (chat.threadsOwner && chat.threadsOwner !== pk) { chat.dmArchive = chat.dmArchive || {}; chat.dmArchive[chat.threadsOwner] = chat.dmThreads || {}; chat.dmThreads = {}; }
             chat.threadsOwner = pk;
@@ -3433,7 +3450,8 @@
     /**
      * Mine, sign and publish one event. → { event, ok, detail }
      *   opts    v4.0: { keep: owed to the own relay whether a relay took it now or not (the outbox, above), l: the
-     *           label of the one-time key `sk` was made from, mine: a box this device can open itself (see send) }
+     *           label of the one-time key `sk` was made from, mine: a box this device can open itself (see send),
+     *           only (v4.2): these relays and no other }
      *   ok      the tick: a relay took it (the pool's first OK), as ever
      *   detail  v4.0, later, and never slowing the tick: who said what (pool.js publishDetailed: ok, acks, rejects, pow)
      *           of the publish that went to the own relay last, with `event`, the event that record is about (this
@@ -3475,7 +3493,7 @@
         /** What the own relay said it wants for this kind, if this event did not have it. */
         const ownAsk = (d, had) => { const r = d.rejects.find(x => x.url === NS.pool.OWN); return r && affordable(r.pow, had) ? r.pow : 0; };
         let event = await make(Math.max(powBits || 0, powAsk[kind] || 0));
-        let out = send(event);
+        let out = send(event, opts.only);
         let ok = await out.tick;
         let detail = out.detail;
         const had = NS.guard.eventPow(event);
@@ -3485,7 +3503,7 @@
             const bits = Math.max(0, ...d.rejects.map(r => r.pow).filter(b => affordable(b, had)));
             if (bits) {
                 const again = await make(bits);
-                if (NS.guard.eventPow(again) >= bits) { event = again; out = send(event); ok = await out.tick; detail = out.detail; }
+                if (NS.guard.eventPow(again) >= bits) { event = again; out = send(event, opts.only); ok = await out.tick; detail = out.detail; }
             }
         } else {
             detail = out.detail.then(async (d) => {
@@ -3632,7 +3650,7 @@
         const payload = { type: 'chat', text: trimmed, from: state.myName, cid: newCid() };   // (v4.0: cid: see fold)
         if (extra && STICKER_RE.test(extra.sticker || '')) payload.sticker = extra.sticker;   // v3.48
         applyReply(payload, replyTo, group);
-        const exp = ttlExp(state.groups[groupId]);
+        const exp = ttlExp(getGroupOrRoom(groupId));
         if (exp) payload.exp = exp;
 
         const localId = 'local_' + Crypto.randomHex(6);
@@ -4072,7 +4090,7 @@
         // later swaps this echo for the relay copy via the localId match.
         const group = getGroupOrRoom(dest.id);
         const full = { ...payload, from: state.myName, cid: newCid() };
-        const gexp = ttlExp(state.groups[dest.id]);
+        const gexp = ttlExp(getGroupOrRoom(dest.id));
         if (gexp) full.exp = gexp;
         if (group) {
             const localId = 'local_' + Crypto.randomHex(6);
@@ -4366,7 +4384,8 @@
         if (gid === old || state.publicRooms[gid] || roomId(gid) || (state.groups[gid] && state.groups[gid].secret !== secret)) return g;   // (v4.0: one id, one conversation: see placeOf)
         let ng = state.groups[gid];
         if (!ng) {
-            const { listed, listedBy, listingAt, inviteEnc, closed, closedBy, pendingMove, pendingRemove, echo, seek, made, _online, historyDone, loadingOlder, ...keep } = g;
+            const { listed, listedBy, listingAt, inviteEnc, closed, closedBy, pendingMove, pendingRemove, echo, seek, made, codes, _online, historyDone, loadingOlder, ...keep } = g;
+            endCodes(codes);                                  // v4.2: a code leads to the key the group had: it ends with it
             ng = { ...keep, id: gid, secret, hasPassword: false, roster: { ...(g.roster || {}) }, messages: (g.messages || []).filter(m => !/^mvq/.test(m.id || '')) };
             ng.owner = how.owner;
             ng.movedFrom = old;
@@ -4596,10 +4615,18 @@
         if (subscribed) fetchListings().catch(() => {});
         return r;
     }
-    function hideListing(gid) {
+    function hideListing(gid, name = null) {
         if (!/^[0-9a-f]{12}$/.test(gid || '')) return;
         if (!state.hiddenListings.includes(gid)) state.hiddenListings.push(gid);
+        if (name) state.hiddenNames = { ...(state.hiddenNames || {}), [gid]: asName(name, 40) };   // v4.2: so that it can be found again to show it
         saveState(true);
+    }
+    /** v4.2: the public groups hidden here: [{ gid, name (null: hidden before names were kept) }], the latest first; and one of them shown again. */
+    const getHiddenListings = () => state.hiddenListings.slice().reverse().map(gid => ({ gid, name: (state.hiddenNames || {})[gid] || null }));
+    function unhideListing(gid) {
+        state.hiddenListings = state.hiddenListings.filter(x => x !== gid);
+        if (state.hiddenNames) delete state.hiddenNames[gid];
+        saveState(true); notifyUpdate();
     }
 
     /** Disappearing messages for a DM or a custom group: off, 1 hour, 1 day, 1 week. Everyone in it gets the same timer. */
@@ -4801,7 +4828,7 @@
             state.publicRooms[groupId] = makeGroup(groupId, room.name, secret, { isPublic: true, roomKey, emoji: room.emoji });
             foldCopies();                                               // (v4.0: nothing kept as a "private group" stands beside it)
             if (subscribed) rekeyed(leftNow.delete(groupId));           // its history is in the mailbox already: look again with its key
-            if (!quiet) Notify.toast(`Joined ${room.name}!${MARK ? ` ${MARK}` : ''}`, 'success');
+            if (!quiet) { Notify.toast(`Joined ${room.name}!${MARK ? ` ${MARK}` : ''}`, 'success'); tellMyself({ room: roomKey, on: 1 }); }   // (v4.2: my other devices too)
         }
         state.activeGroupId = groupId;
         state.activeIsPublic = true;
@@ -4836,6 +4863,7 @@
 
         state.groups[groupId] = makeGroup(groupId, name, secret, extra);
         sayLine(groupId, 'created');
+        tellMyself({ g: noteOf(state.groups[groupId]) });     // v4.2
         state.activeGroupId = groupId;
         state.activeIsPublic = false;
         saveState(true);
@@ -4871,6 +4899,7 @@
             if (subscribed) rekeyed(leftNow.delete(groupId));
             seekMaker(g, subscribed);
             sayLine(groupId, 'joined');
+            tellMyself({ g: noteOf(g) });                     // v4.2
             Notify.toast('Joined the group! 🎉', 'success');
         }
         state.activeGroupId = groupId;
@@ -4911,6 +4940,14 @@
             if (!groupId || !enc) return null;
             return { mode: 'password', groupId, enc, name: nameB64 ? unb64u(nameB64) : null, owner: okPk(owner) };
         }
+        // v4.2: an invite code, in a link (#c=…) or by itself; a device's code (#link=…); a person's own link (#u=…)
+        const code = NS.meet && (hash.startsWith('c=') ? NS.meet.tidy(hash.slice(2)) : /^[\s0-9A-Za-z-]{12,20}$/.test(hash) ? NS.meet.tidy(hash) : null);
+        if (code) return { mode: 'code', code: NS.meet.show(code), name: null };
+        if (hash.startsWith('link=')) return /^[\w-]{43}$/.test(hash.slice(5)) ? { mode: 'link', text: hash.slice(5), name: null } : null;
+        if (hash.startsWith('u=')) {
+            const [pk, nameB64] = hash.slice(2).split('.');
+            return okPk(pk) && pk !== state.myPublicKey ? { mode: 'user', pk, name: asName(nameB64 ? unb64u(nameB64) : '', 24) || PERSON } : null;
+        }
         if (hash.length >= 32 && /^[0-9a-f]+$/i.test(hash)) {
             // legacy v2 link: the whole hash is (or hashes to) the secret
             return { mode: 'legacy', raw: hash.toLowerCase(), name: null };
@@ -4926,6 +4963,7 @@
             const secret = invite.raw.length === 64 ? invite.raw : await Crypto.sha256(invite.raw);
             return joinBySecret(secret, invite.name);
         }
+        if (invite.mode === 'code') return acceptCode(invite.code);     // v4.2
         if (invite.mode === 'password') {
             if (!password) throw new Error('This group needs a password');
             const pwKeyHex = await Crypto.sha256(password);
@@ -4937,13 +4975,336 @@
         throw new Error('Invalid invite link');
     }
 
+    // ========== v4.2: MEETING POINTS ==========
+    // Three things two devices do with nothing but the shared mailbox and something both know (meet.js):
+    //   an invite code     XXXX-XXXX-XXXX, or a link holding it: a group's key waits in one box under a key made from the
+    //                      code. It ends by itself, can be ended early, and can be good for one person only. (A plain
+    //                      invite link holds the group's key itself, so whoever ever sees it can join for good.)
+    //   linking a device   the old device shows a code holding 32 random bytes; what the new one needs waits under the key
+    //                      made from them, for ten minutes, on our own relay alone
+    //   a room from a name both sides make the room's key from the same words: nothing is created, listed or announced
+    // To a relay such a box ("a drop") is one more sealed box in the mailbox. And picking one up asks for nothing in
+    // particular: the mailbox is read a page at a time, as every device reads it, and the one box the key opens is found
+    // here. So no relay can tell that an invite was used, or put the two people together.
+    const NO_LINE = () => new Error('No connection right now. Try again when you are online.');
+    const ENDED = () => new Error('This invite has ended or was already used.');
+    const okKey = (k) => { try { NostrTools.getPublicKey(k); return true; } catch { return false; } };
+    const dropKeys = (secret) => { const sealKey = Crypto.groupKey(secret); return { gid: Crypto.deriveGroupId(secret), sealKey, wrapKey: NS.seal.groupWrapKey(sealKey) }; };
+    /** The end a box shows on the outside: later than the real one (which travels inside), on a coarse grid and by chance, so that it does not say when the box was made. */
+    const roughEnd = (exp, step) => (Math.ceil(exp / step) + Math.floor(Math.random() * 3)) * step;
+    /** Put payloads where the holder of `secret` finds them, a box each. → the boxes' ids, or null: they did not all go out (none is left behind then). */
+    async function putDrop(secret, parts, { exp, step, keep = false, only = null }) {
+        const k = dropKeys(secret), ids = [];
+        for (let i = 0; i < parts.length; i++) {
+            const wsk = await NS.meet.dropSigner(secret, okKey, i);
+            const pack = NS.seal.group(state.mySecretKey, state.myPublicKey, k.gid, k.sealKey, parts[i], { wsk, exp: roughEnd(exp, step) });
+            const r = await signAndSendWith(pack.wraps[0].tpl, wsk, NS.guard.POW.chat, { keep, ...(only ? { only } : {}) });
+            ids.push(r.event.id);
+            if (!r.ok) { burnDrop(secret, ids); return null; }
+        }
+        return ids;
+    }
+    /** Have the relays delete a drop's boxes: either side can (both can make the keys that signed them). ids: by box, in order; null where it is not known. */
+    async function burnDrop(secret, ids) {
+        for (let i = 0; i < ids.length; i++) {
+            if (!ids[i]) continue;
+            try { NS.pool.paid(ids[i]); await signAndSendWith({ kind: 5, content: '', tags: [['e', ids[i]], ['k', String(NS.seal.KIND.WRAP)]], created_at: nowS() }, await NS.meet.dropSigner(secret, okKey, i), NS.guard.POW.chat, { keep: true }); }
+            catch (e) { console.warn(`${TAG} could not end it:`, e?.message || e); }
+        }
+    }
+    /**
+     * Look for a drop in the mailbox as far back as `since`. enough(parts): is that all of it.
+     * → { state: 'found', parts: [{ c: payload, by: who sealed it, box }] } | { state: 'none' } | { state: 'unknown' } (nobody could be asked)
+     * Our own relay has the last word where it can be reached: it honours an end and a deletion, which others may not.
+     */
+    async function takeDrop(secret, since, enough) {
+        const k = dropKeys(secret), found = new Map();
+        const look = (ev) => {
+            if (!ev || found.has(ev.id)) return;
+            const hit = NS.seal.trial(ev, [{ gid: k.gid, wrapKey: k.wrapKey }], null);
+            if (!hit) return;
+            let signed = false;
+            try { signed = NostrTools.verifyEvent(ev); } catch { /* not signed */ }
+            const r = signed ? NS.seal.unseal(hit.json, () => k.sealKey) : null;
+            if (r && r.kind === NS.seal.KIND.GROUP && r.tags.some(t => t[0] === 'g' && t[1] === k.gid)) found.set(ev.id, { c: r.c, by: r.pubkey, box: ev.id });
+        };
+        const done = () => found.size > 0 && enough([...found.values()]);
+        for (let i = 0; i < 60 && !NS.pool.isOpen(NS.pool.OWN); i++) await sleep(150);        // (opened from a link, the page has only just begun to dial)
+        let asked = false;
+        for (const url of [NS.pool.OWN, ...NS.pool.RELAYS.filter(u => u !== NS.pool.OWN)]) {
+            if (!NS.pool.isOpen(url)) continue;
+            const c = cursorAt(nowS() + AHEAD_S);
+            let through = true;
+            while (!c.end && !done()) if (!(await pageOf(url, NS.seal.MAILBOX, c, hourDown(since), PAGE, 10000, look))) { through = false; break; }
+            if (done()) return { state: 'found', parts: [...found.values()] };
+            if (through) { asked = true; if (url === NS.pool.OWN) break; }
+        }
+        return { state: asked ? 'none' : 'unknown' };
+    }
+
+    // ---- invite codes ----
+    const CODES_MAX = 10, CODE_DAYS = [1, 7, 28];             // (no longer: a device reads the mailbox a month back)
+    // (off: ended early. It stays on the list until its own end, unseen, or another tab's older save would bring it back)
+    const keptCodes = (g) => { const now = Date.now(), list = (Array.isArray(g.codes) ? g.codes : []).filter(c => c && c.exp > now); if (g.codes && g.codes.length !== list.length) g.codes = list; return list; };
+    const liveCodes = (g) => keptCodes(g).filter(c => !c.off);
+    /** Another tab's copy of the group: its codes, and those ended there. → does what is stored lack one of mine, or that it has ended? */
+    function mergeCodes(mine, theirs) {
+        if (!mine.codes && !theirs.codes) return false;
+        const list = keptCodes(mine).slice(), there = keptCodes(theirs);
+        for (const c of there) { const m = list.find(x => x.code === c.code); if (!m) list.push(c); else if (c.off) m.off = 1; }
+        mine.codes = list;
+        return list.some(c => { const t = there.find(x => x.code === c.code); return !t || (c.off && !t.off); });
+    }
+    const codeUrl = (code) => `${inviteBase()}#c=${code}`;
+    /** A code that lets people into a private group until it ends. → { code, url, exp (ms), once } */
+    async function createInviteCode(groupId, { days = 7, once = false } = {}) {
+        const g = state.groups[groupId];
+        if (!g || g.closed) throw new Error('That group is not on this device any more');
+        if (g.listed) throw new Error('Anyone can join a public group: its link is enough.');
+        if (liveCodes(g).length >= CODES_MAX) throw new Error('This group has ten codes already. End one first.');
+        const code = NS.meet.newCode(), secret = await NS.meet.codeSecret(code, PREFIX);
+        const exp = nowS() + (CODE_DAYS.includes(days) ? days : 7) * DAY;
+        const ids = await putDrop(secret, [{ type: 'code', ...noteOf(g), by: state.myName, exp, ...(once ? { once: 1 } : {}) }], { exp, step: 21600, keep: true });
+        if (!ids) throw NO_LINE();
+        const now = state.groups[groupId];                    // (it may have moved to a new key while the box was on its way: the code leads nowhere then)
+        if (!now || now.secret !== g.secret) { burnDrop(secret, ids); throw new Error('The group has just changed. Try again.'); }
+        const c = { code, exp: exp * 1000, once: !!once, box: ids[0], at: Date.now() };
+        now.codes = [...keptCodes(now), c];
+        saveState(true); notifyUpdate();
+        return { code, url: codeUrl(code), exp: c.exp, once: c.once };
+    }
+    /** The codes of a group made on this device and still good, the one that ends first first. */
+    const listInviteCodes = (groupId) => { const g = state.groups[groupId]; return g ? liveCodes(g).slice().sort((a, b) => a.exp - b.exp).map(c => ({ code: c.code, url: codeUrl(c.code), exp: c.exp, once: !!c.once })) : []; };
+    /** End codes now: what they lead to is deleted from the relays. */
+    async function endCodes(codes) {
+        for (const c of Array.isArray(codes) ? codes : []) if (c && !c.off && c.exp > Date.now() && c.box) await burnDrop(await NS.meet.codeSecret(c.code, PREFIX), [c.box]);
+    }
+    async function revokeInviteCode(groupId, code) {
+        const g = state.groups[groupId], c = g && liveCodes(g).find(x => x.code === code);
+        if (!c) return false;
+        c.off = 1;
+        saveState(true); notifyUpdate();
+        await endCodes([{ ...c, off: 0 }]);
+        return true;
+    }
+    let peeked = null;                                        // the invite a code led to a moment ago: { code, d, at }
+    async function readCode(code, afresh) {
+        const c = NS.meet.tidy(code);
+        if (!c) throw new Error('That is not an invite code.');
+        if (peeked && peeked.code === c && !afresh && Date.now() - peeked.at < 120000) return peeked.d;
+        const secret = await NS.meet.codeSecret(c, PREFIX);
+        const got = await takeDrop(secret, nowS() - 28 * DAY - NS.seal.SKEW, () => true);
+        if (got.state === 'unknown') throw NO_LINE();
+        const d = got.state === 'found' ? got.parts.find(p => p.c.type === 'code' && /^[0-9a-f]{64}$/.test(p.c.secret || '') && Number(p.c.exp) > nowS()) : null;
+        if (!d) throw ENDED();
+        peeked = { code: c, d: { ...d, drop: secret }, at: Date.now() };
+        return peeked.d;
+    }
+    /** What an invite opens, before saying yes to it: { name, by, joined: its id here, when I am in it already }. A code is looked up for that (the other links say it themselves). */
+    async function peekInvite(invite) {
+        if (!invite || invite.mode !== 'code') return { name: (invite && invite.name) || null, by: null, joined: null };
+        const d = await readCode(invite.code, false), here = placeOf(d.c.secret).here;
+        return { name: asName(d.c.name, 40) || GROUP_NAME, by: asName(d.c.by, 24) || null, joined: here ? here.id : null };
+    }
+    async function acceptCode(code) {
+        const first = await readCode(code, false), here = placeOf(first.c.secret).here;
+        if (here) return joinBySecret(first.c.secret);                    // (in it already: a code good for one person stays for that person)
+        const d = first.c.once ? await readCode(code, true) : first;      // (one good for one person: is it still there?)
+        const r = joinBySecret(d.c.secret, d.c.name, { ...(okPk(d.c.owner) ? { owner: d.c.owner } : {}), ...(d.c.pw && typeof d.c.enc === 'string' ? { hasPassword: true, inviteEnc: d.c.enc } : {}) });
+        if (d.c.once) { peeked = null; burnDrop(d.drop, [d.box]); }
+        return r;
+    }
+
+    // ---- a person's own link ----
+    const getMyLink = () => `${inviteBase()}#u=${state.myPublicKey}.${b64u(state.myName)}`;
+
+    // ---- linking a device ----
+    const LINK_S = 600, LINK_CHUNK = 13400;                   // ten minutes; and what fits one box, in letters of base64
+    let offer = null;                                         // what this device is showing: { tag, end(taken) }
+    const linkTag = (secret) => NS.seal.hex(NS.seal.sha256(new TextEncoder().encode(`linked|${secret}`))).slice(0, 16);
+    /**
+     * On the device that has the chats: a code for the other one. What waits under it is a backup (exportBundle): the
+     * chat key, the groups' keys, whom one talks to, the host's own settings. The messages are on the relays.
+     * → { url, exp (ms), taken: a promise: true once the other device has it, false when it ended, cancel() }
+     */
+    async function linkOffer() {
+        if (offer) offer.end(false);
+        if (!NS.pool.isOpen(NS.pool.OWN)) throw NO_LINE();
+        const text = NS.meet.newLinkSecret(), secret = await NS.meet.linkSecret(text, PREFIX), exp = nowS() + LINK_S;
+        const packed = NS.meet.b64u(new TextEncoder().encode(JSON.stringify(exportBundle())));
+        const of = Math.ceil(packed.length / LINK_CHUNK);
+        const ids = await putDrop(secret, Array.from({ length: of }, (_, part) => ({ type: 'link', part, of, exp, d: packed.slice(part * LINK_CHUNK, (part + 1) * LINK_CHUNK) })), { exp, step: 900, only: [NS.pool.OWN] });
+        if (!ids) throw NO_LINE();
+        const me = {};
+        const taken = new Promise((resolve) => {
+            const timer = setTimeout(() => me.end(false), LINK_S * 1000);
+            me.end = (yes) => { clearTimeout(timer); if (offer === me) offer = null; if (!yes) burnDrop(secret, ids); resolve(yes); };
+        });
+        me.tag = linkTag(secret);
+        offer = me;
+        return { url: `${inviteBase()}#link=${text}`, exp: exp * 1000, taken, cancel: () => me.end(false) };
+    }
+    let linked = null;                                        // on the new device: what was found, until it is used: { json, secret, ids, sk, pk }
+    /** On the new device: what is waiting there. → { name, groups: their names, mine: something of an earlier chat is on this device } */
+    async function linkPeek(invite) {
+        const secret = await NS.meet.linkSecret(invite && invite.text, PREFIX);
+        if (!secret) throw new Error('That is not a code for moving your chats.');
+        const parts = (list) => { const first = list.find(p => p.c.type === 'link' && Number.isInteger(p.c.of) && p.c.of > 0 && p.c.of < 200 && Number(p.c.exp) > nowS()); return first ? Array.from({ length: first.c.of }, (_, i) => list.find(p => p.c.type === 'link' && p.c.part === i && p.c.of === first.c.of && p.by === first.by && typeof p.c.d === 'string')) : [null]; };
+        const got = await takeDrop(secret, nowS() - NS.seal.SKEW - LINK_S, (list) => parts(list).every(Boolean));
+        if (got.state === 'unknown') throw NO_LINE();
+        const all = got.state === 'found' ? parts(got.parts) : [];
+        const gone = new Error('This code has ended or was already used. Show a new one on the other device.');
+        if (!all.length || !all.every(Boolean)) throw gone;
+        let json, b, sk, pk;
+        try { json = new TextDecoder().decode(NS.meet.unb64u(all.map(p => p.c.d).join(''))); b = JSON.parse(json); sk = Crypto.hexToBytes(String(b.identity.sk).toLowerCase()); pk = NostrTools.getPublicKey(sk); } catch { throw gone; }
+        // (sealed by the very key it carries: nobody else can have put it there)
+        if (!all.every(p => p.by === pk) || b.app !== APP) throw gone;
+        linked = { json, secret, ids: all.map(p => p.box), sk, pk };
+        return { name: asName(b.identity.name, 24) || PERSON, groups: Object.values(b.groups || {}).map(g => asName(g && g.name, 40)).filter(Boolean), same: pk === state.myPublicKey,
+            mine: Object.keys(state.groups).length > 0 || Object.values(state.dmThreads).some(t => !isRequest(t) && t.messages.length > 0) };
+    }
+    /** Use it here: as importing a backup (the caller loads the page again when this has answered). The other device is told, and the code ends. → as importBundle */
+    async function linkApply() {
+        const l = linked;
+        if (!l) return { ok: false, error: 'nothing to use' };
+        const r = importBundle(l.json);
+        if (!r.ok) return r;
+        linked = null;
+        try {
+            const pack = NS.seal.dm(l.sk, l.pk, l.pk, { type: 'react', e: 'sync', sync: 1, to: '', at: Date.now(), linked: linkTag(l.secret) }, { selfOnly: true });
+            await Promise.race([Promise.all([signAndSendWith(pack.wraps[0].tpl, pack.wraps[0].sk, NS.guard.POW.chat), burnDrop(l.secret, l.ids)]), sleep(6000)]);
+        } catch (e) { console.warn(`${TAG} link:`, e?.message || e); }
+        return r;
+    }
+
+    // ---- notes to my other devices ----
+    // Every device of mine holds the same chat key, so a private message to myself reaches them all, and nobody else can
+    // tell it from any other. One is written when I make, join or leave a group, or go into or out of a room: the
+    // others do the same, quietly. The newest word on each group counts, whatever order the notes are read in: a leave
+    // is remembered (leftKey) and so is when a group was joined (createdAt). An app from before v4.2 drops them.
+    const noteOf = (g) => ({ secret: g.secret, name: g.name, ...(okPk(g.owner) ? { owner: g.owner } : {}), ...(g.hasPassword && g.inviteEnc ? { pw: 1, enc: g.inviteEnc } : {}), ...(g.listed ? { listed: 1 } : {}) });
+    function tellMyself(what) {
+        if (!state.mySecretKey || !booted) return;
+        try {
+            const pack = NS.seal.dm(state.mySecretKey, state.myPublicKey, state.myPublicKey, { type: 'react', e: 'sync', sync: 1, to: '', at: Date.now(), ...what }, { selfOnly: true });
+            sendPack(pack, { keep: true }).catch(e => console.warn(`${TAG} note:`, e?.message || e));
+        } catch (e) { console.warn(`${TAG} note:`, e?.message || e); }
+    }
+    let noteTimer = null;
+    function onNote(c, ts) {
+        if (!c || c.type !== 'react' || c.sync !== 1) return;
+        if (typeof c.linked === 'string') { if (offer && offer.tag === c.linked) offer.end(true); return; }
+        const at = Math.min(Number(c.at) > 0 ? Number(c.at) : ts, ts + 1000);   // (never later than its box allows)
+        const joinedAfter = (conv) => (Number(conv.createdAt) || 0) >= at;      // (left and back in the same instant: in)
+        let changed = false, look = false;
+        const put = (list, conv) => { list[conv.id] = conv; changed = look = true; };
+        // (it is here: joined at this time too, all the same. Joined, left and joined again, and read out of order, the
+        // leave would else count against the first of the two and take the group away)
+        const again = (conv) => { if (conv && !joinedAfter(conv)) { conv.createdAt = at; saveState(); } };
+        const drop = (list, id) => {
+            if (list[id] && joinedAfter(list[id])) return;    // joined again here since
+            if (list[id]) { delete list[id]; changed = true; if (state.activeGroupId === id) { state.activeGroupId = null; state.activeIsPublic = false; } }
+            if (goneAt(leftKey(id)) < at) { markGone(leftKey(id), at); saveState(); }
+        };
+        if (c.g && typeof c.g === 'object' && /^[0-9a-f]{64}$/.test(c.g.secret || '')) {
+            const place = placeOf(c.g.secret);
+            if (place.here) { again(place.here); return; }
+            if (place.room || place.clash || goneAt(leftKey(place.id)) > at || Object.keys(state.groups).length >= CONFIG.MAX_GROUPS) return;
+            const g = makeGroup(place.id, asName(c.g.name, 40) || GROUP_NAME, c.g.secret, { createdAt: at, ...(okPk(c.g.owner) ? { owner: c.g.owner } : c.g.listed ? { owner: 'unknown' } : {}), ...(c.g.pw && typeof c.g.enc === 'string' ? { hasPassword: true, inviteEnc: c.g.enc } : {}), ...(c.g.listed ? { listed: true } : {}) });
+            put(state.groups, g);
+            if (unsettled(g)) g.seek = 1;
+        } else if (typeof c.leave === 'string' && /^[0-9a-f]{12}$/.test(c.leave)) drop(state.groups, c.leave);
+        else if (typeof c.room === 'string' && has(PUBLIC_ROOMS, c.room)) {
+            const r = mainRooms().find(x => x.key === c.room), room = PUBLIC_ROOMS[c.room];
+            if (!r) return;
+            if (c.on === 0) drop(state.publicRooms, r.id);
+            else if (state.publicRooms[r.id]) again(state.publicRooms[r.id]);
+            else if (goneAt(leftKey(r.id)) <= at) { state.publicRoomSecrets[c.room] = r.secret; put(state.publicRooms, makeGroup(r.id, room.name, r.secret, { isPublic: true, roomKey: c.room, emoji: room.emoji, createdAt: at })); }
+        } else if (c.named && typeof c.named === 'object') {
+            const r = namedRoom(c.named);
+            if (!r) return;
+            if (c.on === 0) drop(state.publicRooms, r.id);
+            else if (state.publicRooms[r.id]) again(state.publicRooms[r.id]);
+            else if (!placeOf(r.secret).clash && goneAt(leftKey(r.id)) <= at && namedCount() < NAMED_MAX) put(state.publicRooms, makeGroup(r.id, r.name, r.secret, { ...r, createdAt: at }));
+        }
+        if (!changed) return;
+        saveState(); notifyUpdate();
+        // (several may come together: the mailbox is looked through again once, with all the new keys)
+        if (look && !noteTimer) noteTimer = setTimeout(() => { noteTimer = null; if (subscribed) rekeyed(); }, 400);
+    }
+
+    // ---- rooms made from a name ----
+    const NAMED_MAX = 30;
+    const namedCount = () => Object.values(state.publicRooms).filter(r => r.named).length;
+    const nameWords = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 80);
+    const namedOf = (r) => ({ key: r.named, name: r.name, emoji: r.emoji, ...(r.ttl ? { ttl: r.ttl } : {}) });
+    /** A room's own fields, from what it is made of: { key, name, emoji, ttl }. The key alone decides which room it is. */
+    function namedRoom(o) {
+        const key = o && typeof o.key === 'string' ? o.key.slice(0, 120) : '';
+        if (!key) return null;
+        const secret = sha256Hex(`${PREFIX}-room|${key}`);
+        return { id: Crypto.deriveGroupId(secret), secret, name: asName(o.name, 40) || GROUP_NAME, isPublic: true, named: key, emoji: asText(o.emoji, 8) || '💬', ...(TTLS.includes(o.ttl) && o.ttl > 0 ? { ttl: o.ttl } : {}) };
+    }
+    /**
+     * Into the room both sides can make from the same words, or the same thing on the page. o: { words } what someone
+     * typed (small and capital letters, spaces and signs do not matter), or { key, name, emoji, ttl } from the host.
+     * It is a public room like the main ones: whoever has the words can read it. ttl: what is said there ends after it.
+     */
+    function openRoom(o = {}) {
+        const words = o.words !== undefined ? nameWords(o.words) : null;
+        if (words !== null && words.length < 3) throw new Error('Use at least three letters.');
+        const r = namedRoom(words !== null ? { key: `name|${words}`, name: asText(o.words, 40).trim() } : o);
+        if (!r) throw new Error('That room has no name.');
+        if (!state.publicRooms[r.id]) {
+            if (placeOf(r.secret).clash) throw NO_MATCH('room');
+            if (namedCount() >= NAMED_MAX) throw new Error('You are in a lot of rooms already. Leave one first.');
+            state.publicRooms[r.id] = makeGroup(r.id, r.name, r.secret, r);
+            if (subscribed) rekeyed(leftNow.delete(r.id));
+            tellMyself({ named: namedOf(r), on: 1 });
+        }
+        state.activeGroupId = r.id; state.activeIsPublic = true; state.activeDmRecipient = null;
+        state.publicRooms[r.id].lastReadTs = Date.now();
+        saveState(true); notifyUpdate();
+        return { groupId: r.id };
+    }
+
+    // ---- read marks and drafts, for the screens ----
+    /** Everything in it so far has been in front of the reader. */
+    function markRead(kind, id) {
+        const conv = kind === 'dm' ? state.dmThreads[id] : getGroupOrRoom(id);
+        if (!conv) return;
+        const n = kind === 'dm' ? unreadOfThread(conv, id) : unreadOfGroup(conv);
+        conv.lastReadTs = Math.max(conv.lastReadTs || 0, Date.now());
+        if (n) { saveState(); notifyUpdate(); }
+    }
+    // What was begun in a box and not sent, by conversation. In a small record of its own: it changes with every letter,
+    // and the saved chat is one large value that is written whole.
+    let drafts = null, draftTimer = null;
+    const draftsKey = () => `${CONFIG.STORAGE_KEY}_drafts`;
+    const draftId = (kind, id) => `${(state.myPublicKey || '').slice(0, 16)}|${kind === 'dm' ? 'dm' : 'g'}:${id}`;
+    function allDrafts() {
+        if (!drafts) { try { const d = JSON.parse(localStorage.getItem(draftsKey()) || '{}'); drafts = d && typeof d === 'object' && !Array.isArray(d) ? d : {}; } catch { drafts = {}; } }
+        return drafts;
+    }
+    const getDraft = (kind, id) => { const t = allDrafts()[draftId(kind, id)]; return typeof t === 'string' ? t : ''; };
+    function setDraft(kind, id, text) {
+        const all = allDrafts(), k = draftId(kind, id), t = String(text || '').slice(0, 2000);
+        if ((all[k] || '') === t) return;
+        delete all[k];
+        if (t) all[k] = t;
+        for (const old of Object.keys(all).slice(0, Math.max(0, Object.keys(all).length - 40))) delete all[old];
+        const write = () => { draftTimer = null; try { if (Object.keys(all).length) localStorage.setItem(draftsKey(), JSON.stringify(all)); else localStorage.removeItem(draftsKey()); } catch { /* no room: kept for this visit */ } };
+        clearTimeout(draftTimer);
+        if (t) draftTimer = setTimeout(write, 400); else write();     // (sent, or emptied: gone from storage at once)
+    }
+
     // ---------- v3.53: a group's link in a message shows as a card of that group ----------
     // Its name and the way in, and nothing else. It had people, messages and "last active" for an afternoon (v3.53.0); they
     // went on purpose (v3.54, the user: frictionless and stress free, as when typing, seen and online went in v3.48): a
     // number makes a quiet group look dead and gives its people something to keep up. So nothing inside the group is
     // looked at either: the card is made of the link alone, at once, with nothing asked of a relay.
     const bareUrl = (u) => u.origin + u.pathname.replace(/index\.html$/, '');
-    /** The links to groups of this app in some words: [{ url, inv }], each group once. */
+    /** The links to groups of this app in some words: [{ url, inv }], each group once. (v4.2: and invite codes', a person's own, a device's) */
     function groupLinks(text) {
         const src = String(text || ''), out = [];
         if (!src.includes('#')) return out;
@@ -4961,7 +5322,7 @@
             let u; try { u = new URL(url); } catch { continue; }
             if (!u.hash || !here.includes(bareUrl(u))) continue;
             const inv = parseInviteHash(u.hash);
-            const key = inv && (inv.secret || inv.raw || inv.groupId);
+            const key = inv && (inv.secret || inv.raw || inv.groupId || inv.code || inv.pk || inv.text);
             if (!inv || seen.has(key)) continue;
             seen.add(key); out.push({ url, inv });
         }
@@ -4974,7 +5335,7 @@
         return out;
     }
     /** Words for a place too small for a card (the chat list, a quote, a notification): a group's name, not its address. */
-    const plainWords = (text) => swapLinks(text, (inv) => `Group: ${NS.guard.clean(linkName(inv))}`);
+    const plainWords = (text) => swapLinks(text, (inv) => (inv.mode === 'code' ? 'Invite to a group' : inv.mode === 'user' ? `Link to ${inv.name}` : inv.mode === 'link' ? 'A link' : `Group: ${NS.guard.clean(linkName(inv))}`));
     /**
      * What the word filters are shown: the name a link's card will show, never the link. In a public room the words go to
      * a third party, and a group's link holds its key (it went along with the rest until v3.53).
@@ -5003,12 +5364,16 @@
      * v3.54: the links in some words that would let strangers into a private group, if said somewhere open to everyone.
      * Not one with a password (by itself it opens nothing), a main room's or a public group's, or one that already
      * stands in a place open to everyone here (it is out: asking again would only be in the way). → [{ gid, name }]
+     * v4.2: an invite code is one too. And the link that moves somebody's chats to another device (all: true) has no
+     * place in any message, wherever it is said: whoever opens it in time is that person.
      */
     function privateLinks(text) {
         const open = [...Object.values(state.publicRooms), ...Object.values(state.groups).filter(g => g.listed)];
         const isOut = (key) => open.some(c => (c.messages || []).some(m => !m.deleted && m.text && m.text.includes(key)));
         const out = [];
         for (const { inv } of groupLinks(text)) {
+            if (inv.mode === 'link') { out.push({ gid: null, name: null, all: true }); continue; }
+            if (inv.mode === 'code') { if (!isOut(inv.code)) out.push({ gid: null, name: 'the group it leads to' }); continue; }
             const g = inv.mode === 'password' ? null : groupOf(inv);
             if (g && !g.room && !state.groups[g.joined]?.listed && !isOut(inv.secret || inv.raw)) out.push({ gid: g.gid, name: g.name });
         }
@@ -5043,6 +5408,8 @@
         const group = isPublic ? state.publicRooms[groupId] : state.groups[groupId];
         if (!group) return;
         if (!isPublic && !group.closed) publishToGroup(groupId, { type: 'chat', text: `${state.myName} left the group`, from: state.myName, system: true });
+        if (!isPublic) { endCodes(group.codes); tellMyself({ leave: groupId }); }   // v4.2: the codes I gave out end with it, and my other devices leave too
+        else if (group.roomKey || group.named) tellMyself(group.roomKey ? { room: group.roomKey, on: 0 } : { named: { key: group.named }, on: 0 });
         if (isPublic) delete state.publicRooms[groupId];
         else delete state.groups[groupId];
         markGone(leftKey(groupId));                           // v4.0: so that another tab's older save does not bring it back (mergeFromOtherTab), nor the keys kept apart (restoreKeys)
@@ -5590,6 +5957,8 @@
                 if (mine.seek && !unsettled(mine)) { delete mine.seek; delete mine.made; makerDue.delete(id); }
                 if ((g.listingAt || 0) > (mine.listingAt || 0)) { mine.listingAt = g.listingAt; mine.listed = !!g.listed; if (g.listedBy) mine.listedBy = true; else delete mine.listedBy; }   // v4.0: listed, or taken off the list, there
                 if (g.pendingRemove && !mine.pendingRemove) mine.pendingRemove = g.pendingRemove;   // v4.0: a removal tried in that tab is finished from this one with the same new key (removeMembers)
+                else if (mine.pendingRemove && !g.pendingRemove) rewrite = true;                    // (v4.2: that tab saved in the same moment and did not know of it: what is stored must)
+                if (mergeCodes(mine, g)) rewrite = true;                                            // v4.2
                 if ((g.pinAt || 0) > (mine.pinAt || 0)) { mine.pin = g.pin || null; mine.pinAt = g.pinAt; }   // v3.48
                 mergeMsgs(mine.messages, g.messages);
                 readThere(mine, g);
@@ -6007,6 +6376,9 @@
         exportBundle, importBundle,
         createGroup, joinPublicRoom, leaveGroup, renameGroup,
         parseInviteHash, acceptInvite, getInviteInfo,
+        // v4.2: meeting points (codes that end, a second device, rooms made from a name), what the screens read and keep
+        createInviteCode, listInviteCodes, revokeInviteCode, peekInvite, linkOffer, linkPeek, linkApply, openRoom, getMyLink,
+        markRead, setDraft, getDraft, getHiddenListings, unhideListing,
         groupLinks, groupOf, plainWords, wordsToCheck, privateLinks,   // v3.53, v3.54: a group's link: its card, and where it is said
         sendMessage, shareTo, retryMessage, discard,
         startDm, sendDm, sendDmTo, sendDmImage, importIdentity, resetIdentity, closeDm, openConversation, deleteDmThread, clearHistory,

@@ -129,6 +129,7 @@ test.describe('a message\'s menu, a photo, a swipe, and Undo (v4.0)', () => {
         await expect(msg(page, 'how is the ice')).toHaveCount(0);
         expect(await page.evaluate((pk) => SkateChat.Mutes.has(pk), Ben.pk)).toBe(true);
         // ... and taken back in one tap, from his name among the people of the room
+        await page.click('#btn-chat-menu');                             // (v4.2: they are in the conversation's own sheet)
         await page.locator('#members-list .member-chip', { hasText: 'Ben' }).click();
         await expect(menu.locator('.popover-title')).toHaveText('Ben');
         expect(await rows(page)).toEqual([['Message Ben', 'Unblock Ben']]);

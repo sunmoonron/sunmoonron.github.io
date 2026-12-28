@@ -433,17 +433,18 @@ test.describe('the transport: the outbox and sending', () => {
         expect(await a.page.evaluate(([g, id]) => SkateChat.react('group', g, id, '👍'), [gid, one.id])).toBe(true);
         expect(await a.page.evaluate(([g, id]) => SkateChat.editMessage('group', g, id, 'one, said better'), [gid, one.id])).toBe(true);
         expect(await a.page.evaluate(([g, id]) => SkateChat.unsend('group', g, id), [gid, two.id])).toBe(true);
-        // the backups: the line, "one", the reaction, the edit and the unsend's own note; the box of "two" is deleted there
-        await expect.poll(() => [boxes(w, PUBLIC[0]).length, w.events(PUBLIC[0]).filter(e => e.kind === 5).length, w.has(two.box[0], PUBLIC[0])], { timeout: 15000 }).toEqual([5, 1, false]);
+        // the backups: the line, "one", the reaction, the edit, the unsend's own note, and (v4.2) the note that tells her other
+        // devices of the group; the box of "two" is deleted there
+        await expect.poll(() => [boxes(w, PUBLIC[0]).length, w.events(PUBLIC[0]).filter(e => e.kind === 5).length, w.has(two.box[0], PUBLIC[0])], { timeout: 15000 }).toEqual([6, 1, false]);
         expect(w.events(OWN)).toEqual([]);
-        // owed to our relay: those five boxes and the request to delete; the box of "two" no longer is
-        await expect.poll(() => a.page.evaluate(() => SkateNostr.owed().map(x => x.kind)), { timeout: 15000 }).toEqual([1059, 1059, 1059, 1059, 1059, 5]);
+        // owed to our relay: those six boxes and the request to delete; the box of "two" no longer is
+        await expect.poll(() => a.page.evaluate(() => SkateNostr.owed().map(x => x.kind)), { timeout: 15000 }).toEqual([1059, 1059, 1059, 1059, 1059, 1059, 5]);
         expect(await owed(a)).not.toContain(two.box[0]);
         back(w, OWN);
         await online(a);
         const all = (url) => w.events(url).map(e => e.id).sort();
         await expect.poll(() => all(OWN), { timeout: 20000 }).toEqual(all(PUBLIC[0]));
-        expect(all(OWN)).toHaveLength(6);
+        expect(all(OWN)).toHaveLength(7);
         expect(w.has(two.box[0])).toBe(false);                          // what was unsent never reached it
         // the request says what it deletes: sealed boxes
         const req = w.events(OWN).find(e => e.kind === 5);
@@ -460,13 +461,13 @@ test.describe('the transport: the outbox and sending', () => {
         away(w, ...ALL);
         await expect.poll(a.open, { timeout: 15000 }).toBe(0);
         const { gid, url } = await a.page.evaluate(async () => { const r = await SkateChat.createGroup({ name: 'Night skate' }); return { gid: r.groupId, url: r.invite.url }; });
-        await expect.poll(() => a.page.evaluate(() => SkateNostr.owed().length), { timeout: 15000 }).toBe(1);
+        await expect.poll(() => a.page.evaluate(() => SkateNostr.owed().length), { timeout: 15000 }).toBe(2);        // (the line, and the note to her other devices: v4.2)
         await a.page.waitForTimeout(7000);                              // (no relay took it: it waited out its time, and is owed all the same)
-        expect(await a.page.evaluate(() => SkateNostr.owed().length)).toBe(1);
+        expect(await a.page.evaluate(() => SkateNostr.owed().length)).toBe(2);
         expect(ALL.map(u => w.events(u).length)).toEqual([0, 0, 0, 0]);
         back(w, ...ALL);
         await online(a);
-        await expect.poll(() => boxes(w).length, { timeout: 20000 }).toBe(1);
+        await expect.poll(() => boxes(w).length, { timeout: 20000 }).toBe(2);
         const b = await device(browser, w, B);
         await b.page.evaluate(async (u) => { await SkateChat.acceptInvite(SkateChat.parseInviteHash(new URL(u).hash)); }, url);
         await expect.poll(() => b.page.evaluate((g) => (SkateChat.getState().groups[g]?.messages || []).filter(m => m.system).map(m => m.text).sort(), gid), { timeout: 20000 }).toEqual(['Ann created the group', 'Ben joined the group']);
@@ -1206,12 +1207,12 @@ test.describe('the transport: catching up', () => {
         const b = await device(browser, w, B, { at: NOW - 10 * DAY * 1000 });
         const { gid, url } = await b.page.evaluate(async () => { const r = await SkateChat.createGroup({ name: 'Friday crew' }); return { gid: r.groupId, url: r.invite.url }; });
         expect(await b.page.evaluate(([g, t]) => { SkateChat.openConversation('group', g); return SkateChat.sendMessage(t); }, [gid, 'rink at 7?'])).toBe(true);
-        await expect.poll(() => boxes(w).length, { timeout: 15000 }).toBe(2);
+        await expect.poll(() => boxes(w).length, { timeout: 15000 }).toBe(3);          // (the line, the message, and v4.2's note to his other devices)
         await b.context.close();
         // Ann's app has looked at those boxes and could not open them
         const a = await device(browser, w, A);
         await through(a);
-        await expect.poll(async () => (await seenRows(a)).length, { timeout: 10000 }).toBe(2);
+        await expect.poll(async () => (await seenRows(a)).length, { timeout: 10000 }).toBe(3);
         // she joins by Ben's link, and closes the app before any relay has sent the boxes again
         const relent = ALL.map(u => w.refuse(u, Infinity, 'rate-limited: slow down', (id, filters) => filters.some(f => Array.isArray(f.ids))));
         await a.page.evaluate(async (u) => { await SkateChat.acceptInvite(SkateChat.parseInviteHash(new URL(u).hash)); }, url);

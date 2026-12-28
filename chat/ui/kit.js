@@ -494,7 +494,8 @@
             if (!m) return;
             listen();                                         // (Tab is heard on the page: see wire)
             Modal.bind(m);
-            if (m.classList.contains('hidden')) opened.push({ id, back: doc.activeElement });
+            // (v4.2: over whatever is open already. They stand in the page in an order of their own: one opened from another could land under it)
+            if (m.classList.contains('hidden')) { const z = opened.length ? Math.max(...opened.map(o => o.z)) + 1 : 10; m.style.zIndex = z > 10 ? z : ''; opened.push({ id, back: doc.activeElement, z }); }
             m.classList.remove('hidden');
             rehomeNotices();
             // the keyboard moves into the sheet (its first field or button), unless the caller puts it somewhere itself

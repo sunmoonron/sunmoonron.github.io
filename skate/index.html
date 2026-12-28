@@ -364,7 +364,7 @@
                 <div class="settings-field">
                     <span>Privacy</span>
                     <div class="seg-control seg-multi" id="settings-privacy"></div>
-                    <p class="settings-hint">Invisible: never listed as online. Allow DMs: accept private messages on this device, and be told of new ones while Chats is off (switch it off and nothing is asked). Cloud filter: public rooms and guides go through a third-party profanity check before sending; off means the on-device word list only (it always runs). DMs and private groups never leave your device either way. Notify: a system notification for DMs and @mentions while this tab is in the background (not possible on iPhone Safari). Previews: the notification names who wrote and what; off, it only says a message came.</p>
+                    <p class="settings-hint">Allow DMs: accept private messages on this device, and be told of new ones while Chats is off (switch it off and nothing is asked). Cloud filter: public rooms and guides go through a third-party profanity check before sending; off means the on-device word list only (it always runs). DMs and private groups never leave your device either way. Notify: a system notification for DMs and @mentions while this tab is in the background (not possible on iPhone Safari). Previews: the notification names who wrote and what; off, it only says a message came.</p>
                 </div>
                 <div class="settings-field">
                     <span>Chat name</span>
@@ -372,13 +372,13 @@
                         <input type="text" id="settings-name" maxlength="24" placeholder="Your chat name" aria-label="Chat name">
                         <button id="btn-save-name">Save</button>
                     </div>
-                    <p class="settings-hint">Your identity is a keypair in this browser: no account, no email. Clearing site data resets it. Muted people are unmuted from their name in any chat.</p>
+                    <p class="settings-hint">Your identity is a keypair in this browser: no account, no email. Clearing site data resets it. People you blocked are listed in the chat's own settings.</p>
                 </div>
                 <div class="settings-field">
                     <span>Identity key</span>
                     <p class="settings-hint" id="identity-line"></p>
                     <div class="sbtns"><button id="btn-export-bundle">Export for another device</button><button id="btn-import-key">Import</button><button id="btn-reset-key">Reset identity</button></div>
-                    <p class="settings-hint">Export copies and downloads a backup: your chat key and name, settings, saved sessions, my rinks, muted people and private groups. Paste it into Import on the other device. It contains your private key, so share it with nobody, and give it a password if it will sit anywhere others could find it. Import also takes the dev key (nsec) for the site owner. Reset: a fresh key for this device; saved sessions, filters and settings stay.</p>
+                    <p class="settings-hint">For a new phone, the quick way is a code to scan: Chats, its settings, Move to a new phone. Export copies and downloads a backup: your chat key and name, settings, saved sessions, my rinks, blocked people and private groups. Paste it into Import on the other device. It contains your private key, so share it with nobody, and give it a password if it will sit anywhere others could find it. Import also takes the dev key (nsec) for the site owner. Reset: a fresh key for this device; saved sessions, filters and settings stay.</p>
                 </div>
             </section>
 
@@ -453,7 +453,7 @@
          app.js loads it on demand (COMMUNITY_SCRIPTS) the first time a
          community section, invite link or the feedback sheet needs it, and
          the service worker keeps it cache-first from then on. -->
-    <script src="projects/js/config.js?v=125"></script>
+    <script src="projects/js/config.js?v=126"></script>
     <script src="projects/js/settings.js?v=12"></script>
     <script src="projects/js/favorites.js?v=2"></script>
     <script src="projects/js/api.js?v=23"></script>
@@ -467,7 +467,7 @@
     <script src="projects/js/calendar2.js?v=9"></script>
     <script src="projects/js/map.js?v=15"></script>
     <script src="projects/js/tour.js?v=6"></script>
-    <script src="projects/js/app.js?v=129"></script>
+    <script src="projects/js/app.js?v=130"></script>
     <script src="projects/js/bird.js?v=12"></script>
     <script src="projects/js/refresh.js?v=5"></script>
 </body>
