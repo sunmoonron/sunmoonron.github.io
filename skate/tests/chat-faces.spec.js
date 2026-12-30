@@ -11,7 +11,7 @@
 //  - the screens: the box says who you are there, the room says so once, nobody is written to in private from there or
 //    invited from there, and a block on a face ends with it.
 const { test, expect, prepare, NOW_ISO } = require('./fixtures');
-const { world, N } = require('./relay-world');
+const { world, N, MAILBOX, BULK } = require('./relay-world');
 const T = require('./trust-tools');
 
 const hex = (b) => Buffer.from(b).toString('hex');
@@ -123,6 +123,11 @@ test.describe('a face for a room (v4.5)', () => {
         await expect.poll(async () => JSON.stringify((await inside(w, a, r1)).map(n => n.c)).includes('the ice is g'), { timeout: 30000 }).toBe(false);
         // nothing she sent, in any room, was ever signed on the outside by her key; and in General she is still herself
         expect(w.log.published.filter(p => p.ev.pubkey === A.pk)).toEqual([]);
+        // all of it, hers and Ben's, reached the relays as sealed boxes and as requests to delete one: nothing else, and
+        // each addressed to the one mailbox every box of the app shares
+        expect([...new Set(w.log.published.map(p => p.ev.kind))].sort((x, y) => x - y)).toEqual([5, 1059]);
+        expect(w.log.published.filter(p => p.ev.kind === 1059 && (p.ev.tags.filter(t => t[0] === 'p').length !== 1 || ![MAILBOX, BULK].includes(p.ev.tags.find(t => t[0] === 'p')[1])))).toEqual([]);
+        expect(w.log.published.filter(p => p.ev.kind === 5 && p.ev.tags.filter(t => t[0] === 'e').length !== 1)).toEqual([]);
         await say(a, gen, 'still me');
         await expect.poll(async () => (await one(b, gen, 'still me') || []).slice(1), { timeout: 20000 }).toEqual(['Ann', A.pk, false]);
         for (const d of [a, a2, b]) await d.app.noErrors();
