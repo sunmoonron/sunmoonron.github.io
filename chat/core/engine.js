@@ -238,9 +238,11 @@
             if (state.muted.has(pubkey)) {
                 state.muted.delete(pubkey); mutedHere.delete(pubkey);
                 if (state.mutedNames) delete state.mutedNames[pubkey];
+                if (state.faceMutes) delete state.faceMutes[pubkey];
                 Notify.toast(`${name || 'They'} can write to you again.`, 'success', 2500);
             } else {
                 state.muted.add(pubkey); mutedHere.set(pubkey, Date.now());   // (v4.0: see otherTabMutes)
+                if (onlyAFace(pubkey)) { state.faceMutes = { ...(state.faceMutes || {}), [pubkey]: Date.now() + 2 * 86400000 }; saveState(); }   // v4.5: a face is gone in a day, and a block on it with it
                 if (name) { state.mutedNames = { ...(state.mutedNames || {}), [pubkey]: asName(name) }; saveState(); }   // v4.2: by this name they are found again to let them back in, also once the place they were met in is gone
                 Notify.toast(`Blocked ${name || 'them'}. Their messages are hidden for you.`, 'info', 3000);
             }
@@ -502,6 +504,7 @@
             hiddenListings: state.hiddenListings.slice(-200),
             hiddenNames: state.hiddenNames || {},          // v4.2
             mutedNames: Object.fromEntries(Object.entries(state.mutedNames || {}).filter(([pk]) => state.muted.has(pk)).slice(-300)),
+            faceMutes: state.faceMutes || {},              // v4.5
             requestsV: state.requestsV,
             movedGroups: state.movedGroups || {},          // v3.47: old id → new id, so another tab cannot bring a moved group back
             notif: state.notif || {},                      // v3.48: notification settings per conversation (this device only)
@@ -650,6 +653,7 @@
             state.hiddenListings = Array.isArray(p.hiddenListings) ? p.hiddenListings.filter(x => typeof x === 'string') : [];
             state.hiddenNames = p.hiddenNames && typeof p.hiddenNames === 'object' && !Array.isArray(p.hiddenNames) ? p.hiddenNames : {};
             state.mutedNames = p.mutedNames && typeof p.mutedNames === 'object' && !Array.isArray(p.mutedNames) ? Object.fromEntries(Object.entries(p.mutedNames).filter(([pk, n]) => okPk(pk) && typeof n === 'string')) : {};
+            state.faceMutes = p.faceMutes && typeof p.faceMutes === 'object' && !Array.isArray(p.faceMutes) ? Object.fromEntries(Object.entries(p.faceMutes).filter(([pk, t]) => okPk(pk) && Number(t) > 0)) : {};
             // v3.46: Pending came in. Every conversation this device already had stays where it was
             if (p.requestsV !== 1) Object.values(state.dmThreads).forEach(t => { if (t) { t.accepted = true; delete t.request; } });
             state.requestsV = 1;
@@ -1210,7 +1214,7 @@
         if (!re) return;
         payload.re = re;
         const first = (conv?.messages || []).find(m => m.id === re[0]);
-        if (first) payload.replyTo = { id: re[0], from: String(first.mine ? state.myName : (first.from || PERSON)).slice(0, 24) };
+        if (first) payload.replyTo = { id: re[0], from: String(first.mine && !facesOf(conv) ? state.myName : (first.from || PERSON)).slice(0, 24) };
     }
 
     function handleIncoming(event) {
@@ -1262,6 +1266,9 @@
      *         sealed, wrapId, old (v4.0: read with an earlier key of the group) }
      */
     function handleGroupPayload(group, meta, c) {
+        // v4.5: in a room of faces, one of my own is me from here on (see facesOf)
+        const faced = facesOf(group) && meta.pubkey !== state.myPublicKey ? myFaceDay(group, meta.pubkey) : null;
+        if (faced !== null) meta = { ...meta, pubkey: state.myPublicKey };
         const mine = meta.pubkey === state.myPublicKey;
         const ts = meta.ts;
         const custom = !!state.groups[group.id];
@@ -1335,7 +1342,7 @@
             if (typeof c.to !== 'string' || typeof c.text !== 'string') return;
             const target = msgById(group.messages, c.to);
             if (!target) { parkEdit(c.to, { pk: meta.pubkey, text: asText(c.text, 2000, true), ts }); return; }
-            if (target.fromPubkey === meta.pubkey && !target.system && applyEdit(target, c.text, ts)) { saveState(); notifyUpdate(); }
+            if (target.fromPubkey === meta.pubkey && !target.system && applyEdit(target, c.text, ts, group)) { saveState(); notifyUpdate(); }
             return;
         }
         // v3.8: reactions and unsends ride the same encrypted channel
@@ -1391,11 +1398,12 @@
         };
         if (cid) msg.cid = cid;
         if (meta.sealed) { msg.sealed = true; if (mine && meta.wrapId) msg.w = { l: meta.id, ids: [['g', meta.wrapId]] }; }
+        if (faced !== null) msg.face = faced;                 // v4.5: which day's face of mine said it (sealGroup)
         const re = sanitizeRe(c.re);                          // v3.47
         if (re) msg.re = re;
         dressMessage(msg, c);                                 // v3.48: a sticker, or a poll
         if (expMs) msg.exp = expMs;
-        if (!mine && !c.system && mentionsMe(msg.text)) msg.mention = true;
+        if (!mine && !c.system && mentionsMe(msg.text, group)) msg.mention = true;
         const wasNew = addMessage(group, msg);
         if (wasNew) arrived(group, msg, meta);                // v4.0: when it reached this device, where its own time cannot say
         if (wasNew && msg.system && group.pendingMove) retryMove(group);   // v3.47: the line that says who made the group may come after a move
@@ -1872,6 +1880,8 @@
             const before = conv.messages.length;
             conv.messages = conv.messages.filter(m => !over(m));
             gone += before - conv.messages.length;
+            // v4.5: in a room of faces nobody is remembered longer than what they said
+            if (facesOf(conv) && conv.roster) { const here = new Set(conv.messages.map(m => m.fromPubkey)); for (const pk of Object.keys(conv.roster)) if (!here.has(pk)) delete conv.roster[pk]; }
         };
         Object.values(state.dmThreads).forEach(sweep);
         Object.values(state.groups).forEach(sweep);
@@ -1884,8 +1894,12 @@
                 t.messages = t.messages.filter(m => !(m && m.exp && m.exp <= now)); aside++;
             }
         }
-        if (gone || aside) saveState();
-        if (gone) notifyUpdate();
+        // v4.5: and a block on a face is over (Mutes.toggle)
+        let lifted = 0;
+        for (const [pk, until] of Object.entries(state.faceMutes || {})) if (!(until > now)) { delete state.faceMutes[pk]; if (state.mutedNames) delete state.mutedNames[pk]; if (state.muted.delete(pk)) lifted++; }
+        if (lifted) Mutes.save();
+        if (gone || aside || lifted) saveState();
+        if (gone || lifted) notifyUpdate();
         if (notified.size) sweepNotified();                   // v4.3: one whose message is over
         return gone;
     }
@@ -2189,11 +2203,12 @@
         delete msg.reactAt; delete msg.votes; delete msg.goingAt; delete msg.sticker;   // v3.51: nothing of it is left to draw
         if (notified.size) setTimeout(sweepNotified, 0);      // v4.3
     }
-    /** "@YourName" anywhere in the text (word-bounded, case-insensitive). */
-    function mentionsMe(text) {
-        const n = state.myName;
-        if (!n || !text) return false;
-        return new RegExp('@' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w])', 'i').test(text);
+    /** "@YourName" anywhere in the text (word-bounded, case-insensitive). conv (v4.5): in a room of faces, the names I have there, today's and yesterday's. */
+    function mentionsMe(text, conv = null) {
+        if (!text) return false;
+        const day = facesOf(conv) && state.mySecretKey ? faceDay(Date.now()) : null;
+        const names = day === null ? [state.myName] : [faceAt(conv, day).name, faceAt(conv, day - 1).name];
+        return names.some(n => n && new RegExp('@' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w])', 'i').test(text));
     }
     /**
      * v3.8: a system notification for a DM or a mention while the tab is in
@@ -2323,11 +2338,11 @@
         // Replace optimistic local echo when the relay copy arrives (it goes where its own time says)
         // (v4.0: known by the id it was sent under where it has one, whenever it was typed; else by its words and time, as before)
         const echo = msg.mine ? echoBy(list, msg.cid) || echoNear(list, msg.ts, m => m.text === msg.text) : null;
-        if (echo) { removeMsg(list, echo); insertByTs(list, msg); applyPending(msg, msg.fromPubkey); return false; }
+        if (echo) { removeMsg(list, echo); insertByTs(list, msg); applyPending(msg, msg.fromPubkey, msg.id, group); return false; }
         insertByTs(list, msg);
         if (flooded(group, msg)) thinFlood(list, msg);
         trimTo(list, CONFIG.MAX_IN_MEMORY);
-        applyPending(msg, msg.fromPubkey);
+        applyPending(msg, msg.fromPubkey, msg.id, group);
         return true;
     }
     /**
@@ -2398,13 +2413,13 @@
         if (pendingEdits.size > 500) pendingEdits.delete(pendingEdits.keys().next().value);
     }
     /** New words for a message, if this edit is newer than the last one applied (edits can arrive in any order). */
-    function applyEdit(msg, text, ts) {
+    function applyEdit(msg, text, ts, conv = null) {
         if (msg.deleted || msg.type !== 'chat') return false;
         if ((msg.editedAt || 0) >= ts) return false;
         msg.text = NS.guard.clean(asText(text, 2000, true));
         msg.editedAt = ts;
         msg.edited = true;
-        if (!msg.mine && !msg.system) { if (mentionsMe(msg.text)) msg.mention = true; else delete msg.mention; }
+        if (!msg.mine && !msg.system) { if (mentionsMe(msg.text, conv)) msg.mention = true; else delete msg.mention; }
         return true;
     }
     function park(msgId, r) {
@@ -2418,7 +2433,7 @@
         if (pendingDeletes.size > 500) pendingDeletes.delete(pendingDeletes.keys().next().value);
     }
     /** author: who wrote msg (its unsend counts only from them). id (v4.0): the id it was held under, where that is not the message's first (fold). */
-    function applyPending(msg, author, id = msg.id) {
+    function applyPending(msg, author, id = msg.id, conv = null) {
         const list = pendingReacts.get(id);
         if (list) {
             pendingReacts.delete(id);
@@ -2430,7 +2445,7 @@
         const k = `${id}|${author}`;                          // v3.51: only what its author asked for
         if (pendingDeletes.has(k)) { pendingDeletes.delete(k); if (!msg.system) markDeleted(msg); }
         const ed = pendingEdits.get(k);
-        if (ed) { pendingEdits.delete(k); if (!msg.system) applyEdit(msg, ed.text, ed.ts); }
+        if (ed) { pendingEdits.delete(k); if (!msg.system) applyEdit(msg, ed.text, ed.ts, conv); }
         const pv = pendingVotes.get(id);                      // v3.48
         if (pv) { pendingVotes.delete(id); pv.forEach(x => castVote(msg, x.pk, x.picks, x.ts)); }
         const first = wordsFirst.get(id);                     // v4.3: which boxes my own newest word on it is in
@@ -2521,8 +2536,10 @@
     function getRoster(groupId) {
         const group = getGroupOrRoom(groupId);
         if (!group?.roster) return [];
+        // (v4.5: in a room of faces, whoever has something standing there: yesterday's faces are nobody now)
+        const here = facesOf(group) ? new Set(group.messages.map(m => m.fromPubkey)) : null;
         return Object.entries(group.roster)
-            .filter(([pk]) => pk !== state.myPublicKey)
+            .filter(([pk]) => pk !== state.myPublicKey && (!here || here.has(pk)))
             .map(([pubkey, m]) => ({ pubkey, name: m.name || PERSON, muted: Mutes.has(pubkey) }))
             .sort((a, b) => a.name.localeCompare(b.name));
     }
@@ -3753,9 +3770,11 @@
         const group = getGroupOrRoom(groupId);
         if (!group || !state.mySecretKey) return { ok: false };
         if (payload.exp) opts = { ...opts, exp: payload.exp };   // v3.46: relays drop the box when the message ends
+        const first = payload;
+        beforeFaces(group, first);
         [payload, opts] = stamped(payload, opts);
         let pack;
-        try { pack = NS.seal.group(state.mySecretKey, state.myPublicKey, groupId, Crypto.groupKey(group.secret), payload, opts); }
+        try { pack = sealGroup(group, payload, opts, first); }           // (v4.5: as myself, or as my face where rooms give one)
         catch (e) { console.warn(`${TAG} could not seal:`, e?.message || e); return { ok: false }; }
         // v4.0: one of the app's own lines ("… joined the group", "… left the group") is said once and never again: with
         // no relay in reach just then it was lost, and someone who had joined was missing from the maker's list. It is
@@ -4065,7 +4084,8 @@
             const [p, o] = stamped(payload, payload.exp ? { exp: payload.exp } : {});
             const g = kind === 'dm' ? null : getGroupOrRoom(convId);
             if (kind !== 'dm' && !g) return nothing;
-            pack = kind === 'dm' ? NS.seal.dm(state.mySecretKey, state.myPublicKey, convId, p, o) : NS.seal.group(state.mySecretKey, state.myPublicKey, convId, Crypto.groupKey(g.secret), p, o);
+            if (g) beforeFaces(g, payload);
+            pack = kind === 'dm' ? NS.seal.dm(state.mySecretKey, state.myPublicKey, convId, p, o) : sealGroup(g, p, o, payload);
         } catch { return nothing; }
         const whos = pack.wraps.map(x => x.to);
         const found = await boxesOf(pack.label, whos);
@@ -4319,7 +4339,8 @@
             add(pk, t.name, 'Your messages');
         }
         const known = out.size;
-        for (const r of Object.values(state.publicRooms)) for (const [pk, m] of Object.entries(r.roster || {})) add(pk, m.name, r.name);
+        // (v4.5: not from a room of faces: an invite goes by private message, and a face has no mailbox)
+        for (const r of Object.values(state.publicRooms)) if (!facesOf(r)) for (const [pk, m] of Object.entries(r.roster || {})) add(pk, m.name, r.name);
         for (const og of Object.values(state.groups)) if (og.id !== groupId) for (const [pk, m] of Object.entries(og.roster || {})) add(pk, m.name, og.name);
         // (v4.3: the people one talks with in private first, then everyone, each by name: it was by who had been active last)
         const all = [...out.values()], byName = (a, b) => a.name.localeCompare(b.name);
@@ -5425,6 +5446,95 @@
         if (look && !noteTimer) noteTimer = setTimeout(() => { noteTimer = null; if (subscribed) rekeyed(); }, 400);
     }
 
+    // ---------- v4.5: a face for a room ----------
+    // In a room anyone can walk into whose words are gone after a while (one made from something on the page, with a
+    // timer: the skating app's rink rooms) nobody writes under their chat key or their name. Each person has a key and
+    // a name made for that room and that day, "a face": made from their chat key, so that every device of theirs has
+    // the same one, and nobody else can tell whose it is or that two faces are one person. Until v4.5 the one chat key
+    // signed what someone said in every room, so whoever read every rink room could note which rinks a key wrote at,
+    // and when: the trail this app keeps of nobody.
+    //   - A day begins at four in the morning by the device's own clock, when no rink is open.
+    //   - What is said about a message (a reaction, a vote, an edit, an unsend) is said by the face of that message's
+    //     day: an edit comes from the key that wrote, and a reaction is taken back by the key that gave it.
+    //   - On this device my own faces are me: what they said is filed under my chat key, as everywhere else, so
+    //     nothing that asks "is this mine?" needs to know of faces (handleGroupPayload).
+    //   - A face has no mailbox: nobody is written to in private from such a room, and a block on a face ends with it.
+    // The five main rooms and rooms opened by their words keep the chat key: there people know each other by the name
+    // they chose, and write to each other in private.
+    function facesOf(g) { return !!(g && g.isPublic && g.named && g.ttl); }
+    const FACE_DAY_STARTS = 4 * 3600, faceCache = new Map();
+    function faceDay(ms) { return Math.floor((ms / 1000 - new Date(ms).getTimezoneOffset() * 60 - FACE_DAY_STARTS) / 86400); }
+    /** My face in a room on a day: { sk, pk, name, day }. The name is made like a newcomer's, so a face looks like anyone new. */
+    function faceAt(group, day) {
+        const k = `${state.myPublicKey}|${group.id}|${day}`;
+        let f = faceCache.get(k);
+        if (!f) {
+            const sk = NS.seal.wrapSecret(state.mySecretKey, `face|${group.id}|${day}`), pk = NostrTools.getPublicKey(sk);
+            const n = (i) => parseInt(pk.slice(i * 4, i * 4 + 4), 16);
+            f = { sk, pk, day, name: ADJECTIVES[n(0) % ADJECTIVES.length] + NOUNS[n(1) % NOUNS.length] + (n(2) % 100) };
+            faceCache.set(k, f);
+            if (faceCache.size > 300) faceCache.delete(faceCache.keys().next().value);
+        }
+        return f;
+    }
+    /** Is this key one of my own faces in this room? → its day, or null. (Of the last days: nothing older still stands there.) */
+    function myFaceDay(group, pk) {
+        if (!state.mySecretKey) return null;
+        const now = faceDay(Date.now());
+        for (let d = now + 1; d >= now - 3; d--) if (faceAt(group, d).pk === pk) return d;
+        return null;
+    }
+    /** Who I am in a room today, where rooms give faces: { name, pk }; null where I am myself. */
+    function faceIn(groupId) {
+        const g = getGroupOrRoom(groupId);
+        if (!facesOf(g) || !state.mySecretKey) return null;
+        const f = faceAt(g, faceDay(Date.now()));
+        return { name: f.name, pk: f.pk };
+    }
+    /**
+     * Seal something for a group or a room: as myself, or in a room of faces as the face it belongs to. wire: what
+     * travels; opts: as seal.js group(); first: the caller's own payload, where its time is kept (stamped), and with it
+     * the day of the face that said it: sent again, it is the same message from the same face.
+     */
+    function sealGroup(group, wire, opts, first = null) {
+        const key = Crypto.groupKey(group.secret);
+        const asMe = () => NS.seal.group(state.mySecretKey, state.myPublicKey, group.id, key, wire, opts);
+        if (!facesOf(group)) return asMe();
+        const stamp = first && first.stamp;
+        let day = stamp && (Number.isInteger(stamp.face) || stamp.face === 'me') ? stamp.face : null;
+        if (day === null) {
+            const about = typeof wire.to === 'string' && wire.to ? msgById(group.messages, wire.to) : null;
+            // (one of mine from before v4.5, or from a device that has not updated: it was written under the chat key, and
+            // only that key can change it or take it back)
+            if (about && about.mine && !about.localId && !Number.isInteger(about.face) && (wire.type === 'delete' || wire.edit === 1)) day = 'me';
+            else day = about ? (Number.isInteger(about.face) ? about.face : faceDay(about.ts)) : faceDay((opts.at || nowS()) * 1000);
+            if (stamp) stamp.face = day;
+        }
+        if (day === 'me') return asMe();
+        const f = faceAt(group, day), p = { ...wire };
+        // my own name never travels here: not as who writes, and not as whom a reply answers
+        if (p.from !== undefined) p.from = f.name;
+        if (p.fromName !== undefined) p.fromName = f.name;
+        if (p.replyTo && typeof p.replyTo === 'object' && p.replyTo.from === state.myName) p.replyTo = { ...p.replyTo, from: f.name };
+        // (and its echo here says what the others read)
+        if (first) for (let i = group.messages.length - 1; i >= 0; i--) { const m = group.messages[i]; if (m.localId && m.payload === first) { m.from = f.name; m.face = day; break; } }
+        return NS.seal.group(f.sk, f.pk, group.id, key, p, { ...opts, wrapBy: state.mySecretKey });
+    }
+    /**
+     * Something that was given its time before v4.5 (it has a time and no face: it did not go out then, and is being sent
+     * again now) was written under the chat key, and may be on a relay as that: it stays that. Under a face it would
+     * stand there twice, the same words from the chat key and from the face, which says whose face it is.
+     */
+    function beforeFaces(group, first) {
+        if (first && first.stamp && first.stamp.face === undefined && facesOf(group)) first.stamp.face = 'me';
+    }
+    /** Someone met only behind a face: a block on them is over when the face is (see Mutes.toggle, purgeExpired). */
+    function onlyAFace(pk) {
+        const rooms = Object.values(state.publicRooms);
+        if (state.dmThreads[pk] || !rooms.some(r => facesOf(r) && r.roster && r.roster[pk])) return false;
+        return ![...Object.values(state.groups), ...rooms.filter(r => !facesOf(r))].some(g => g.roster && g.roster[pk]);
+    }
+
     // ---- rooms made from a name ----
     const NAMED_MAX = 30;
     const namedCount = () => Object.values(state.publicRooms).filter(r => r.named).length;
@@ -5440,7 +5550,8 @@
     /**
      * Into the room both sides can make from the same words, or the same thing on the page. o: { words } what someone
      * typed (small and capital letters, spaces and signs do not matter), or { key, name, emoji, ttl } from the host.
-     * It is a public room like the main ones: whoever has the words can read it. ttl: what is said there ends after it.
+     * It is a public room like the main ones: whoever has the words can read it. ttl: what is said there ends after it,
+     * and (v4.5) everyone in it writes under a key and a name made for that room and that day (facesOf).
      */
     function openRoom(o = {}) {
         const words = o.words !== undefined ? nameWords(o.words) : null;
@@ -6557,7 +6668,7 @@
         sendGroupImage, inviteCandidates, sendInvites, getRequests, acceptRequest, declineRequest, block,
         acceptGroupInvite, declineGroupInvite, fetchListings, joinListed, hideListing, unlistGroup, setDisappearing,
         // v3.47
-        groupMembers, canRemove, removeMembers, startAfresh, isFlooding, ownerOf: (gid) => ownerOf(state.groups[gid]), _echoMoves: echoMoves,
+        groupMembers, canRemove, removeMembers, startAfresh, isFlooding, faceIn, ownerOf: (gid) => ownerOf(state.groups[gid]), _echoMoves: echoMoves,
         // v3.48
         setGoing, sendPoll, vote, pin, unpin, pinOf, notifOf, setNotif, GOING, goingSlots,
         /** v3.51: a message in a conversation's list by its id (or an echo's local id), in O(1) */

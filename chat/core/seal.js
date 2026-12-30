@@ -244,7 +244,7 @@
         const rumor = rumorOf(myPk, KIND.GROUP, [['g', gid]], payload, opts.at || now(), opts.min);
         const label = opts.label || rumor.id, own = opts.part === undefined ? label : `${label}|${opts.part}`;
         const seal = sealOf(rumor, mySk, groupKey);
-        const wsk = opts.wsk || wrapSecret(mySk, `${own}|g`);
+        const wsk = opts.wsk || wrapSecret(opts.wrapBy || mySk, `${own}|g`);   // (wrapBy, v4.5: the secret the box's own key is made from, where what is inside is signed by another: a face)
         const w = wrapOf(JSON.stringify(seal), groupWrapKey(groupKey), wsk, KIND.WRAP, opts.p || mailbox(), skewed(), opts.exp);
         return { id: rumor.id, rumor, label, part: opts.part, wraps: [{ to: 'g', sk: w.sk, tpl: w.tpl }] };
     }

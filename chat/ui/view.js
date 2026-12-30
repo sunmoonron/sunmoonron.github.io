@@ -1514,6 +1514,7 @@
             if (visible.length && conv && !conv.historyDone && !born) {
                 parts.push({ key: 'le', html: `<div class="load-earlier-wrap"><button class="load-earlier" type="button" data-load-earlier${conv.loadingOlder ? ' disabled' : ''}>${conv.loadingOlder ? 'Loading…' : escapeHtml(A('loadEarlier').label)}</button></div>` });
             }
+            const myFace = isDm ? null : faceOf(conv), hereIAm = myFace ? myFace.name : chatState.myName;   // (v4.5: the name the others call me by here)
             let prevDay = null, prevKey = null, prevTs = 0, floodOpenTo = -1;
             for (let i = 0; i < visible.length; i++) {
                 const m = visible[i];
@@ -1536,7 +1537,7 @@
                 }
                 const cont = !!key && key === prevKey && (m.ts - prevTs) < 5 * 60000;
                 // (a photo is keyed by its photo id, the same while it goes out and once it is sent)
-                parts.push({ key: m.attachId ? 'a:' + m.attachId : 'm:' + m.id, said: !m.system, cont, html: Render.msg(m, isDm, { cont, me, myName: chatState.myName, nameOf, pool, request: isDm && chatState.activeIsRequest, closed: !isDm && !!conv?.closed, unsent: limbo.unsent.has(m.id) }) });
+                parts.push({ key: m.attachId ? 'a:' + m.attachId : 'm:' + m.id, said: !m.system, cont, html: Render.msg(m, isDm, { cont, me, myName: hereIAm, nameOf, pool, request: isDm && chatState.activeIsRequest, closed: !isDm && !!conv?.closed, unsent: limbo.unsent.has(m.id) }) });
                 prevKey = key; prevTs = m.ts;
             }
             // v4.0: each message's place in what its speaker says in a row (within five minutes of each other, nothing in
@@ -1588,6 +1589,8 @@
             return `<div class="chat-msg system join-run" data-mid="${escapeHtml(run[0].id)}" title="${escapeHtml(run.map(m => m.text).join('\n'))}"><div class="bubble">${escapeHtml(bits.join(' · '))}</div></div>`;
         };
 
+        /** v4.5: who I am in this room today, where rooms give everyone a new name each day (the engine's faceIn): { name, pk }, or null. */
+        function faceOf(g) { return g && g.id && engine.faceIn ? engine.faceIn(g.id) : null; }
         /** v4.0: one plain line under the name: who can read this, and whether what is said here goes away by itself. No ids, no "connected". (v4.2: short enough to be one line on a phone, with a timer too) */
         function headerLine(kind, conv, timer, muted) {
             const who = kind === 'dm' ? `Private${muted ? ' · blocked' : ''}` : conv.isPublic ? `Public room${timer ? '' : ': anyone can read'}` : conv.listed ? `Public group${timer ? '' : ': anyone can join'}` : 'Private group';
@@ -1602,11 +1605,12 @@
         function privacyNote(conv, convKey) {
             if (S.noteFor !== convKey) S.noteFor = null;              // (another conversation now: the note that was up has been read)
             if (!conv || !(conv.isPublic || conv.listed)) return null;
+            const face = faceOf(conv), told = face ? `face:${conv.id}` : conv.id;   // (v4.5: a room that gives faces says so once, also where its first note was read before it did)
             if (!S.noteFor) {
                 const seen = settings.get('chatPublicSeen') || {};
-                if (seen[conv.id] || !$('chats-convo-mode').getClientRects().length) return null;   // (said before; or drawn where nobody sees it yet)
+                if (seen[told] || !$('chats-convo-mode').getClientRects().length) return null;   // (said before; or drawn where nobody sees it yet)
                 S.noteFor = convKey;
-                remember('chatPublicSeen', { ...seen, [conv.id]: 1 });
+                remember('chatPublicSeen', { ...seen, [told]: 1 });
             }
             const said = settings.get('remoteModeration'), cloud = said !== false && said !== null;
             const words = conv.listed
@@ -1614,7 +1618,8 @@
                 // (null, v4.1: this app asks no outside filter at all, so there is nothing to say of one, or of a setting for it)
                 : said === null ? 'Public room: anyone can read what is said here.'
                 : cloud ? 'Public room: anyone can read it. What you write is checked for rude words by another site first. You can switch that off in the chat\'s settings.' : 'Public room: anyone can read it. Rude words are looked for on this device only.';
-            return { key: 'privacy', html: `<p class="chat-privacy-hint public" id="chat-privacy-hint">${escapeHtml(words)}</p>` };
+            const who = face ? ` Your name here is ${face.name}. It changes every day, and nobody in the room can tell it is you.` : '';
+            return { key: 'privacy', html: `<p class="chat-privacy-hint public" id="chat-privacy-hint">${escapeHtml(words + who)}</p>` };
         }
         /**
          * seam: the echo shown before the public filter has answered. The engine will show what you send in a public
@@ -1776,13 +1781,15 @@
          * write to them, or block them. A few at first, everyone at a tap; never how many.
          */
         function peopleNode(g) {
-            const box = el('div', { class: 'sc-people', id: 'members-list' }), roster = engine.getRoster(g.id), maker = engine.ownerOf ? engine.ownerOf(g.id) : null, me = engine.getState();
+            const box = el('div', { class: 'sc-people', id: 'members-list' }), roster = engine.getRoster(g.id), maker = engine.ownerOf ? engine.ownerOf(g.id) : null, me = engine.getState(), face = faceOf(g);
             const row = (tag, face, name, small, more) => el(tag, { class: 'sc-item' + (more && more.cls ? ` ${more.cls}` : ''), ...(more && more.attrs) }, [fromHtml(face), el('span', { class: 'sc-item-l' }, [name, small ? el('small', {}, [small]) : null])]);
             const draw = (all) => {
-                box.replaceChildren(row('div', kit.avatar(me.myPublicKey, me.myName, 'sc-av-s'), 'You', maker === me.myPublicKey ? 'You made this group' : null));
+                box.replaceChildren(face
+                    ? row('div', kit.avatar(face.pk, face.name, 'sc-av-s'), 'You', `Today your name here is ${face.name}`)
+                    : row('div', kit.avatar(me.myPublicKey, me.myName, 'sc-av-s'), 'You', maker === me.myPublicKey ? 'You made this group' : null));
                 (all ? roster : roster.slice(0, 5)).forEach(r => {
                     const b = row('button', kit.avatar(r.pubkey, r.name, 'sc-av-s'), r.name, r.muted ? 'Blocked' : maker === r.pubkey ? 'Made this group' : null, { cls: 'member-chip' + (r.muted ? ' is-muted' : ''), attrs: { type: 'button', dataset: { pk: r.pubkey, name: r.name } } });
-                    b.onclick = (e) => { e.stopPropagation(); Popover.open(Popover.anchor || $('btn-chat-menu'), Menus.user(r.pubkey, r.name), r.name || ANON, e.detail === 0 ? { focus: true } : {}); };
+                    b.onclick = (e) => { e.stopPropagation(); Popover.open(Popover.anchor || $('btn-chat-menu'), Menus.user(r.pubkey, r.name, !!face), r.name || ANON, e.detail === 0 ? { focus: true } : {}); };
                     box.appendChild(b);
                 });
                 if (!roster.length) box.appendChild(el('p', { class: 'sc-hint' }, [g.isPublic ? 'Whoever writes here shows up here.' : 'Just you so far.']));
@@ -1893,7 +1900,8 @@
             if (!photo && img.hasAttribute('src')) img.removeAttribute('src');
             if (photo) setText($('chat-staged-words'), `It goes when you tap Send. ${isDm ? `Only ${conv.name || ANON} will see it.` : conv.listed ? `Everyone in ${conv.name || GROUP} will see it.` : `Only people in ${conv.name || GROUP} will see it.`}`);
             // what the empty field says: who you are here until you have picked a name (a newcomer posts under one the app made up), then where this goes
-            const ask = photo ? 'Add a note…' : isDm ? `Message ${conv.name || ANON}…` : !settings.get('displayName') && chatState.myName ? `Message as ${chatState.myName}…` : `Message ${conv.name || GROUP}…`;
+            const face = isDm ? null : faceOf(conv);
+            const ask = photo ? 'Add a note…' : isDm ? `Message ${conv.name || ANON}…` : face ? `Message as ${face.name}…` : !settings.get('displayName') && chatState.myName ? `Message as ${chatState.myName}…` : `Message ${conv.name || GROUP}…`;
             const input = $('chat-input');
             if (input.placeholder !== ask) input.placeholder = ask;
             sendState();
@@ -1944,10 +1952,12 @@
              * in Pending and "Notifications" for silence: one thing under three names). Blocking is asked about once;
              * taking it back is one tap, from the same place.
              */
-            user(pubkey, name) {
+            user(pubkey, name, face = false) {
                 const items = [];
                 if (pubkey && pubkey !== engine.getState().myPublicKey) {
-                    items.push({ ...A('message', { name }), onClick: () => Actions.startDm(pubkey, name) });
+                    // v4.5: in a room where everyone has a new name each day (faceOf) there is nobody to write to in private
+                    if (face) items.push({ node: el('p', { class: 'sc-hint popover-note' }, ['Names here change every day, so nobody can be written to in private. To be reached, post your link: it is in the chat\'s settings.']) });
+                    else items.push({ ...A('message', { name }), onClick: () => Actions.startDm(pubkey, name) });
                     if (engine.Mutes.has(pubkey)) items.push({ ...A('unblockUser', { name }), onClick: () => engine.Mutes.toggle(pubkey, name) });
                     else items.push({ ...A('blockUser', { name }), onClick: () => Actions.block(pubkey, name) });
                 }
@@ -2000,7 +2010,7 @@
                 const last = [];
                 if (lost) last.push({ ...A('discard'), onClick: () => Actions.discardMessage(kind, convId, m.localId) });   // v3.56 (v4.0: with a way to have the words back)
                 if (m.mine && live) last.push({ ...A('unsend'), onClick: () => Actions.unsend(kind, convId, m.id) });       // v4.0: at once, with Undo (it was a question)
-                if (!m.mine && !m.system && !isDm) last.push(...Menus.user(m.fromPubkey, m.from || ANON));
+                if (!m.mine && !m.system && !isDm) last.push(...Menus.user(m.fromPubkey, m.from || ANON, !!faceOf(conv)));
                 if (!m.mine && !m.system && isDm) {
                     const name = conv?.name || ANON;
                     if (engine.Mutes.has(convId)) last.push({ ...A('unblockUser', { name }), onClick: () => engine.Mutes.toggle(convId, name) });
@@ -3443,7 +3453,7 @@
                 }],
                 ...Object.values(hostCards).flatMap(c => c.links || []),   // v4.0: taps inside a card of the host's (open the session, read the guide)
                 ['.reply-ref[data-ref]', (n) => Actions.scrollToMsg(n.dataset.ref)],
-                ['.sender[data-pk]', (n, e) => { e.stopPropagation(); Popover.open(n, Menus.user(n.dataset.pk, n.dataset.name), n.dataset.name || ANON); }],
+                ['.sender[data-pk]', (n, e) => { e.stopPropagation(); Popover.open(n, Menus.user(n.dataset.pk, n.dataset.name, !!faceOf(engine.getState().activeGroup)), n.dataset.name || ANON); }],
                 // v4.0: a message that did not go out says so under itself, with what can be done about it (it was a small
                 // "retry" inside the time, and the way to it was the message's menu)
                 ['[data-retry]', (b, e) => { e.stopPropagation(); const c = openConv(), local = b.closest('.chat-msg')?.dataset.local; if (c && local) engine.retryMessage(c.kind, c.id, local); }],

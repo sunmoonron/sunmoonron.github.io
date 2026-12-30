@@ -131,6 +131,8 @@ What the outside still shows, said plainly:
   tied to their connection by that relay, for as long as the connection lasts;
 - that a box will end, for disappearing messages, and roughly when: the box says a time on a coarse grid (15 minutes to 6
   hours) and up to two steps late, drawn for each box. The real end travels inside, and devices go by that;
+- a relay that reads a public room (its key is public) can still tie what was said there to the connection it came
+  over, a face included: faces hide a person from the room's readers, not from the wire;
 - which boxes were later deleted. An unsend is one request for each box, signed by that box's own key, sent a moment apart
   with a time from the last two hours. It covers every wording a message had, and a changed vote or "I'm going" deletes the
   one before it;
@@ -167,6 +169,14 @@ particular, so **no relay can tell that an invite was used, or by whom**.
   step with private messages to themselves: a group joined, made or left, a room gone into or out of.
 - **A room from its name**: both sides hash the same words, or the same thing on the page (the skating app: a rink), into
   a room's key. Nothing is created, listed or announced. Anyone who knows or guesses the words can read it.
+
+**A face for a room.** In a room the page opens with a timer (`ttl`), nobody writes under their chat key or their name.
+Each person has a key and a name made for that room and that day, derived from their chat key (an HMAC, so every device
+of theirs has the same, and nobody else can tell whose it is). A reader of every such room cannot tell that two faces
+are one person, or who that person is in the main rooms. A day starts at four in the morning by the device's clock.
+What is said about a message (a reaction, an edit, an unsend) comes from the face of that message's day, so an edit is
+by the key that wrote. A face has no mailbox: nobody is written to in private, or invited, from such a room, and a block
+on a face ends with it. The main rooms, rooms opened by their words, groups and private messages keep the chat key.
 
 From the page: `chat.engine.openRoom({ key, name, emoji, ttl })` opens the room of something on it (`ttl` in seconds:
 3600, 86400 or 604800, after which what was said there is gone).

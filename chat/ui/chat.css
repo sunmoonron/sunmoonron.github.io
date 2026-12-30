@@ -733,6 +733,10 @@
 #sc-layer .sc-menu.as-sheet .sc-people .sc-hint { padding: 2px 14px 10px; }
 @media (prefers-reduced-motion: reduce) { #sc-layer .sc-switch::before { transition: none; } }
 
+/* v4.5: a few words in a person's menu (why nobody is written to in private from a room of faces) */
+#sc-layer .popover-note { max-width: 264px; margin: 0; padding: 8px 12px 6px; }
+#sc-layer .sc-menu.as-sheet .popover-note { max-width: none; padding: 4px 16px 10px; }
+
 /* v4.4: search in every conversation: the field takes the place of what is about the list as a whole */
 .sc-root .sc-hit { position: relative; display: block; }
 .sc-root .sc-hit + .sc-hit > .sc-row::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; border-top: 1px solid var(--sc-hair); }

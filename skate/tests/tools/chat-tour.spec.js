@@ -317,7 +317,18 @@ test.describe('chat tour', () => {
         await app.view('programs');
         await page.evaluate(() => SkateApp.Actions.rinkChat(SkateApp.S.programs.find(p => p.LocationName === 'Beta Park Rink')));
         await expect(page.locator('#chats-convo-mode')).toBeVisible();
+        // (v4.5: someone there, under the name of the day; a tap on it says why nobody is written to in private from here)
+        const rink = await page.evaluate(() => { const g = SkateChat.getState().activeGroup; return { id: g.id, secret: g.secret }; });
+        put(S.group(Cal.sk, Cal.pk, rink.id, groupKey(rink.secret), { type: 'chat', text: 'Just flooded, the ice is lovely right now.', from: 'FrostyHawk17' }, { at: T0 - 240 }));
+        await expect(bubble('Just flooded')).toBeVisible({ timeout: 15000 });
         await snap('rink-chat');
+        await page.locator('#chat-messages .chat-msg', { hasText: 'Just flooded' }).locator('.sender').click();
+        await expect(page.locator('#sc-popover .popover-note')).toBeVisible();
+        await snap('rink-chat-person');
+        await shut();
+        await page.click('#btn-chat-menu');
+        await snap('rink-chat-options');
+        await shut();
         await back();
 
         // 11. Settings: the community part
@@ -346,6 +357,6 @@ test.describe('chat tour', () => {
         await snap('move-new-phone');
         await page.click('#btn-link-no');
         if (await page.locator('#btn-hello-change').isVisible()) { await page.click('#btn-hello-change'); await snap('first-visit-change'); await page.click('#btn-hello-cancel'); }
-        expect(n).toBeGreaterThanOrEqual(phone ? 46 : 47);
+        expect(n).toBeGreaterThanOrEqual(phone ? 48 : 49);
     });
 });

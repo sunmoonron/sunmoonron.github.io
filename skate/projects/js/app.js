@@ -3608,11 +3608,11 @@ window.SkateApp = (() => {
         'projects/js/chat-host.js?v=2',
         '../chat/core/guard.js?v=2',
         '../chat/core/pool.js?v=1',
-        '../chat/core/seal.js?v=3',
+        '../chat/core/seal.js?v=4',
         '../chat/core/store.js?v=1',     // v4.0: the tables kept beside the saved chat (what the own relay is still owed, what was looked at)
         '../chat/core/sync.js?v=1',      // v4.0: "which boxes do I lack?" (catching up)
         '../chat/core/meet.js?v=2',      // v4.2: invite codes, a second device
-        '../chat/core/engine.js?v=4',
+        '../chat/core/engine.js?v=5',
         'projects/js/stickers.js?v=4',
         'projects/js/devchat.js?v=12',
         'projects/js/guides.js?v=7',
@@ -4212,7 +4212,7 @@ window.SkateApp = (() => {
      * (applyTheme, applyChatText), ask it first when Escape is pressed (bind), and step aside on a phone while a
      * conversation is open (host.immersive: the page header and the tabs go, see body.chat-immersive in style-v3.css).
      */
-    const CHAT_SHEET = '../chat/ui/chat.css?v=4', CHAT_KIT = '../chat/ui/kit.js?v=2', CHAT_VIEW = '../chat/ui/view.js?v=5', CHAT_QR = '../chat/ui/qr.js?v=1';
+    const CHAT_SHEET = '../chat/ui/chat.css?v=5', CHAT_KIT = '../chat/ui/kit.js?v=2', CHAT_VIEW = '../chat/ui/view.js?v=6', CHAT_QR = '../chat/ui/qr.js?v=1';
     let chatView = null, chatViewPromise = null;
 
     /** A stylesheet the app adds later (the twin of loadScript): kept once it applies; two callers share one <link>, a failure can be tried again. */

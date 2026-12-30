@@ -32,7 +32,7 @@ const LEISURE_WORDS = [
 window.SkateConfig = {
 
     /* ---------- Release info (powers the version chip + What's new) ---------- */
-    version: '4.4',
+    version: '4.5',
     // The site owner's Nostr public key (hex): the dev inbox, the guides pin/mute lists.
     ownerPubkey: 'a685bc7d6cf040b05d7c028407f21a5acf27f0e8bff7feb481d80975aeb27257',
     // Where "Report a bug or feedback" goes: the personal site / relay key
@@ -67,6 +67,12 @@ window.SkateConfig = {
     //     during: [...], after: [...] } )
     notices: [],
     changelog: [
+        {
+            v: '4.5', date: '2026-12-29', items: [
+                'In a rink chat you now have a new name every day, and nothing ties it to your name anywhere else. Before, someone who read every rink chat could have worked out which rinks you write at.',
+                'For the same reason, nobody can be written to in private from a rink chat. To be reached, post your link there: it is in the chat\'s settings.'
+            ]
+        },
         {
             v: '4.4', date: '2026-12-27', items: [
                 'Search all your chats at once: the magnifying glass at the top of the list. It finds conversations by name and messages by their words, and a tap takes you to the message. Everything is looked up on your own device.'
