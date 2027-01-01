@@ -1,62 +1,17 @@
 {
- "generatedAt": "2026-12-27T18:43:58.100Z",
- "checkedAt": "2026-12-27T18:43:58.100Z",
+ "generatedAt": "2027-01-01T18:00:51.914Z",
+ "checkedAt": "2027-01-01T18:00:51.914Z",
  "van": {
   "name": "Skate Lending Library",
   "by": "City of Toronto, with Desjardins",
   "url": "https://www.toronto.ca/explore-enjoy/parks-recreation/program-activities/ice-snow-activities/public-leisure-skating/skate-lending-library/",
   "lends": "skates, helmets and skating aids",
   "terms": "Free for all ages. No reservation: find the van at the rink.",
-  "status": "scheduled",
+  "status": "none",
   "startsOn": null,
   "modified": null,
   "asOf": "2026-11-27",
-  "stops": [
-   {
-    "date": "2026-12-27",
-    "from": "10:00",
-    "to": "16:00",
-    "id": null,
-    "place": "Regent Park Athletic Grounds",
-    "address": "480 Shuter St",
-    "lat": 43.658661281,
-    "lng": -79.359412464,
-    "rink": "419"
-   },
-   {
-    "date": "2026-12-28",
-    "from": "10:00",
-    "to": "16:00",
-    "id": null,
-    "place": "Malvern Recreation Centre",
-    "address": "30 Sewells Rd",
-    "lat": 43.808567708,
-    "lng": -79.216386233,
-    "rink": "702"
-   },
-   {
-    "date": "2026-12-29",
-    "from": "10:00",
-    "to": "16:00",
-    "id": null,
-    "place": "High Park Outdoor Rink",
-    "address": "1873 Bloor St W",
-    "lat": 43.653569557,
-    "lng": -79.464086679,
-    "rink": "77"
-   },
-   {
-    "date": "2026-12-30",
-    "from": "10:00",
-    "to": "16:00",
-    "id": null,
-    "place": "Rennie Park Outdoor Rink",
-    "address": "1 Rennie Ter",
-    "lat": 43.64507276,
-    "lng": -79.47464087,
-    "rink": "181"
-   }
-  ]
+  "stops": []
  },
  "also": [
   {

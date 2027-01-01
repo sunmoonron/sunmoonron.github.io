@@ -83,5 +83,20 @@
   "lat": 43.6421446,
   "lng": -79.5661263,
   "label": "370, The West Mall, Etobicoke West Mall, Etobicoke Centre, Etobicoke, Toronto, Ontario, M9C 2P7, Canada"
+ },
+ "55 strathburn blvd., toronto, on": {
+  "lat": 43.72208,
+  "lng": -79.53323,
+  "label": "55, Strathburn Boulevard, Pelmo Park-Humberlea, Humber River—Black Creek, North York, Toronto, Ontario, M9M 2K3, Canada"
+ },
+ "82 three valleys dr., toronto, on": {
+  "lat": 43.7493646,
+  "lng": -79.3384566,
+  "label": "82, Three Valleys Drive, Parkway West, Parkwoods-O'Connor Hills, Don Valley East, North York, Toronto, Ontario, M3A 3B7, Canada"
+ },
+ "1 gradwell dr., toronto, on": {
+  "lat": 43.7174597,
+  "lng": -79.2365819,
+  "label": "Gradwell Drive, Cliffcrest, Scarborough Southwest, Scarborough, Toronto, Ontario, M1M 1M7, Canada"
  }
 }
